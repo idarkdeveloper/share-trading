@@ -740,7 +740,7 @@ check("outcome: success is said only from what the engine sent", () => {
   assert.deepStrictEqual([O("budget_raise_ok").tone, O("budget_raise_ok").text], ["warning", "The raise is waiting and takes effect at 11:10 IST."]); assert.strictEqual(t("max_raise_ok"), "The raise is waiting and takes effect at 11:10 IST.");
   assert.strictEqual(M.outcome(given(raw.budget_raise_ok), null).text, "The raise is waiting and takes effect at 15 Dec 2026, 11:10 IST.");
   assert.deepStrictEqual([O("run_started").text, O("run_started").reread], ["The check was started.", false]); assert.deepStrictEqual([O("run_running").tone, O("run_running").text], ["warning", "A check is already running."]);
-  assert.deepStrictEqual([O("preview_morning").text, O("preview_morning").reread], ["The email preview is ready.", false]); assert.strictEqual(t("forget_ok"), FORGOTTEN("state.json"));
+  assert.deepStrictEqual([O("preview_morning").text, O("preview_morning").reread], ["The email preview is ready.", false]); assert.strictEqual(t("forget_ok"), FORGOTTEN("seen deals, recommendations, past runs, Live account curve"));
   assert.strictEqual(M.outcome({ok: true, removed: []}).text, "There was nothing to forget."); assert.ok(O("preview_busy").tone === "loss" && O("preview_busy").text === raw.preview_busy.body.error);
   // an answer that says none of this is never a success
   for (const x of [{}, {ok: false}, {ok: true}, {applied: "yes"}, {live_enabled: "true"}, {started: 1}, [], "ok", 5, null, undefined, {ok: true, applied: 5}, {subject: "s"}]) { const o = M.outcome(x); assert.deepStrictEqual([o.tone, o.reread], ["warning", true], JSON.stringify(x)); assert.ok(/not understood|did not understand/.test(o.text)); }
@@ -2975,11 +2975,11 @@ check("T19 cancel: the real dialog: Stop is inside, Escape and the backdrop and 
 check("T19 one request: each confirmed press sends exactly one request with an empty body, the engine's own words are shown, and the card is freed", async () => {
   const r = pageRig({state: "state_plain", answers: [true, true], answer: tools19()}); await r.render();
   await r.click(RUN_BTN); assert.deepStrictEqual(r.sent, [{path: RUN_PATH, body: {}}]); assert.strictEqual(r.msg("run"), "The check was started.");
-  await r.click(FORGET_BTN); assert.deepStrictEqual(r.sent.map((x) => x.path), [RUN_PATH, RESET_PATH]); assert.deepStrictEqual(r.sent[1].body, {}); assert.strictEqual(r.msg("forget"), FORGOTTEN("state.json")); assert.ok(!r.q(FORGET_BTN).disabled); r.leave();
+  await r.click(FORGET_BTN); assert.deepStrictEqual(r.sent.map((x) => x.path), [RUN_PATH, RESET_PATH]); assert.deepStrictEqual(r.sent[1].body, {}); assert.strictEqual(r.msg("forget"), FORGOTTEN("seen deals, recommendations, past runs, Live account curve")); assert.ok(!r.q(FORGET_BTN).disabled); r.leave();
   const none = pageRig({state: "state_plain", answers: [true], answer: tools19({[RESET_PATH]: {ok: true, removed: []}})}); await none.render(); await none.click(FORGET_BTN); assert.strictEqual(none.msg("forget"), "There was nothing to forget."); none.leave();
 });
 check("T19 one request: a second press while it is out sends nothing; across the cards (the check's Save, Run, Forget and the other cards) only one goes out; leave and come back: controls off with the plain reason, the late answer said once, never sent again", async () => {
-  for (const [btn, card, path_, word] of [[RUN_BTN, "run", RUN_PATH, "The check was started."], [FORGET_BTN, "forget", RESET_PATH, FORGOTTEN("state.json")]]) {
+  for (const [btn, card, path_, word] of [[RUN_BTN, "run", RUN_PATH, "The check was started."], [FORGET_BTN, "forget", RESET_PATH, FORGOTTEN("seen deals, recommendations, past runs, Live account curve")]]) {
     const r = pageRig({state: "state_plain", answers: [true, true, true], answer: tools19()}); r.held.send = {}; await r.render(); await r.click(btn); assert.strictEqual(r.sent.length, 1, card);
     const release = r.held.send.release; r.held.send = null; r.q(btn).fire("click"); await settle(); assert.strictEqual(r.sent.length, 1, "a second press while out");
     for (const other of [RUN_BTN, FORGET_BTN, CHECKS_SAVE, SAVES.alerts, SAVES.watch, SAVES.emails]) { r.q(other).fire("click"); await settle(); }
@@ -3166,7 +3166,7 @@ check("FIX engine words: the Tools card shows the engine's line and level for ev
 
 check("FIX forget message: the success says everything the dialog says was deleted (deals seen, recommendations, the Live account curve) and names what the engine says it removed; no list of names says only the sentence", () => {
   const O = (x) => M.outcome(x, NOW, true, "action");
-  assert.strictEqual(O(raw.forget_ok.body).text, FORGOTTEN("state.json")); assert.strictEqual(O({ok: true, removed: ["state.json", "x.json"]}).text, FORGOTTEN("state.json, x.json"));
+  assert.strictEqual(O(raw.forget_ok.body).text, FORGOTTEN("seen deals, recommendations, past runs, Live account curve")); assert.strictEqual(O({ok: true, removed: ["state.json", "x.json"]}).text, FORGOTTEN("state.json, x.json"));
   assert.strictEqual(O({ok: true, removed: [5, null]}).text, FORGOTTEN(), "names the engine did not give are not made up"); assert.strictEqual(O({ok: true, removed: []}).text, "There was nothing to forget.");
   for (const x of [raw.forget_ok.body, {ok: true, removed: [5]}]) assert.ok(/Live account curve/.test(O(x).text) && /recommendations made so far/.test(O(x).text) && /deals already seen/.test(O(x).text), O(x).text);
   assert.ok(!/history/i.test(O(raw.forget_ok.body).text));

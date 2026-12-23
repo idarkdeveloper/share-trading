@@ -996,14 +996,26 @@ def cmd_history(args: argparse.Namespace) -> int:
 
 
 def cmd_reset(args: argparse.Namespace) -> int:
+    """Forget the seen deals, the recommendations, the runs and the account curves, and start the local paper account
+    over. state.json is changed in place: the GTT stop-loss records, the real order history and every other record
+    in it are kept."""
+    from .state import RESET_FORGETS, forget_in_place
+    from .stops import FILLS_KEY
     settings = load_settings()
-    removed = []
-    for name in ("state.json", "paper_broker.json"):
-        p = settings.state_dir / name
-        if p.exists():
-            p.unlink()
-            removed.append(str(p))
+    forgets = {**RESET_FORGETS, "practice_equity": "practice account curve", FILLS_KEY: "practice stop-loss sales"}
+    try:
+        removed = forget_in_place(settings.state_dir / "state.json", forgets)
+    except TimeoutError:
+        print("The stop-loss orders are being checked right now, so nothing was changed. Try again in a minute.",
+              file=sys.stderr)
+        return 1
+    p = settings.state_dir / "paper_broker.json"
+    if p.exists():
+        p.unlink()
+        removed.append(str(p))
     print("Removed: " + (", ".join(removed) if removed else "nothing to remove"))
+    if (settings.state_dir / "state.json").exists():
+        print("Kept in state.json: the stop-loss (GTT) records, the real order history and the other records.")
     return 0
 
 

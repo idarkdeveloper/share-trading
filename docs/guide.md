@@ -68,7 +68,7 @@ end-of-day price, not a live one; a bond that has not traded in 30 days stays "n
 day's file is cached in `cache/bse_debt/`.
 
 Other commands: `portfolio` (account + P&L), `history` (past recommendations),
-`reset` (forget seen trades, reset the paper account), `groww-token` (mint a daily token),
+`reset` (forget seen trades, reset the paper account; the stop-loss records and the real order history are kept), `groww-token` (mint a daily token),
 `check --json`, and `--market us` to switch to the US stack.
 
 ## The dashboard
