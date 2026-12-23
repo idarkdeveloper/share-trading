@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/json_read.dart';
 import '../theme/tokens.dart';
+import '../data/services.dart';
+import '../widgets/age_words.dart';
 import '../widgets/on_card.dart';
 import '../widgets/sparkline.dart';
 import '../widgets/status_pill.dart';
@@ -52,6 +54,18 @@ class IdeaRow extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 4),
+                      Text(
+                        callMade(
+                          strAt(rec, 'at'),
+                          ServicesScope.maybeOf(context)?.now() ??
+                              DateTime.now(),
+                        ),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Tokens.muted,
+                        ),
+                      ),
                       Text(
                         summary ?? 'No summary',
                         maxLines: 2,

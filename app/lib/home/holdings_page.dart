@@ -2,6 +2,8 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
 import '../data/json_read.dart';
+import '../data/services.dart';
+import '../data/view_store.dart';
 import '../stop/stop_sheet.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
@@ -9,6 +11,7 @@ import '../theme/tokens.dart';
 import '../widgets/breadth_bar.dart';
 import '../widgets/entrance.dart';
 import '../widgets/figure_text.dart';
+import '../widgets/age_words.dart';
 import '../widgets/on_card.dart';
 import '../widgets/sparkline.dart';
 import 'ai_tab.dart';
@@ -30,6 +33,8 @@ class HoldingsPage extends StatefulWidget {
     this.deals = const [],
     this.brief,
     this.insights,
+    this.prices,
+    this.ideasProblem,
     this.initialSort = HoldingSort.value,
     this.initialTab = 0,
   });
@@ -47,6 +52,12 @@ class HoldingsPage extends StatefulWidget {
 
   /// The whole ideas feed, for the read-only parts the server adds to it (sector split, index closes, stops, track record).
   final Json? insights;
+
+  /// The portfolio answer these holdings came from, for how old their prices are.
+  final ViewState? prices;
+
+  /// Why the ideas could not be read, or null when they were.
+  final String? ideasProblem;
   final void Function(String symbol) onOpenStock;
   final HoldingSort initialSort;
 
@@ -134,24 +145,41 @@ class _HoldingsPageState extends State<HoldingsPage>
             ],
           ),
         ),
-        body: TabBarView(
-          controller: _tabs,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _holdingsTab(summary),
-            AnalyticsTab(
-              holdings: widget.holdings,
-              summary: summary,
-              hide: _hide,
-              insights: widget.insights,
-            ),
-            AiTab(
-              holdings: widget.holdings,
-              summary: summary,
-              recs: widget.recs,
-              insights: widget.insights,
-              deals: widget.deals,
-              brief: widget.brief,
-              onOpenStock: widget.onOpenStock,
+            // above the tabs, so it is there on Holdings, Analytics and AI Insights alike
+            if (widget.prices != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                child: PricesLine(
+                  widget.prices!,
+                  ServicesScope.of(context).now(),
+                ),
+              ),
+            Expanded(
+              child: TabBarView(
+                controller: _tabs,
+                children: [
+                  _holdingsTab(summary),
+                  AnalyticsTab(
+                    holdings: widget.holdings,
+                    summary: summary,
+                    hide: _hide,
+                    insights: widget.insights,
+                  ),
+                  AiTab(
+                    holdings: widget.holdings,
+                    summary: summary,
+                    recs: widget.recs,
+                    ideasProblem: widget.ideasProblem,
+                    insights: widget.insights,
+                    deals: widget.deals,
+                    brief: widget.brief,
+                    onOpenStock: widget.onOpenStock,
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -172,7 +200,9 @@ class _HoldingsPageState extends State<HoldingsPage>
     }
     final bottom = MediaQuery.paddingOf(context).bottom;
     final empty = widget.holdings.isEmpty
-        ? 'No holdings to show.'
+        ? (strAt(widget.prices?.data, 'error') == null
+              ? 'No holdings to show.'
+              : 'The holdings could not be read: ${strAt(widget.prices!.data, 'error')}')
         : shown.isEmpty
         ? 'No holding matches "${_query.trim()}".'
         : null;
@@ -311,7 +341,7 @@ class _SummaryCard extends StatelessWidget {
       inv != null && inv > 0 && r.pl != null ? r.pl! / inv : null,
       percent: true,
     );
-    final partial = s.total != null && s.counted < s.of;
+    final left = unpricedWords(holdings);
     Tone calm(Tone t) => t == Tone.none ? Tone.flat : t;
     String money(num? v) => hide ? hiddenAmount : formatInr(v);
     // with amounts hidden the percentage stands in, so the card still says whether it is up or down
@@ -397,11 +427,11 @@ class _SummaryCard extends StatelessWidget {
                         ],
                       ],
                     ),
-                    if (partial)
+                    if (left != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
                         child: Text(
-                          'Adds up ${s.counted} of ${s.of} holdings; the rest have no value yet.',
+                          left,
                           style: const TextStyle(
                             fontSize: 12,
                             color: Tokens.muted,

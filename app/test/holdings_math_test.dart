@@ -173,11 +173,23 @@ void main() {
       expect(periodTrend(t([1, 2, 3]), HoldingPeriod.week), [1, 2, 3]);
     });
 
+    test('a month reaches back over 21 closes, or 20, and not over fewer', () {
+      double? month(int n) => periodChange(
+        t([for (var i = 0; i < n; i++) 100 + i]),
+        HoldingPeriod.month,
+      );
+      expect(month(22), closeTo(121 / 100 - 1, 1e-9));
+      expect(month(21), closeTo(120 / 100 - 1, 1e-9)); // was blank
+      expect(month(20), closeTo(119 / 100 - 1, 1e-9));
+      expect(month(19), isNull);
+    });
+
     test('invested and return add only the holdings that have the figures', () {
       final r = returnsOf([
-        {'qty': 10, 'avg_price': 90, 'pl': 100},
-        {'qty': 2, 'avg_price': 50, 'pl': -30},
-        {'qty': null, 'avg_price': 10, 'pl': null},
+        {'qty': 10, 'avg_price': 90, 'pl': 100, 'value': 1000},
+        {'qty': 2, 'avg_price': 50, 'pl': -30, 'value': 70},
+        {'qty': null, 'avg_price': 10, 'pl': null, 'value': 5},
+        {'qty': 7, 'avg_price': 100}, // no price: in neither figure
       ]);
       expect(r.invested, 1000);
       expect(r.pl, 70);

@@ -4,6 +4,7 @@ import '../data/json_read.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import '../widgets/age_words.dart';
 import '../widgets/status_pill.dart';
 
 const notSupplied = 'Not supplied';
@@ -19,9 +20,10 @@ String orderWords(String? state) => switch (state) {
   final other => '${other[0].toUpperCase()}${other.substring(1)}',
 };
 
-/// Claude's call kept apart from the checks and from what happened to the order: five labelled lines, always in this order.
+/// Claude's call kept apart from the checks and from what happened to the order: labelled lines, always in this order.
 class RecommendationCard extends StatelessWidget {
-  const RecommendationCard(this.rec, {super.key, this.onTap});
+  const RecommendationCard(this.rec, {super.key, this.onTap, this.now});
+  final DateTime? now;
   final Json rec;
   final VoidCallback? onTap;
 
@@ -79,10 +81,13 @@ class RecommendationCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                StatusPill(
-                  failed ? 'Blocked' : 'Allowed',
-                  color: failed ? Tokens.warning : Tokens.profit,
-                ),
+                // no checks is not a pass: green is only for checks that ran and all passed
+                _checks.isEmpty
+                    ? const StatusPill('Not checked', color: Tokens.muted)
+                    : StatusPill(
+                        failed ? 'Blocked' : 'Allowed',
+                        color: failed ? Tokens.warning : Tokens.profit,
+                      ),
               ],
             ),
             const SizedBox(height: 8),
@@ -90,6 +95,7 @@ class RecommendationCard extends StatelessWidget {
               "Claude's call",
               '${action.toUpperCase()}${strAt(rec, 'summary') == null ? '' : ' — ${strAt(rec, 'summary')}'}',
             ),
+            _row('Date', callMade(strAt(rec, 'at'), now ?? DateTime.now())),
             _row('Confidence', strAt(rec, 'confidence') ?? notSupplied),
             _row('Buy filters', _filters),
             _row('Permission', _permission),

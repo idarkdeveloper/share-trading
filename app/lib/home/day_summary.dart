@@ -125,8 +125,11 @@ class DaySummaryCard extends StatelessWidget {
                         const SizedBox(height: 12),
                         BreadthBar(up: s.up, down: s.down, flat: s.flat),
                         const SizedBox(height: 8),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        // wraps in large text instead of running off the card
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          spacing: 12,
+                          runSpacing: 4,
                           children: [
                             count(s.up, 'gainers', Tokens.profit),
                             if (s.flat > 0)

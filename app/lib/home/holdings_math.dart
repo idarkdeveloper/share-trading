@@ -114,6 +114,14 @@ enum HoldingPeriod { today, week, month, overall }
 // sessions back from the latest close: a week is 5 trading days, a month about 21
 const _sessions = {HoldingPeriod.week: 5, HoldingPeriod.month: 21};
 
+/// How many closes back [p] starts in a line of [n], or null when it does not reach. Some months have only 20 or 21
+/// closes, holidays being what they are, and those are a month too.
+int? _back(int n, HoldingPeriod p) {
+  final want = _sessions[p]!;
+  if (n > want) return want;
+  return p == HoldingPeriod.month && n >= 20 ? n - 1 : null;
+}
+
 /// A holding's change over [p] as a fraction (0.01 = 1%), or null when the data does not reach back that far.
 /// Today and Overall are the server's own figures; 1W and 1M come from the trend line's daily closes.
 double? periodChange(Json h, HoldingPeriod p) {
@@ -125,8 +133,8 @@ double? periodChange(Json h, HoldingPeriod p) {
     case HoldingPeriod.week:
     case HoldingPeriod.month:
       final t = numsAt(h, 'trend');
-      final back = _sessions[p]!;
-      if (t.length <= back) return null;
+      final back = _back(t.length, p);
+      if (back == null) return null;
       final then = t[t.length - 1 - back].toDouble();
       return then <= 0 ? null : t.last / then - 1;
   }
@@ -135,22 +143,34 @@ double? periodChange(Json h, HoldingPeriod p) {
 /// The part of the trend line that belongs to [p] (the whole line for Today and Overall).
 List<double> periodTrend(Json h, HoldingPeriod p) {
   final t = numsAt(h, 'trend');
-  final back = _sessions[p];
-  return back == null || t.length <= back + 1
-      ? t
-      : t.sublist(t.length - 1 - back);
+  final back = _sessions.containsKey(p) ? _back(t.length, p) : null;
+  return back == null ? t : t.sublist(t.length - 1 - back);
 }
 
-/// What was put in and what it has made, summed over the holdings that have the figures. Null when none do.
+/// What was put in and what it has made. Only holdings with a price count, on both sides: a share that is in "invested" but
+/// not in the value would look like money lost. Null when none do.
 ({double? invested, double? pl}) returnsOf(List<Json> holdings) {
   double? invested, pl;
   for (final h in holdings) {
+    if (numAt(h, 'value') == null) continue;
     final i = investedOf(h);
     if (i != null) invested = (invested ?? 0) + i;
     final g = numAt(h, 'pl')?.toDouble();
     if (g != null) pl = (pl ?? 0) + g;
   }
   return (invested: invested, pl: pl);
+}
+
+/// The holdings with no price now, named; and the sentence that says the totals leave them out. Null when there are none.
+String? unpricedWords(List<Json> holdings) {
+  final names = [
+    for (final h in holdings)
+      if (numAt(h, 'value') == null) strAt(h, 'symbol') ?? 'Unknown',
+  ];
+  if (names.isEmpty) return null;
+  final n = names.length;
+  final shown = names.take(3).join(', ');
+  return 'Leaves out $n ${n == 1 ? 'holding' : 'holdings'} with no price now: $shown${n > 3 ? ' and ${n - 3} more' : ''}. ${n == 1 ? 'It is' : 'They are'} in neither the value nor the invested figure.';
 }
 
 /// Quantity times average price, or null when either is missing.

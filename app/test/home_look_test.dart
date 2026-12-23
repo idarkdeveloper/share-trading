@@ -80,7 +80,8 @@ void main() {
       'draws the history from the server and re-reads it for a new range',
       (t) async {
         final routes = standardRoutes()
-          ..['/v1/history?range=1m'] = (200, _history(10));
+          ..['/v1/history?range=1m'] = (200, _history(10))
+          ..['/v1/history'] = (200, {'points': <Object>[]});
         final r = await _open(t, routes: routes);
         expect(find.byType(PerformanceChart), findsOneWidget);
         expect(
@@ -92,12 +93,12 @@ void main() {
           findsNothing,
         );
 
-        // one week is the last seven days of the same month data
+        // one week is the change over 5 trading days: 6 closes of the same month data
         await t.tap(find.text('1W'));
         await t.pumpAndSettle();
         expect(
           t.widget<PerformanceChart>(find.byType(PerformanceChart)).points,
-          hasLength(7),
+          hasLength(6),
         );
 
         // three months is asked for from the server, which has none stored here: say so instead of drawing

@@ -42,6 +42,26 @@ Position? positionOf(Json? holding, num? price) {
   );
 }
 
+/// How many shares are held whatever the price: a holding with no price is still a holding. Null when none are.
+double? heldShares(Json? holding) {
+  final q = numAt(holding, 'qty');
+  return q == null || q <= 0 ? null : q.toDouble();
+}
+
+/// The rows of one chart range. A week is 5 trading days and a month 21, counted as on the Holdings page: the change over
+/// them starts at the close before the first, so a week needs 6 rows and a month 22 (fewer when there are no more).
+List<Json> rangeRows(Json? candles, String range) {
+  final sessions = const {'1W': 5, '1M': 21}[range];
+  if (sessions == null) return rowsAt(candles, range == '1Y' ? '1y' : '-');
+  for (final key in ['1y', '1m', '1w']) {
+    final r = rowsAt(candles, key);
+    if (r.isNotEmpty && (key != '1y' || r.length > sessions)) {
+      return r.length <= sessions + 1 ? r : r.sublist(r.length - sessions - 1);
+    }
+  }
+  return const [];
+}
+
 /// Adding [n] more shares at today's price: what it costs (before charges), the shares held afterwards and the new
 /// average cost. With no position yet, the average is just the price.
 ({double cost, double shares, double average}) addShares(

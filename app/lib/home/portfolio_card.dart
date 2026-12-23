@@ -6,6 +6,7 @@ import '../data/view_store.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import '../widgets/age_words.dart';
 import '../widgets/figure_text.dart';
 import '../widgets/performance_chart.dart';
 import '../widgets/store_view.dart';
@@ -84,9 +85,9 @@ class _PortfolioCardState extends State<PortfolioCard> {
       final v = numAt(r, 'value')?.toDouble();
       if (at != null && v != null) rows.add((at, v));
     }
-    if (_range == '1W' && rows.isNotEmpty) {
-      final cut = rows.last.$1.subtract(const Duration(days: 7));
-      rows = rows.where((e) => e.$1.isAfter(cut)).toList();
+    // one value per trading day: a week is the change over the last 5 of them, as everywhere in the app
+    if (_range == '1W' && rows.length > 6) {
+      rows = rows.sublist(rows.length - 6);
     }
     if (rows.length >= 2) {
       return (
@@ -149,11 +150,19 @@ class _PortfolioCardState extends State<PortfolioCard> {
     final plPct = formatSigned(numAt(d, 'pl_pct'), percent: true);
     final err = strAt(d, 'error');
     final value = numAt(d, 'value');
-    final invested = numAt(d, 'invested');
+    // the server's own figure counts shares with no price, which its value cannot: then only priced ones, on both sides
+    final left = unpricedWords(widget.holdings);
+    final invested = left == null
+        ? numAt(d, 'invested')
+        : returnsOf(widget.holdings).invested;
     final cash = numAt(d, 'cash');
+    final now = ServicesScope.of(context).now(), asOf = widget.state.asOf;
+    final dayName = asOf == null || sameIstDay(asOf, now)
+        ? 'today'
+        : 'on ${dayWords(strAt(d, 'as_of'), now)}';
     final changeLine = day.tone == Tone.none
         ? notAvailable
-        : '${day.text} (${dayPct.text.replaceFirst(RegExp(r'^[▲▼] '), '')}) today';
+        : '${day.text} (${dayPct.text.replaceFirst(RegExp(r'^[▲▼] '), '')}) $dayName';
     final store = _store();
     return Glass(
       tint: const Color.fromRGBO(150, 46, 78, 0.30),
@@ -252,7 +261,10 @@ class _PortfolioCardState extends State<PortfolioCard> {
                     child: Text(
                       store.state.loading
                           ? 'Loading the chart…'
-                          : 'Not enough history yet.',
+                          : (readProblem(store.state, 'points') == null
+                                ? 'Not enough history yet.'
+                                : 'The chart could not be read: ${readProblem(store.state, 'points')}.'),
+                      textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 13, color: Tokens.muted),
                     ),
                   ),
@@ -417,6 +429,18 @@ class _PortfolioCardState extends State<PortfolioCard> {
             ),
           ],
           const SizedBox(height: 10),
+          if (left != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                left,
+                style: const TextStyle(
+                  fontSize: 12,
+                  height: 1.35,
+                  color: Tokens.warning,
+                ),
+              ),
+            ),
           freshnessOf(widget.state),
           if (err != null)
             Padding(

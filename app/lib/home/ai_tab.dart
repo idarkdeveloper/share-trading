@@ -3,9 +3,11 @@ import 'feed_cards.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/json_read.dart';
+import '../data/services.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import '../widgets/age_words.dart';
 import '../widgets/figure_text.dart';
 import '../widgets/on_card.dart';
 import '../widgets/sparkline.dart';
@@ -32,7 +34,11 @@ class AiTab extends StatelessWidget {
     required this.onOpenStock,
     this.brief,
     this.insights,
+    this.ideasProblem,
   });
+
+  /// Why Claude's calls, news and deals could not be read, or null when they were.
+  final String? ideasProblem;
   final List<Json> holdings;
   final HoldingsSummary summary;
 
@@ -68,6 +74,16 @@ class AiTab extends StatelessWidget {
     return ListView(
       padding: EdgeInsets.fromLTRB(16, 12, 16, 24 + bottom),
       children: [
+        if (ideasProblem != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: OnCard(
+              child: Text(
+                'Claude\'s calls, news and deals could not be read: $ideasProblem.',
+                style: const TextStyle(fontSize: 14, color: Tokens.warning),
+              ),
+            ),
+          ),
         if (strAt(brief, 'summary') != null) ...[
           _EmailBrief(brief!),
           const SizedBox(height: 12),
@@ -1058,6 +1074,21 @@ class _AiHoldingTileState extends State<_AiHoldingTile> {
                             color: Tokens.text,
                           ),
                         ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            callMade(
+                              strAt(rec, 'at'),
+                              ServicesScope.maybeOf(context)?.now() ??
+                                  DateTime.now(),
+                            ),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Tokens.muted,
+                            ),
+                          ),
+                        ),
                         if (checks != null)
                           Padding(
                             padding: const EdgeInsets.only(top: 6),
@@ -1080,7 +1111,7 @@ class _AiHoldingTileState extends State<_AiHoldingTile> {
                         ),
                       _kv('Today', day.text, color: toneColor(day.tone)),
                       _kv(
-                        'Over the last week',
+                        'Over 5 trading days',
                         week.text,
                         color: toneColor(week.tone),
                       ),

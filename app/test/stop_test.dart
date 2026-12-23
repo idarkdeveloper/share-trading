@@ -329,6 +329,27 @@ void main() {
     },
   );
 
+  testWidgets(
+    'the locked screen\'s panel has no stop-loss switch and never asks to cancel them',
+    (t) async {
+      final srv = FakeServer(standardRoutes());
+      setScreen(t, const Size(390, 1200));
+      await t.pumpWidget(
+        wrap(
+          StopSheet(brief: true, onClose: () {}),
+          services: srv.services(),
+          overlay: true,
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.byType(Switch), findsNothing);
+      expect(find.textContaining('stop-loss'), findsNothing);
+      await _hold(t, const Duration(milliseconds: 2500));
+      await t.pumpAndSettle();
+      expect(srv.posts.single.$2, {'cancel_gtt': false});
+    },
+  );
+
   test('the lines the server writes every time are not trouble', () {
     for (final l in [
       'Open orders that could not be cancelled: 0.',

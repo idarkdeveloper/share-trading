@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../data/json_read.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
+import '../data/services.dart';
 import '../theme/tokens.dart';
+import '../widgets/age_words.dart';
 import '../widgets/figure_text.dart';
 
 /// Read-only cards for parts of the ideas feed the server made by its own rules: the morning email's market mood, screen
@@ -152,6 +154,17 @@ Widget _body(String text) => Text(
   style: const TextStyle(fontSize: 14, height: 1.45, color: Tokens.text),
 );
 
+/// When the server really read something it keeps between reads. A read that fails keeps the last answer, which can be days
+/// old, so how often it tries says nothing: only the time of this answer does.
+String _readWords(BuildContext context, DateTime? at, Duration old) {
+  final now = ServicesScope.maybeOf(context)?.now() ?? DateTime.now();
+  if (at == null) {
+    return 'The server did not say when it read this, so it may be old.';
+  }
+  final when = whenWords(at, now)!;
+  return now.difference(at) > old ? 'Old: read $when.' : 'Read $when.';
+}
+
 /// The morning email's market mood: the regime in words, the server's own summary, and whether its rules pause new buys.
 class MarketMoodCard extends StatelessWidget {
   const MarketMoodCard(this.morning, {super.key, this.live});
@@ -173,7 +186,7 @@ class MarketMoodCard extends StatelessWidget {
       title: 'Market mood',
       icon: Icons.thermostat_rounded,
       note: isLive
-          ? 'Read from index prices about every 15 minutes, by the server\'s rules. Not written by a model.'
+          ? '${_readWords(context, timeAt(live, 'read_at'), const Duration(hours: 1))} From index prices, by the server\'s rules. Not written by a model.'
           : _from(
               'From the morning email, made by the server\'s rules, not written by a model',
               _day(strAt(morning, 'day')),
@@ -294,7 +307,7 @@ class HoldingsNewsCard extends StatelessWidget {
       title: 'News on your holdings',
       icon: Icons.newspaper_rounded,
       note: isLive
-          ? 'Today\'s headlines, read by the server about every half hour. Tags are its reading of each headline.'
+          ? '${_readWords(context, timeAt(live, 'read_at') ?? timeAt(live, 'as_of'), const Duration(hours: 2))} Tags are the server\'s reading of each headline.'
           : _from(
               'From the evening email. Tags are the server\'s reading of each headline',
               _day(strAt(evening, 'day')),

@@ -6,6 +6,7 @@ import '../shell/app_shell.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import '../widgets/age_words.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/on_card.dart';
 import '../widgets/figure_text.dart';
@@ -35,10 +36,17 @@ class PracticeScreen extends StatelessWidget {
             children: [
               if (s.loading) const LinearProgressIndicator(minHeight: 2),
               screenTitle('Practice'),
-              freshnessChip(s),
+              OnCard(
+                child: PricesLine(s, sv.now(), at: timeAt(d, 'priced_at')),
+              ),
               const SizedBox(height: 8),
               if (d == null)
                 EmptyState(emptyText(s), icon: Icons.school_outlined)
+              else if (readProblem(s, 'started') != null)
+                EmptyState(
+                  'The practice account could not be read: ${readProblem(s, 'started')}.',
+                  icon: Icons.school_outlined,
+                )
               else ...[
                 _Portfolio(d: d, onOpenStock: onOpenStock),
                 const SizedBox(height: 16),

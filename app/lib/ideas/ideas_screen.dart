@@ -5,6 +5,7 @@ import '../data/services.dart';
 import '../more/settings.dart';
 import '../shell/app_shell.dart';
 import '../theme/tokens.dart';
+import '../widgets/age_words.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/store_view.dart';
 import 'recommendation_card.dart';
@@ -36,6 +37,7 @@ class IdeasScreen extends StatelessWidget {
               for (final r in recs)
                 RecommendationCard(
                   r,
+                  now: sv.now(),
                   onTap: strAt(r, 'symbol') == null
                       ? null
                       : () => onOpenStock(strAt(r, 'symbol')!),
@@ -80,10 +82,12 @@ class IdeasScreen extends StatelessWidget {
               if (d == null)
                 EmptyState(emptyText(s), icon: Icons.lightbulb_outline_rounded)
               else if (cards.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(top: 32),
+                Padding(
+                  padding: const EdgeInsets.only(top: 32),
                   child: EmptyState(
-                    'Nothing here yet.',
+                    readProblem(s, 'recommendations') == null
+                        ? 'Nothing here yet.'
+                        : 'The ideas could not be read: ${readProblem(s, 'recommendations')}.',
                     icon: Icons.lightbulb_outline_rounded,
                   ),
                 )

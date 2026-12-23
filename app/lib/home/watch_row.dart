@@ -4,6 +4,7 @@ import '../data/json_read.dart';
 import '../data/services.dart';
 import '../theme/format.dart';
 import '../theme/tokens.dart';
+import '../widgets/age_words.dart';
 import '../widgets/figure_text.dart';
 import '../widgets/on_card.dart';
 
@@ -30,7 +31,8 @@ class _WatchRowState extends State<WatchRow> {
 
   @override
   Widget build(BuildContext context) {
-    final store = ServicesScope.of(context).stock(widget.symbol);
+    final sv = ServicesScope.of(context);
+    final store = sv.stock(widget.symbol);
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
@@ -39,7 +41,9 @@ class _WatchRowState extends State<WatchRow> {
         final move = (price != null && prev != null && prev != 0)
             ? formatSigned(price / prev - 1, percent: true)
             : (
-                text: s.notStored ? 'Not stored yet' : notAvailable,
+                text: s.notStored
+                    ? 'Not stored yet'
+                    : (d == null && s.why != null ? 'Not read' : notAvailable),
                 tone: Tone.none,
               );
         return Padding(
@@ -78,6 +82,25 @@ class _WatchRowState extends State<WatchRow> {
                                 color: Tokens.muted,
                               ),
                             ),
+                          if (d != null || s.why != null && !s.notStored)
+                            Text(
+                              d == null
+                                  ? 'Could not be read: ${s.why}.'
+                                  : sharePriceWords(s, sv.now()),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                height: 1.3,
+                                color:
+                                    s.fromServer &&
+                                        timeAt(d, 'price_at') != null &&
+                                        sameIstDay(
+                                          timeAt(d, 'price_at')!,
+                                          sv.now(),
+                                        )
+                                    ? Tokens.muted
+                                    : Tokens.warning,
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -93,7 +116,9 @@ class _WatchRowState extends State<WatchRow> {
                             align: Alignment.centerRight,
                           ),
                           FigureText(
-                            move.text,
+                            move.tone == Tone.none
+                                ? move.text
+                                : '${move.text} ${moveDay(d, sv.now())}',
                             size: 12,
                             color: toneColor(move.tone),
                             align: Alignment.centerRight,

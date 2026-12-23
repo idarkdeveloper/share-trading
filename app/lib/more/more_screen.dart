@@ -74,9 +74,9 @@ class MoreScreen extends StatelessWidget {
                       : '${numAt(logins, 'sent') ?? notAvailable} of ${numAt(logins, 'limit') ?? notAvailable} token requests used',
                 ),
                 const SizedBox(height: 12),
-                _sources(sources),
+                _sources(sources, unread: health == null),
                 const SizedBox(height: 12),
-                _orders(rowsAt(d, 'orders')),
+                _orders(rowsAt(d, 'orders'), unread: d['orders'] is! List),
               ],
               const SizedBox(height: 12),
               _tools(context),
@@ -218,7 +218,7 @@ class MoreScreen extends StatelessWidget {
     ),
   );
 
-  Widget _sources(List<Json> rows) => Glass(
+  Widget _sources(List<Json> rows, {bool unread = false}) => Glass(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -232,9 +232,11 @@ class MoreScreen extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         if (rows.isEmpty)
-          const Text(
-            'No sources listed.',
-            style: TextStyle(fontSize: 14, color: Tokens.muted),
+          Text(
+            unread
+                ? 'The data health could not be read.'
+                : 'No sources listed.',
+            style: const TextStyle(fontSize: 14, color: Tokens.muted),
           ),
         for (final r in rows)
           Padding(
@@ -282,7 +284,7 @@ class MoreScreen extends StatelessWidget {
     ),
   );
 
-  Widget _orders(List<Json> rows) => Glass(
+  Widget _orders(List<Json> rows, {bool unread = false}) => Glass(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -296,9 +298,9 @@ class MoreScreen extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         if (rows.isEmpty)
-          const Text(
-            'No orders yet.',
-            style: TextStyle(fontSize: 14, color: Tokens.muted),
+          Text(
+            unread ? 'The orders could not be read.' : 'No orders yet.',
+            style: const TextStyle(fontSize: 14, color: Tokens.muted),
           ),
         for (final o in rows.take(10))
           Padding(

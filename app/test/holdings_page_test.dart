@@ -54,7 +54,7 @@ void main() {
       findsOneWidget,
     ); // CCC has no value: left out, not counted as 0
     expect(
-      find.text('Adds up 2 of 3 holdings; the rest have no value yet.'),
+      find.textContaining('Leaves out 1 holding with no price now: CCC'),
       findsOneWidget,
     );
     for (final s in ['AAA', 'BBB', 'CCC']) {
@@ -66,9 +66,9 @@ void main() {
     );
     expect(text('▲ 1 gainer'), findsOneWidget);
     expect(text('▼ 1 loser'), findsOneWidget);
-    // invested is quantity times average price, summed (sampleHolding: 10 x 90 each), and the return is the sum of pl
-    expect(find.text('₹2,700'), findsOneWidget);
-    expect(find.text('▲ +₹300'), findsOneWidget);
+    // invested is quantity times average price, summed (sampleHolding: 10 x 90 each) over the two with a price
+    expect(find.text('₹1,800'), findsOneWidget);
+    expect(find.text('▲ +₹200'), findsOneWidget);
     // a row opens out to its weight: AAA is 3000 of 4000
     await t.tap(find.text('AAA'));
     await t.pumpAndSettle();

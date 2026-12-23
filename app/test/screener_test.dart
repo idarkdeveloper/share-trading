@@ -312,7 +312,10 @@ void main() {
       expect(find.text('Old headline'), findsNothing);
       expect(find.text('Negative'), findsOneWidget);
       expect(find.text('Mint · 10:05'), findsOneWidget);
-      expect(find.textContaining('about every 15 minutes'), findsOneWidget);
+      expect(
+        find.textContaining('did not say when it read this'),
+        findsNWidgets(2),
+      );
       expect(find.textContaining('From the morning email'), findsNothing);
       await t.pumpWidget(
         page(news: {'items': <Map<String, dynamic>>[]}),

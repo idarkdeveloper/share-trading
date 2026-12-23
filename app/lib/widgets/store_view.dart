@@ -27,6 +27,10 @@ FreshnessLine freshnessOf(ViewState s) =>
     FreshnessLine(state: s.freshness, asOf: s.asOf, why: s.why);
 
 /// The sentence for a screen that has nothing to draw yet.
-String emptyText(ViewState s) => s.why == cannotReach
-    ? 'Cannot reach the server. Check that Tailscale is on.'
-    : 'No figures yet. The server writes them in market hours.';
+String emptyText(ViewState s) => switch (s.why) {
+  cannotReach => 'Cannot reach the server. Check that Tailscale is on.',
+  null when s.loading => 'Loading…',
+  null ||
+  noFiguresYet => 'No figures yet. The server writes them in market hours.',
+  final why => 'This could not be read: $why.',
+};

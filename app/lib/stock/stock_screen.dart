@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../approve/approve_screen.dart';
+import '../data/action_client.dart' as act;
 import '../data/json_read.dart';
 import '../data/services.dart';
 import '../data/view_store.dart';
@@ -9,6 +10,7 @@ import '../stop/stop_sheet.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import '../widgets/age_words.dart';
 import '../widgets/figure_text.dart';
 import '../widgets/freshness_line.dart';
 import '../widgets/status_pill.dart';
@@ -60,20 +62,59 @@ class _StockScreenState extends State<StockScreen>
     super.didChangeDependencies();
     if (!_started) {
       _started = true;
-      ServicesScope.of(context).stock(widget.symbol).load();
+      _open();
     }
   }
 
+  bool _asking = false;
+  bool _asked = false;
+  String? _askProblem;
+
+  Future<void> _open() async {
+    final store = ServicesScope.of(context).stock(widget.symbol);
+    await store.load();
+    if (mounted && store.state.notStored) await _lookUp();
+  }
+
+  /// The server keeps a page only for shares it follows. For any other it makes one when asked: one request, then a read.
+  Future<void> _lookUp() async {
+    if (_asking || !mounted) return;
+    final sv = ServicesScope.of(context);
+    setState(() {
+      _asking = true;
+      _askProblem = null;
+    });
+    final r = await sv.actions.send('lookup', {'symbol': widget.symbol});
+    final problem = switch (r) {
+      act.Done() => null,
+      act.RefusedByServer(:final sentence) ||
+      act.UnknownOutcome(:final sentence) => sentence,
+      act.ServerBusy() => 'The server is busy. Try again in a moment.',
+      act.CannotReach(:final why) => why,
+      act.NoAnswer() => 'The server has not answered yet. It may still be fetching the share: try again in a moment.',
+      act.Unpaired() => 'This phone is no longer paired.',
+    };
+    await sv.stock(widget.symbol).refresh();
+    if (!mounted) return;
+    setState(() {
+      _asking = false;
+      _asked = true;
+      _askProblem = problem;
+    });
+  }
+
+  Future<void> _refresh(ViewStore store) =>
+      store.state.notStored ? _lookUp() : store.refresh();
+
   List<Map<String, dynamic>> _rows(Json? d, String range) {
-    final key = _candleKey[range];
-    return key == null ? const [] : rowsAt(mapAt(d, 'candles'), key);
+    return _candleKey[range] == null
+        ? const []
+        : rangeRows(mapAt(d, 'candles'), range);
   }
 
   List<double> _closes(Json? d, String range) {
-    final key = _candleKey[range];
-    if (key == null) return const [];
     return [
-      for (final r in rowsAt(mapAt(d, 'candles'), key))
+      for (final r in _rows(d, range))
         if (numAt(r, 'c') != null) numAt(r, 'c')!.toDouble(),
     ];
   }
@@ -156,7 +197,7 @@ class _StockScreenState extends State<StockScreen>
                               child: FigureText(
                                 change.tone == Tone.none
                                     ? change.text
-                                    : '${change.text} today',
+                                    : '${change.text} ${moveDay(d, sv.now())}',
                                 size: 16,
                                 bold: true,
                                 color: toneColor(change.tone),
@@ -226,7 +267,7 @@ class _StockScreenState extends State<StockScreen>
   }
 
   Widget _scroll(ViewStore store, List<Widget> children) => RefreshIndicator(
-    onRefresh: store.refresh,
+    onRefresh: () => _refresh(store),
     child: ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(
@@ -243,24 +284,43 @@ class _StockScreenState extends State<StockScreen>
   /// Null when there is data.
   List<Widget>? _gate(ViewState s) {
     if (s.notStored) {
-      return const [
+      final failed =
+          _askProblem ??
+          (_asked ? 'The server found nothing for this share.' : null);
+      return [
+        if (_asking) const LinearProgressIndicator(minHeight: 2),
         Glass(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Fetching this share…',
-                style: TextStyle(
+                _asking || failed == null
+                    ? 'Fetching this share…'
+                    : 'This share could not be fetched',
+                style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
                   color: Tokens.text,
                 ),
               ),
-              SizedBox(height: 6),
+              const SizedBox(height: 6),
               Text(
-                'Open it on the dashboard for now.',
-                style: TextStyle(fontSize: 14, color: Tokens.muted),
+                _asking || failed == null
+                    ? 'The server does not keep this share, so it has been asked to look it up.'
+                    : failed,
+                style: const TextStyle(
+                  fontSize: 14,
+                  height: 1.4,
+                  color: Tokens.muted,
+                ),
               ),
+              if (!_asking && failed != null) ...[
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  onPressed: _lookUp,
+                  child: const Text('Try again'),
+                ),
+              ],
             ],
           ),
         ),
@@ -287,6 +347,7 @@ class _StockScreenState extends State<StockScreen>
   List<Widget> _overview(AppServices sv, Json d, ViewState s, num? price) {
     final holding = mapAt(d, 'holding');
     final position = positionOf(holding, price);
+    final practice = strAt(holding, 'source') == 'practice';
     final offerId = strAt(d, 'offer');
     final offers = rowsAt(sv.offers.state.data, 'open')
         .where(
@@ -302,7 +363,7 @@ class _StockScreenState extends State<StockScreen>
         );
     return [
       if (s.loading) const LinearProgressIndicator(minHeight: 2),
-      FreshnessLine(state: s.freshness, asOf: s.asOf, why: s.why),
+      _priceLine(sv, s),
       if (strAt(d, 'error') != null)
         Padding(
           padding: const EdgeInsets.only(top: 6),
@@ -353,13 +414,13 @@ class _StockScreenState extends State<StockScreen>
       const SizedBox(height: 12),
       PerformanceCard(d),
       if (position != null)
-        PositionCard(position, practice: strAt(holding, 'source') == 'practice')
+        PositionCard(position, practice: practice)
       else
-        const Glass(
+        Glass(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              const Text(
                 'Your position',
                 style: TextStyle(
                   fontSize: 18,
@@ -367,12 +428,25 @@ class _StockScreenState extends State<StockScreen>
                   color: Tokens.text,
                 ),
               ),
-              SizedBox(height: 6),
+              if (heldShares(holding) != null && practice) const PracticeNote(),
+              const SizedBox(height: 6),
               Text(
-                'You do not hold this share.',
-                style: TextStyle(fontSize: 14, color: Tokens.muted),
+                _noPosition(holding),
+                style: const TextStyle(
+                  fontSize: 14,
+                  height: 1.4,
+                  color: Tokens.muted,
+                ),
               ),
             ],
+          ),
+        ),
+      if (heldShares(holding) != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+          child: Text(
+            _holdingFrom(holding!, sv.now()),
+            style: const TextStyle(fontSize: 12, color: Tokens.muted),
           ),
         ),
       if (price != null && price > 0) ...[
@@ -381,6 +455,44 @@ class _StockScreenState extends State<StockScreen>
       ],
       SourceLine(d),
     ];
+  }
+
+  /// How old the price is. A price from another day, a shut market or a saved copy is never called fresh.
+  Widget _priceLine(AppServices sv, ViewState s) {
+    final now = sv.now();
+    final at = timeAt(s.data, 'price_at');
+    final current =
+        s.fromServer &&
+        s.freshness == Freshness.fresh &&
+        at != null &&
+        now.difference(at) <= const Duration(minutes: 30);
+    return Text(
+      sharePriceWords(s, now),
+      style: TextStyle(
+        fontSize: 12.5,
+        height: 1.35,
+        color: current ? Tokens.muted : Tokens.warning,
+      ),
+    );
+  }
+
+  String _noPosition(Json? holding) {
+    final q = heldShares(holding);
+    if (q == null) return 'You do not hold this share.';
+    final n = q == q.roundToDouble() ? '${q.toInt()}' : '$q';
+    final avg = numAt(holding, 'avg_price');
+    return 'You hold $n share${q == 1 ? '' : 's'}${avg == null ? '' : ', bought at ${formatInr(avg)} on average'}. There is no price for it now, so its value and profit cannot be worked out.';
+  }
+
+  /// Where the quantity comes from and when it was saved: the price may be newer than the holding.
+  String _holdingFrom(Json holding, DateTime now) {
+    if (strAt(holding, 'source') == 'practice') {
+      return 'Quantity from the practice account.';
+    }
+    final when = whenWords(timeAt(holding, 'saved_at'), now);
+    return when == null
+        ? 'Quantity from your saved Groww holdings; the server did not say when they were saved.'
+        : 'Quantity from your Groww holdings as saved $when.';
   }
 
   Widget _rangeChip(Json d, String r, String range) {
@@ -558,7 +670,8 @@ class _StockScreenState extends State<StockScreen>
 
   List<Widget> _ai(Json d, num? price) {
     final claude = mapAt(d, 'claude');
-    final position = positionOf(mapAt(d, 'holding'), price);
+    final holding = mapAt(d, 'holding');
+    final position = positionOf(holding, price);
     final action = strAt(claude, 'action');
     return [
       Glass(
@@ -599,7 +712,7 @@ class _StockScreenState extends State<StockScreen>
               const SizedBox(height: 8),
               Text(
                 'Confidence: ${strAt(claude, 'confidence') ?? notSupplied}'
-                '${strAt(claude, 'at') == null ? '' : ' · ${strAt(claude, 'at')}'}',
+                ' · ${callMade(strAt(claude, 'at'), ServicesScope.of(context).now())}',
                 style: const TextStyle(fontSize: 13, color: Tokens.muted),
               ),
             ],
@@ -620,6 +733,7 @@ class _StockScreenState extends State<StockScreen>
                   color: Tokens.text,
                 ),
               ),
+              if (strAt(holding, 'source') == 'practice') const PracticeNote(),
               const SizedBox(height: 8),
               Text(
                 position.price >= position.avg

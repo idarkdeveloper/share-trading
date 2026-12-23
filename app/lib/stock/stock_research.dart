@@ -283,7 +283,10 @@ class FundamentalsCard extends StatelessWidget {
       _grid([
         _cell(
           'Mkt cap',
-          cap == null ? _crore(numAt(f, 'market_cap_cr')) : '₹$cap',
+          // the server's text has its own rupee sign; an older one did not
+          cap == null
+              ? _crore(numAt(f, 'market_cap_cr'))
+              : (cap.startsWith('₹') ? cap : '₹$cap'),
         ),
         _cell('ROE', _pct(numAt(f, 'roe'))),
         _cell('P/E (TTM)', _ratio(numAt(f, 'pe'))),

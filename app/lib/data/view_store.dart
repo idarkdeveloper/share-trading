@@ -4,6 +4,9 @@ import '../widgets/freshness_line.dart';
 import 'api_client.dart';
 import 'cache.dart';
 
+/// The server answered that it has not written this view yet: not a failure.
+const noFiguresYet = 'The server has no figures yet';
+
 class ViewState {
   const ViewState({
     this.data,
@@ -166,7 +169,7 @@ class ViewStore extends ChangeNotifier {
       case NotStored():
         _set(const ViewState(notStored: true, why: 'Not stored on the server'));
       case NoDataYet():
-        _failed(had, 'The server has no figures yet');
+        _failed(had, noFiguresYet);
       case Busy():
         _failed(had, 'The server is busy; try again in a moment');
       case NotReady():

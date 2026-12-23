@@ -252,6 +252,8 @@ MockClient demoClient({DateTime Function()? now}) {
             'symbol': s,
             'name': '$s Sample Ltd',
             'price': 105.5,
+            'price_at': stamp,
+            'market_closed': false,
             'prev_close': 104,
             'candles': {
               '1w': _candles(5),
@@ -288,6 +290,12 @@ MockClient demoClient({DateTime Function()? now}) {
           'error': null,
           'rows': rows,
         };
+      case '/v1/replays':
+        body = {
+          'as_of': stamp,
+          'age_s': 0,
+          'replays': [_replay],
+        };
       case '/v1/search':
         final q = (r.url.queryParameters['q'] ?? '').toUpperCase();
         body = {
@@ -303,6 +311,39 @@ MockClient demoClient({DateTime Function()? now}) {
     return http.Response(jsonEncode(body), code);
   });
 }
+
+/// One invented replay that has ended.
+const Map<String, dynamic> _replay = {
+  'slug': 'sample-replay',
+  'name': 'Sample replay (invented)',
+  'start': '2020-01-01',
+  'clock': '2020-12-31',
+  'universe': 'SAMPLEIDX',
+  'ended': '2020-12-31',
+  'cash': 100000,
+  'tiles': {
+    'you': {'value': 118000, 'return': 0.18, 'worst_fall': -0.12},
+    'agent': {'value': 109000, 'return': 0.09, 'worst_fall': -0.2},
+    'nifty': {'value': 114000, 'return': 0.14, 'worst_fall': -0.35},
+  },
+  'race': {
+    'dates': ['2020-01-01', '2020-04-01', '2020-08-01', '2020-12-31'],
+    'you': [100000, 90000, 104000, 118000],
+    'agent': [100000, 82000, 97000, 109000],
+    'nifty': [100000, 68000, 95000, 114000],
+  },
+  'holdings': {
+    'you': [
+      {'symbol': 'SAMPLEA', 'qty': 100},
+    ],
+    'agent': [
+      {'symbol': 'SAMPLEB', 'qty': 40},
+    ],
+  },
+  'scorecard': {
+    'you': {'cagr': 0.18, 'trades': 9, 'charges': 240, 'hit_rate': 0.6},
+  },
+};
 
 const _screened = [
   'SAMPLEA',

@@ -88,25 +88,30 @@ class _StopSheetState extends State<StopSheet> {
                         ),
                       ),
                     const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Also cancel stop-loss orders at Groww',
-                            style: TextStyle(fontSize: 14, color: Tokens.text),
+                    // never on the locked screen: anyone holding the phone may stop trading, but not take away your stop-losses
+                    if (!widget.brief)
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Also cancel stop-loss orders at Groww',
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: Tokens.text,
+                              ),
+                            ),
                           ),
-                        ),
-                        Semantics(
-                          label: 'Also cancel stop-loss orders at Groww',
-                          child: Switch(
-                            value: _cancelGtt,
-                            onChanged: busy
-                                ? null
-                                : (v) => setState(() => _cancelGtt = v),
+                          Semantics(
+                            label: 'Also cancel stop-loss orders at Groww',
+                            child: Switch(
+                              value: _cancelGtt,
+                              onChanged: busy
+                                  ? null
+                                  : (v) => setState(() => _cancelGtt = v),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
                     const SizedBox(height: 12),
                     if (stop.message != null)
                       Padding(
@@ -125,7 +130,8 @@ class _StopSheetState extends State<StopSheet> {
                           ? 'Hold for 2 seconds to stop again'
                           : 'Hold for 2 seconds to stop',
                       enabled: !busy,
-                      onHeld: () => stop.stop(cancelGtt: _cancelGtt),
+                      onHeld: () =>
+                          stop.stop(cancelGtt: !widget.brief && _cancelGtt),
                     ),
                     const SizedBox(height: 8),
                     Align(

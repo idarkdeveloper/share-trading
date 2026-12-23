@@ -46,6 +46,20 @@ Widget _row(String label, String value, {Color color = Tokens.text}) => Padding(
   ),
 );
 
+/// Said wherever a figure is the practice account's.
+class PracticeNote extends StatelessWidget {
+  const PracticeNote({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.only(top: 2),
+    child: Text(
+      'Practice money, not your Groww account',
+      style: TextStyle(fontSize: 12, color: Tokens.warning),
+    ),
+  );
+}
+
 /// What you hold in this share: quantity, what you put in, what it is worth, the profit or loss, and how far the price
 /// has to rise to get back to your average cost. All of it is plain arithmetic on the holding and today's price.
 class PositionCard extends StatelessWidget {
@@ -97,14 +111,7 @@ class PositionCard extends StatelessWidget {
               ),
             ],
           ),
-          if (practice)
-            const Padding(
-              padding: EdgeInsets.only(top: 2),
-              child: Text(
-                'Practice money, not your Groww account',
-                style: TextStyle(fontSize: 12, color: Tokens.warning),
-              ),
-            ),
+          if (practice) const PracticeNote(),
           const SizedBox(height: 12),
           IntrinsicHeight(
             child: Row(

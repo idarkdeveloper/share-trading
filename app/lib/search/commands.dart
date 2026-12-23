@@ -37,18 +37,67 @@ final _change = RegExp(
   r'\b(buy|sell|order|approve|place|stop|halt|cancel|change|set)\b',
   caseSensitive: false,
 );
-bool _has(String t, List<String> words) =>
-    RegExp('\\b(${words.join('|')})\\b').hasMatch(t);
+
+/// Words that may stand around a command without changing what it asks.
+const _filler = {
+  'show',
+  'open',
+  'go',
+  'to',
+  'see',
+  'me',
+  'my',
+  'the',
+  'latest',
+  'today',
+  'todays',
+  'please',
+  'what',
+  'is',
+  'how',
+  'much', 'do', 'i', 'have', 'all', 'a', 'of', //
+};
+const _portfolio = {'portfolio', 'holdings'};
+const _cash = {'cash', 'balance', 'available'};
+const _news = {'news', 'headlines'};
+const _practice = {
+  'practice',
+  'paper',
+  'account',
+  'accounts',
+  'portfolio',
+  'holdings',
+  'trades',
+  'trading',
+  'money',
+  'positions', //
+};
+
+/// A command only when nothing else is said: a share's name may contain any of these words ("Sample Paper Mills",
+/// "Sample Holdings"), and then it is the share that is meant.
+bool _only(String t, Set<String> words, List<String> keys) {
+  final said = [
+    for (final w
+        in t.replaceAll(RegExp(r"[^a-z0-9 ]"), '').split(RegExp(r'\s+')))
+      if (w.isNotEmpty && !_filler.contains(w)) w,
+  ];
+  return said.any(keys.contains) && said.every(words.contains);
+}
 
 /// Reads only. Anything that could change something is refused first, whatever else the text says.
 Command parseCommand(String text) {
   final t = text.trim().toLowerCase();
   if (t.isEmpty) return const Unknown();
   if (_change.hasMatch(t)) return const Refused(refusal);
-  if (_has(t, ['portfolio', 'holdings'])) return const ShowPortfolio();
-  if (_has(t, ['cash', 'balance'])) return const ShowCash();
-  if (_has(t, ['news'])) return const ShowNews();
-  if (_has(t, ['practice', 'paper'])) return const ShowPractice();
+  if (_only(t, _portfolio, ['portfolio', 'holdings'])) {
+    return const ShowPortfolio();
+  }
+  if (_only(t, _practice, ['practice', 'paper'])) return const ShowPractice();
+  if (_only(t, _cash, ['cash', 'balance'])) return const ShowCash();
+  if (_only(t, _news, ['news', 'headlines']) ||
+      RegExp(r'\bnews (on|about|for|of)\b').hasMatch(t)) {
+    return const ShowNews();
+  }
   final m = RegExp(r'^(show|open)\s+(.+)$').firstMatch(text.trim());
   return ShowShare((m != null ? m.group(2)! : text).trim());
 }

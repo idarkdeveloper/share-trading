@@ -3,11 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../approve/approve_screen.dart';
 import '../data/json_read.dart';
 import '../data/services.dart';
+import '../data/view_store.dart';
 import '../shell/app_shell.dart';
 import '../shell/shell_nav.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../watchlist/watchlist_screen.dart';
+import '../widgets/age_words.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/store_view.dart';
 import 'agent_status.dart';
@@ -48,10 +50,6 @@ class HomeScreen extends StatelessWidget {
             'recommendations',
           ).where((r) => r['dismissed'] != true).toList();
           final recs = allRecs.take(5).toList();
-          final deals = [
-            ...rowsAt(sv.ideas.state.data, 'deals'),
-            ...rowsAt(sv.ideas.state.data, 'insider'),
-          ];
           // the app's services sit below the Navigator, so a pushed page must be handed them (Stop needs them)
           void openHoldings({
             int tab = 0,
@@ -60,15 +58,30 @@ class HomeScreen extends StatelessWidget {
             MaterialPageRoute<void>(
               builder: (_) => ServicesScope(
                 services: sv,
-                child: HoldingsPage(
-                  holdings: holdings,
-                  onOpenStock: onOpenStock,
-                  recs: allRecs,
-                  deals: deals,
-                  brief: mapAt(sv.ideas.state.data, 'brief'),
-                  insights: sv.ideas.state.data,
-                  initialSort: sort,
-                  initialTab: tab,
+                // drawn from the stores, not from what they held when the page opened: it must not grow old while open
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([sv.portfolio, sv.ideas]),
+                  builder: (context, _) {
+                    final p = sv.portfolio.state, i = sv.ideas.state;
+                    return HoldingsPage(
+                      holdings: rowsAt(p.data, 'holdings'),
+                      prices: p,
+                      ideasProblem: readProblem(i, 'recommendations'),
+                      onOpenStock: onOpenStock,
+                      recs: rowsAt(
+                        i.data,
+                        'recommendations',
+                      ).where((r) => r['dismissed'] != true).toList(),
+                      deals: [
+                        ...rowsAt(i.data, 'deals'),
+                        ...rowsAt(i.data, 'insider'),
+                      ],
+                      brief: mapAt(i.data, 'brief'),
+                      insights: i.data,
+                      initialSort: sort,
+                      initialTab: tab,
+                    );
+                  },
                 ),
               ),
             ),
@@ -99,10 +112,16 @@ class HomeScreen extends StatelessWidget {
                 holdings: holdings,
                 onTap: () => openHoldings(sort: HoldingSort.today),
               ),
-              _Ideas(recs: recs, holdings: holdings, onOpenStock: onOpenStock),
+              _Ideas(
+                recs: recs,
+                holdings: holdings,
+                onOpenStock: onOpenStock,
+                state: sv.ideas.state,
+              ),
               const AgentStatusCard(),
               _Holdings(
                 holdings: holdings,
+                problem: strAt(p.data, 'error'),
                 onViewAll: openHoldings,
                 onOpenStock: onOpenStock,
               ),
@@ -358,7 +377,11 @@ class _Holdings extends StatelessWidget {
     required this.holdings,
     required this.onViewAll,
     required this.onOpenStock,
+    this.problem,
   });
+
+  /// The server's reason when it could not read the holdings: an empty list then does not mean "none".
+  final String? problem;
   final List<Json> holdings;
   final VoidCallback onViewAll;
   final void Function(String) onOpenStock;
@@ -413,9 +436,11 @@ class _Holdings extends StatelessWidget {
               ? const EdgeInsets.all(16)
               : EdgeInsets.zero,
           child: holdings.isEmpty
-              ? const Text(
-                  'No holdings to show.',
-                  style: TextStyle(fontSize: 14, color: Tokens.muted),
+              ? Text(
+                  problem == null
+                      ? 'No holdings to show.'
+                      : 'The holdings could not be read: $problem',
+                  style: const TextStyle(fontSize: 14, color: Tokens.muted),
                 )
               : Column(
                   children: [
@@ -448,7 +473,9 @@ class _Ideas extends StatelessWidget {
     required this.recs,
     required this.holdings,
     required this.onOpenStock,
+    required this.state,
   });
+  final ViewState state;
   final List<Json> recs;
   final List<Json> holdings;
   final void Function(String) onOpenStock;
@@ -488,10 +515,11 @@ class _Ideas extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             if (live.isEmpty)
-              const Text(
-                'No recommendations right now.',
-                style: TextStyle(fontSize: 14, color: Tokens.muted),
-              )
+              Text(switch (readProblem(state, 'recommendations')) {
+                null when state.data == null => 'Loading…',
+                null => 'No recommendations right now.',
+                final why => 'The recommendations could not be read: $why.',
+              }, style: const TextStyle(fontSize: 14, color: Tokens.muted))
             else ...[
               for (final r in live)
                 IdeaRow(

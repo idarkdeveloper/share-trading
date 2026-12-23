@@ -10,6 +10,7 @@ import '../shell/app_shell.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import '../widgets/age_words.dart';
 import '../widgets/figure_text.dart';
 import '../widgets/freshness_line.dart';
 
@@ -397,16 +398,7 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
     final at = s.asOf;
     if (at == null) return 'The server did not say when this list is from.';
     final now = _sv!.now();
-    final d = now.difference(at);
-    String n(int v, String unit) => '$v $unit${v == 1 ? '' : 's'} ago';
-    final ago = d.inDays > 0
-        ? n(d.inDays, 'day')
-        : d.inHours > 0
-        ? n(d.inHours, 'hour')
-        : d.inMinutes > 0
-        ? n(d.inMinutes, 'minute')
-        : 'just now';
-    final from = '${formatIst(at, now)}, $ago';
+    final from = whenWords(at, now)!;
     if (s.freshness == Freshness.fresh) return 'As of $from.';
     // the store gives this reason for old figures; any other one means the server's answer did not come
     if (s.why == 'figures are old') return 'Old list: from $from.';

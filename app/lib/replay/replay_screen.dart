@@ -6,6 +6,7 @@ import '../stop/stop_sheet.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
+import '../widgets/age_words.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/figure_text.dart';
 import '../widgets/performance_chart.dart';
@@ -16,8 +17,25 @@ const _who = {'you': 'You', 'agent': 'The agent', 'nifty': 'Index fund'};
 /// The replays saved on the server, to look at: each one's dates, how you, the agent and the index fund did, the value
 /// curve, what you and the agent hold, and the scorecard once it has ended. Starting a replay, stepping its clock and
 /// trading in it are done on the dashboard; there is nothing on this page that changes one.
-class ReplayScreen extends StatelessWidget {
+class ReplayScreen extends StatefulWidget {
   const ReplayScreen({super.key});
+
+  @override
+  State<ReplayScreen> createState() => _ReplayScreenState();
+}
+
+class _ReplayScreenState extends State<ReplayScreen> {
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      ServicesScope.of(context).replays
+          .load(); // not one of the views the app reads at start
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -60,6 +78,11 @@ class ReplayScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   if (s.data == null)
                     EmptyState(emptyText(s), icon: Icons.history_rounded)
+                  else if (readProblem(s, 'replays') != null)
+                    EmptyState(
+                      'The replays could not be read: ${readProblem(s, 'replays')}.',
+                      icon: Icons.history_rounded,
+                    )
                   else if (rows.isEmpty)
                     const EmptyState(
                       'No replays yet. Start one on the dashboard.',

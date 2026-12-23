@@ -46,7 +46,10 @@ void main() {
       expect(find.text('SAMPLEA'), findsOneWidget);
       expect(find.text('SAMPLEA Sample Ltd'), findsOneWidget);
       expect(find.text('₹105.50'), findsOneWidget);
-      expect(find.text('▲ +1.44% today'), findsOneWidget); // 105.5 against 104
+      expect(
+        find.text('▲ +1.44% since the previous close'),
+        findsOneWidget,
+      ); // 105.5 against 104
       for (final tab in [
         'Overview',
         'Financials',
@@ -56,8 +59,11 @@ void main() {
       ]) {
         expect(find.text(tab), findsOneWidget, reason: tab);
       }
+      // this server sends no price time, so the page does not claim one
       expect(
-        find.textContaining(RegExp(r'Fresh · as of .*13:58 IST')),
+        find.textContaining(
+          'Read 13:58 IST, 2 minutes ago; the server did not say',
+        ),
         findsOneWidget,
       );
       expect(find.byType(PriceChart), findsOneWidget);
@@ -485,8 +491,8 @@ void main() {
     await _open(t, {
       '/v1/stock?symbol=ZZZ': (404, {'error': 'not stored', 'lookup': true}),
     }, symbol: 'ZZZ');
-    expect(find.text('Fetching this share…'), findsOneWidget);
-    expect(find.text('Open it on the dashboard for now.'), findsOneWidget);
+    expect(find.text('This share could not be fetched'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
     expect(find.textContaining('order'), findsNothing);
   });
 

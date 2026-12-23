@@ -40,6 +40,7 @@ class _SearchScreenState extends State<SearchScreen> {
   String? _note;
   bool _searching = false;
   Command? _answer;
+  int _asked = 0; // only the answer to the latest search may be shown
 
   @override
   void dispose() {
@@ -50,8 +51,10 @@ class _SearchScreenState extends State<SearchScreen> {
 
   void _changed(String s) {
     _timer?.cancel();
+    _asked++; // the text has changed: an answer still on its way is for something else
     final cmd = parseCommand(s);
     setState(() {
+      _searching = false;
       _answer = cmd is Refused ? cmd : null;
       if (cmd is Refused || s.trim().length < 2) _matches = const [];
       _note = null;
@@ -65,10 +68,11 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Future<void> _search(String q) async {
     if (q.length < 2) return;
+    final mine = ++_asked;
     setState(() => _searching = true);
     final r = await ServicesScope.of(context).api
         .get('/v1/search', query: {'q': q});
-    if (!mounted) return;
+    if (!mounted || mine != _asked) return;
     setState(() {
       _searching = false;
       switch (r) {
