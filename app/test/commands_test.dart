@@ -47,4 +47,36 @@ void main() {
       expect(parseCommand(s), isA<ShowShare>(), reason: s);
     }
   });
+
+  test('practice phrases open Practice, and shares with those words in their name do not', () {
+    for (final s in [
+      'practice orders', // the words on Home's own button
+      'Practice trade',
+      'my practice trades',
+      'show practice stocks',
+      'practice profit and loss',
+      'practice performance',
+      'practice cash balance',
+      'paper trading account',
+    ]) {
+      expect(parseCommand(s), isA<ShowPractice>(), reason: s);
+    }
+    for (final s in [
+      'jk paper',
+      'jk paper shares',
+      'sample paper mills',
+      'paper products',
+      'orders ltd',
+    ]) {
+      expect(parseCommand(s), isA<ShowShare>(), reason: s);
+    }
+    // the safety rule still comes first
+    for (final s in [
+      'practice order',
+      'buy practice shares',
+      'cancel practice orders',
+    ]) {
+      expect(parseCommand(s), isA<Refused>(), reason: s);
+    }
+  });
 }
