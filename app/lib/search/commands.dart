@@ -60,6 +60,8 @@ const _filler = {
 const _portfolio = {'portfolio', 'holdings'};
 const _cash = {'cash', 'balance', 'available'};
 const _news = {'news', 'headlines'};
+
+/// What may be said beside "practice" or "paper" and still mean the practice account.
 const _practice = {
   'practice',
   'paper',
@@ -67,10 +69,24 @@ const _practice = {
   'accounts',
   'portfolio',
   'holdings',
+  'positions',
+  'orders',
+  'trade',
   'trades',
   'trading',
+  'stocks',
+  'shares',
   'money',
-  'positions', //
+  'cash',
+  'balance',
+  'value',
+  'profit',
+  'loss',
+  'performance',
+  'results',
+  'history',
+  'tab',
+  'page', //
 };
 
 /// A command only when nothing else is said: a share's name may contain any of these words ("Sample Paper Mills",
