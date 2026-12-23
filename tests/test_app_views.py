@@ -668,8 +668,9 @@ def test_ideas_file_carries_the_live_mood_and_news_read_off_the_pass(settings, f
     waiting = []
     v._spawn = waiting.append                                         # the slow reads are handed to their own thread
     first = v.write_ideas()
-    assert first["mood"] is None and first["news"] is None            # the pass did not wait for them
-    assert len(waiting) == 2 and v.write_ideas()["mood"] is None and len(waiting) == 2   # and does not start them twice
+    slow = ("analysis", "nifty", "track_record", "mood", "news")
+    assert all(first[k] is None for k in slow)                        # the pass did not wait for any of them
+    assert len(waiting) == len(slow) and v.write_ideas()["mood"] is None and len(waiting) == len(slow)   # nor starts one twice
     for run in waiting:
         run()
     doc = v.write_ideas()
@@ -683,6 +684,24 @@ def test_ideas_file_carries_the_live_mood_and_news_read_off_the_pass(settings, f
     text = json.dumps(doc)
     for bad in ("https://", "x.invalid", "ConnectionError", "not for the phone"):
         assert bad not in text, bad
+
+
+def test_a_pass_never_waits_for_the_exchange_announcements_and_a_look_up_reads_them(settings, fake, env):
+    _state(settings, recs=[{"ticker": "SAMPLEA", "action": "buy", "headline": "h", "at": AS_OF}])
+    v = app_views.Views(settings, fake, clock=lambda: NOW, dotenv=env)
+    waiting = []
+    v._spawn = waiting.append
+    v.write_all(NOW)
+    assert fake.ann_calls == [] and _read(settings, "stocks/SAMPLEA.json")["announcements"] == []
+    started = len(waiting)
+    v.write_all(NOW)
+    assert len(waiting) == started                                    # the ones already running are not started again
+    for run in waiting:
+        run()
+    v.write_all(NOW)
+    assert fake.ann_calls.count("SAMPLEA") == 1 and _read(settings, "stocks/SAMPLEA.json")["announcements"]
+    v.write_stock("SAMPLEB")                                          # a look-up of one share reads its own at once
+    assert "SAMPLEB" in fake.ann_calls
 
 
 def test_a_screen_is_written_only_for_a_fixed_universe_with_chosen_fields(settings, views):

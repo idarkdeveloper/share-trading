@@ -1097,9 +1097,14 @@ class Bridge:
 # would be met for the first time hours after the start, and if an update had replaced the code files in between (the bridge
 # only restarts when the update's own step does) it would be loaded from NEW files into an OLD running process. Measured by
 # running each request kind and a full views pass on a fresh interpreter (tests/test_app_bridge.py checks it stays so).
-_PRELOAD = ("bands", "bse", "bse_announcements", "collar", "day_brake", "factor_backtest", "forward", "forward_schedule",
-            "forward_telemetry", "groww", "groww_logins", "health", "indian_filters", "instruments", "integration", "markets",
-            "membership", "news", "nse", "paper_gate", "runner", "screen", "self_update", "telegram_bot")
+# That run has no network, so what only a successful read imports (bulletin, claude_tools, fundamentals, index_history,
+# price_archive, quote) was found by reading the code.
+_PRELOAD = ("ask", "backtest", "bands", "bse", "bse_announcements", "bulletin", "claude_tools", "collar", "day_brake",
+            "factor_backtest", "filing_time", "forward", "forward_schedule", "forward_telemetry", "fundamentals", "groww",
+            "groww_logins", "health", "history_cache", "index_history", "indian_filters", "instruments", "integration",
+            "markets", "membership", "news", "nse", "paper_gate", "portfolio_analysis", "price_archive", "quote", "replay",
+            "replay.clock", "replay.trial", "runner", "scorecard", "screen", "screener", "screener_markets", "self_update",
+            "telegram_bot", "tvscreener")
 
 
 def _preload() -> None:

@@ -169,7 +169,8 @@ def _stock_research(st: Any) -> dict[str, Any]:
         v = st.get(key)
         return v if isinstance(v, dict) else {}
     price, fin, about, sh, week = part("price"), part("financials"), part("about"), part("shareholding"), part("week52")
-    growth = fin.get("growth") if isinstance(fin.get("growth"), dict) else {}
+    raw_growth = fin.get("growth")
+    growth: dict[str, Any] = raw_growth if isinstance(raw_growth, dict) else {}
     n = st.get("industry_pe_n")
     summary = about.get("summary")
     out = _scrub_tree({
@@ -387,7 +388,7 @@ class Views:
         has_summary = isinstance(summary, str) and bool(summary.strip())
         out: dict[str, Any] = {"kind": kind if kind in ("morning", "evening") else None, "day": _text(raw.get("day"), 10),
                                "writer": _text(raw.get("writer"), 20),
-                               "summary": _clean_text(summary, limit=1200) if has_summary else None}
+                               "summary": _clean_text(str(summary), limit=1200) if has_summary else None}
         for name in ("morning", "evening"):
             part = raw.get(f"{name}_data")
             if isinstance(part, dict) and part:
@@ -505,7 +506,8 @@ class Views:
         s = got.get("summary") if isinstance(got, dict) else None
         if not isinstance(s, dict):
             return None
-        by = s.get("by_action") if isinstance(s.get("by_action"), dict) else {}
+        raw_by = s.get("by_action")
+        by: dict[str, Any] = raw_by if isinstance(raw_by, dict) else {}
         return _scrub_tree({"recommendations": s.get("recommendations"), "pending": s.get("pending"),
                             "benchmark": _text(s.get("benchmark"), 40), "horizons": s.get("horizons"),
                             "by_action": {str(a): {str(h): _plain(v) for h, v in hs.items()} for a, hs in by.items()
@@ -524,9 +526,9 @@ class Views:
         doc = {"as_of": self._as_of(now), "recommendations": rows, "deals": regular,
                "insider": [d for d in deals if d["source"] == "insider"],
                "funds": [d for d in regular if d["client_type"] == INSTITUTION], "brief": self._brief(),
-               "analysis": self._cached("analysis", SLOW_TTL_S, now, self._analysis),
-               "nifty": self._cached("nifty", SLOW_TTL_S, now, self._nifty),
-               "track_record": self._cached("track record", RECORD_TTL_S, now, self._track_record),
+               "analysis": self._cached("analysis", SLOW_TTL_S, now, self._analysis, background=True),
+               "nifty": self._cached("nifty", SLOW_TTL_S, now, self._nifty, background=True),
+               "track_record": self._cached("track record", RECORD_TTL_S, now, self._track_record, background=True),
                "mood": self._cached("mood", MOOD_TTL_S, now, self._mood, background=True),
                "news": self._cached("news", NEWS_TTL_S, now, self._news, background=True)}
         try:
@@ -670,8 +672,32 @@ class Views:
 
     def _announcements(self, code: str, now: datetime | None) -> list[dict[str, Any]]:
         """The share's latest exchange announcements (when, kind, text; no file link), read at most every
-        ANNOUNCEMENTS_TTL_S. A failed read keeps what was read before."""
+        ANNOUNCEMENTS_TTL_S. A failed read keeps what was read before. A pass over many shares never waits for the
+        exchange: it takes what ``_refresh_announcements`` has read; a look-up of one share reads it here."""
         when = now or self.clock()
+        if getattr(self._tl, "in_pass", False):
+            with self._lock:
+                known = self._ann.get(code)
+            return known[1] if known is not None else []
+        return self._read_announcements(code, when)
+
+    def _refresh_announcements(self, codes: list[str], when: datetime) -> None:
+        """Reads the shares' announcements one after another on one thread of their own; one run at a time."""
+        with self._lock:
+            if "announcements" in self._reading:
+                return
+            self._reading.add("announcements")
+
+        def run() -> None:
+            try:
+                for code in codes:
+                    self._read_announcements(code, when)
+            finally:
+                with self._lock:
+                    self._reading.discard("announcements")
+        self._spawn(run)
+
+    def _read_announcements(self, code: str, when: datetime) -> list[dict[str, Any]]:
         with self._lock:
             hit = self._ann.get(code)
         if hit is not None and 0 <= (when - hit[0]).total_seconds() < ANNOUNCEMENTS_TTL_S:
@@ -758,7 +784,10 @@ class Views:
         when = now or self.clock()
         wrote: list[str] = []
         self._stocks_dir(create=True)   # always there, owner-only, even when nothing is wanted yet
-        for code in self._wanted_stocks():
+        codes = self._wanted_stocks()
+        if getattr(self._tl, "in_pass", False):
+            self._refresh_announcements(codes, when)
+        for code in codes:
             try:
                 self._put_stock(code, self._stock_doc(code, when))
                 wrote.append(code)

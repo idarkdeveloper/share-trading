@@ -2840,6 +2840,7 @@ env.write_text(f"AUTO_TRADE=false\nGROWW_LIVE_ORDERS={'true' if live else 'false
 bridge = app_bridge.build(settings, dotenv=env)
 assert "trading_agent.groww" in sys.modules and "trading_agent.runner" in sys.modules, "the stop path is not loaded at build"
 start = set(sys.modules)
+bridge.views._spawn = lambda fn: fn()          # the background reads run here and now, so what they import is seen
 app_auth.add_device(settings.state_dir, "pixel")
 pub = base64.b64encode(ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
     serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode()
@@ -2849,6 +2850,7 @@ put("pair", {"pubkey": pub})
 bridge.tick(); bridge.drain(60)
 assert app_auth.confirm_key(settings.state_dir, "pixel", app_keys.fingerprint(pub), app_keys.fingerprint) == "confirmed"
 for kind, args in (("review", {"offer": "a1b2c3d4e5f6"}), ("reject", {"offer": "a1b2c3d4e5f6"}), ("lookup", {"symbol": "ITC"}),
+                   ("lookup", {"screen": "NIFTY50"}), ("lookup", {"screen": "HOLDINGS"}), ("lookup", {"screen": "DEALS"}),
                    ("approve", {"offer": "a1b2c3d4e5f6", "code": "c", "at": "2026-12-14T09:00:00Z", "sig": "s"}),
                    ("stop", {"cancel_gtt": True})):
     put(kind, args)
