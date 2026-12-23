@@ -468,3 +468,39 @@ against the engine again (`risk.position_size`, `costs.cost_quote_for`, the hand
   is above the most the engine puts in one stock). `size_will_not`: no shares, with the engine's `reason` (no price). `size_unknown`: a stock code it has no price for, the
   handler's 400. `size_no_ticker`: its 400 for no stock code.
 - `costs_ok`, `costs_small`: `GET /api/costs?amount=` (`costs.cost_quote_for`), every line of the buy and the sell breakdown. `costs_zero`, `costs_not_a_number`: its 400s.
+
+## `ask.json` (stage 9b, part 3: the question box, the share search, today's news)
+
+Read from the real engine over fakes (`tests/next_ask_answers.py`; rebuilt on purpose with `python -m tests.next_ask_answers`). Every entry is ONE request through the real
+server handler on 127.0.0.1: a question is `POST /api/ask` with the body the shell's client writes (`{"text"}` or `{"text", "ticker"}`), sent to the Live address, and to the
+practice address (`/demo/api/ask`) where the answer differs. The world is the practice builder's (`World` in `tests/next_practice_answers.py`: a local practice account
+holding SAMPLE-B and SAMPLE-E, invented prices, invented company names, a hand-set clock, Tue 15 Dec 2026, 11:00 IST). No key of any kind is set, and the Live app has real
+orders off. `tests/test_next_ask.py` rebuilds the file and compares it to the last character, checks the shapes against the engine again, and fails if any fixture here
+holds a key-shaped string, a settings broker with the Groww name, or a stock code that is not an invented one.
+
+Stood in, and only this (every sentence and figure is composed by the engine's own code): the local model is a fake session that answers what the builder set (the engine's
+own client class talks to it; there is no Ollama and no network); Yahoo's name search answers one invented US listing (`SAMPLEUS`); the news feeds answer invented headlines
+(one with markup in its title and one with a link that is not a web address); the Screener's table is four invented rows for the two "ready" answers, and its background
+fill is not started; the real portfolio is the dashboard's cached read (`App._my_portfolio`), set by hand, with invented holdings. The build fails on any Groww client, any
+broker or notifier the engine tries to make, the Claude client, and any connection that leaves the machine.
+
+- A stock: `stock` (found, with three alternatives), `stock_one`, `stock_checklist` ("should I buy"), `stock_foreign` (a US listing, under the engine's `.US` suffix),
+  `stock_as_typed` (one word the list does not know, taken as a code), `chart`, `size`; and asked on a stock's own page, with its code in the body: `page_details`,
+  `page_chart`, `page_size`, `page_news`.
+- A page: `tabs` (the eight names the engine's rules give), `tab_practice_word` (the rules read "practice" as the paper accounts), `tabs_by_model` (the three only a model
+  can give: `health`, and `portfolio` and `practice`, which the engine turns into `live` and `demo`; `via` is `ollama`), `health` (`show_health`).
+- The portfolio: `portfolio_live` and `portfolio_practice` (the same sentence on the two addresses: the real portfolio's cached read, and the practice account),
+  `portfolio_live_open` and `portfolio_practice_open` (`args.open` true), `portfolio_today_live`, `portfolio_today_practice`, `portfolio_movers_live`, `portfolio_cash_live`
+  (the engine has no cash figure: it says so), `portfolio_cash_practice`, `portfolio_not_loaded` (no cached read: the engine's own sentence, no figures).
+- `ideas`; `market_open`, `market_closed` (asked at 18:05 IST), `market_us`, `market_tomorrow`; `deals`, `deals_none`; `summary` (no quotes are held: the engine says so);
+  `top_ready`, `top_gainers` (the invented table), `top_loading` (no table: `loading` true, and the engine asks for the fill of its first list, not started here).
+- The news as an answer (the engine only says it will be read): `news`, `news_market`, `news_stock`.
+- `refused`, `refused_on_page`; `unknown` (an empty sentence), `unknown_injection`, `unknown_company`; what the fake model read: `model_stock`, `model_portfolio` (the model
+  wrote a figure of its own: it is in no answer), `model_not_allowed` (it named an action outside the list: "not understood"), `model_absent` (no model was there: the engine
+  still writes `via: "ollama"` on the "not understood").
+- The share search (`GET /api/search?q=`): `search_matches` (eight), `search_one`, `search_code`, `search_none`, `search_one_letter`. The engine adds its own `score` to
+  each row.
+- Today's news (`GET /api/news/today`): `news_items` (three headlines of today, newest first), `news_one_stock`, `news_market_note` (the same list, with the engine's note
+  that market headlines are not available), `news_last_day` (nothing dated today: the last 24 hours, with the note), `news_none`, `news_bad_stock` (the handler's 400),
+  `news_too_many` (the eleventh read in a minute: 429).
+- The refusals of a question, in the `__error` form: `too_long` (400), `bad_ticker` (400), `too_many` (429), `switched_off` (403).

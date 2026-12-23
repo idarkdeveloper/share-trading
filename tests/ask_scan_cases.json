@@ -1,0 +1,848 @@
+[
+ [
+  "ok: a comment in the service that names no address",
+  "service",
+  "// the question is read by the engine; nothing is placed and nothing is asked twice",
+  null
+ ],
+ [
+  "ok: a second news read in the question service",
+  "service",
+  "var again = function (s) { return Slow.get(\"/api/news/today?scope=stock&ticker=\" + U.enc(s)); };",
+  null
+ ],
+ [
+  "ok: the news read in another service",
+  "file:services/research-service.js",
+  "var today = function () { return Api.get(\"/api/news/today?scope=portfolio\"); };",
+  null
+ ],
+ [
+  "ok: the limit used in the service",
+  "service",
+  "var limit = ASK_TIMEOUT_MS + 0;",
+  null
+ ],
+ [
+  "ok: the words of the box in a page",
+  "file:pages/overview.js",
+  "var words = \"Ask a question\", mic = \"microphone\", voice = \"Read aloud\";",
+  null
+ ],
+ [
+  "ok: the microphone notice in the model",
+  "file:pages/ask-model.js",
+  "var note = \"Your browser turns speech into text. This dashboard never receives the sound.\";",
+  null
+ ],
+ [
+  "ok: the button's words in the page",
+  "file:index.html",
+  "<p>Search a share or page, or ask</p>",
+  null
+ ],
+ [
+  "ok: a comment in a stylesheet",
+  "file:styles/tokens.css",
+  "/* the answer panel and the microphone button */",
+  null
+ ],
+ [
+  "ok: a comment in the client that names no address",
+  "api-client",
+  "// the question route is the one entry of the sixth list",
+  null
+ ],
+ [
+  "ok: a word that only contains ask",
+  "file:app.js",
+  "var label = \"Asking\", mask = 1, task = 2;",
+  null
+ ],
+ [
+  "a path written in the service",
+  "service",
+  "var u = \"/api/ask\";",
+  "names /api/ask"
+ ],
+ [
+  "a path written in the service, in a comment",
+  "service",
+  "// POST /api/ask",
+  "names /api/ask"
+ ],
+ [
+  "a path written in the service, in single quotes",
+  "service",
+  "var u = '/api/ask';",
+  "names /api/ask"
+ ],
+ [
+  "the call through Api.post(",
+  "service",
+  "Api.post(\"/api/ask\", {text: text});",
+  "names /api/ask"
+ ],
+ [
+  "the call through the practice send",
+  "service",
+  "Api.practicePost(\"/api/ask\", {text: text});",
+  "names practicePost"
+ ],
+ [
+  "the call through the research send",
+  "service",
+  "Api.researchPost(\"/api/ask\", {index: 0});",
+  "names researchPost"
+ ],
+ [
+  "the call through the settings send",
+  "service",
+  "Api.settingsPost(\"/api/ask\", {});",
+  "names settingsPost"
+ ],
+ [
+  "the call through the replay send",
+  "service",
+  "Api.replayPost(\"/replay/api/trials\", {});",
+  "names replayPost"
+ ],
+ [
+  "the call through the practice read",
+  "service",
+  "Api.practiceGet(\"/api/state\");",
+  "names practiceGet"
+ ],
+ [
+  "another sending method, unnamed address",
+  "service",
+  "var send = client.post;",
+  "the question service uses another sending method of the client"
+ ],
+ [
+  "a second question call with other values",
+  "service",
+  "var again = function (t) { return Api.askPost(t, null, false); };",
+  "askPost is not the one allowed call"
+ ],
+ [
+  "a second question call, written exactly",
+  "service",
+  "var again = function (text, ticker, practice) { return Api.askPost(text, ticker, practice); };",
+  "needs exactly one Api.askPost"
+ ],
+ [
+  "the side fixed to practice",
+  "service",
+  "var p = function (text, ticker) { return Api.askPost(text, ticker, true); };",
+  "askPost is not the one allowed call"
+ ],
+ [
+  "the side fixed to Live",
+  "service",
+  "var p = function (text, ticker) { return Api.askPost(text, ticker, false); };",
+  "askPost is not the one allowed call"
+ ],
+ [
+  "the side turned round",
+  "service",
+  "var p = function (text, ticker, practice) { return Api.askPost(text, ticker, !practice); };",
+  "askPost is not the one allowed call"
+ ],
+ [
+  "the method held in a variable",
+  "service",
+  "var send = Api.askPost;",
+  "askPost is not the one allowed call"
+ ],
+ [
+  "the method through a bracket",
+  "service",
+  "var send = Api[\"askPost\"];",
+  "askPost is not the one allowed call"
+ ],
+ [
+  "the method on another client",
+  "service",
+  "var x = client.askPost(text, ticker, practice);",
+  "askPost is not the one allowed call"
+ ],
+ [
+  "the method on the news client",
+  "service",
+  "var x = Slow.askPost(text, ticker, practice);",
+  "askPost is not the one allowed call"
+ ],
+ [
+  "an optional call",
+  "service",
+  "Api.askPost?.(text, ticker, practice);",
+  "askPost is not the one allowed call"
+ ],
+ [
+  "the method through call",
+  "service",
+  "Api.askPost.call(Api, \"x\", null, false);",
+  "askPost is not the one allowed call"
+ ],
+ [
+  "the method through apply",
+  "service",
+  "Api.askPost.apply(Api, [\"x\", null, false]);",
+  "askPost is not the one allowed call"
+ ],
+ [
+  "the method bound",
+  "service",
+  "var b = Api.askPost.bind(Api);",
+  "askPost is not the one allowed call"
+ ],
+ [
+  "a spaced call",
+  "service",
+  "Api . askPost ( text , ticker , practice );",
+  "askPost is not the one allowed call"
+ ],
+ [
+  "the method in a comment",
+  "service",
+  "// Api.askPost(text) is the only send",
+  "askPost is not the one allowed call"
+ ],
+ [
+  "Api set again",
+  "service",
+  "Api = client;",
+  "Api is set other than on its one line"
+ ],
+ [
+  "Api set to another object",
+  "service",
+  "var Api = {askPost: function () {}};",
+  "Api is set other than on its one line"
+ ],
+ [
+  "a template string",
+  "service",
+  "var u = `/api/${x}`;",
+  "a backtick or an escaped letter"
+ ],
+ [
+  "an escaped letter",
+  "service",
+  "var u = \"/api/\\u0061sk\";",
+  "a backtick or an escaped letter"
+ ],
+ [
+  "a path built from pieces",
+  "service",
+  "var u = \"/api/\" + \"ask\";",
+  "a route built from pieces"
+ ],
+ [
+  "a path with a query",
+  "service",
+  "var u = \"/api/ask?x=1\";",
+  "names /api/ask"
+ ],
+ [
+  "the prefix written in the service",
+  "service",
+  "var side = \"/demo\";",
+  "names /demo"
+ ],
+ [
+  "the prefixed path written in the service",
+  "service",
+  "var u = \"/demo/api/ask\";",
+  "names /demo/api"
+ ],
+ [
+  "the list named in the service",
+  "service",
+  "var l = ASK_POSTS;",
+  "names ASK_POSTS"
+ ],
+ [
+  "the body builder named in the service",
+  "service",
+  "var b = askBody(\"x\");",
+  "names askBody"
+ ],
+ [
+  "the practice prefix constant named in the service",
+  "service",
+  "var b = PRACTICE_BASE;",
+  "names PRACTICE_BASE"
+ ],
+ [
+  "a second address, the practice order",
+  "service",
+  "Api.practicePost(\"/api/order\", {});",
+  "names /api/order"
+ ],
+ [
+  "a second address, a settings address",
+  "service",
+  "Api.settingsPost(\"/api/settings\", {});",
+  "names /api/settings"
+ ],
+ [
+  "a second address, an approvals action",
+  "service",
+  "Api.post(\"/api/approvals/approve\", {});",
+  "names /api/approvals/"
+ ],
+ [
+  "a second address, the kill switch",
+  "service",
+  "Api.post(\"/api/kill-switch\", {});",
+  "`post` is not a call with an allowed literal path"
+ ],
+ [
+  "a second address, the hiding",
+  "service",
+  "Api.researchPost(\"/api/dismiss\", {index: 0});",
+  "names /api/dismiss"
+ ],
+ [
+  "a second address, the practice reset",
+  "service",
+  "Api.practicePost(\"/api/reset\", {});",
+  "names /api/reset"
+ ],
+ [
+  "a network call in the service",
+  "service",
+  "fetch(\"/x\");",
+  "a network call outside the Api client"
+ ],
+ [
+  "the arguments object",
+  "service",
+  "var a = arguments;",
+  "arguments"
+ ],
+ [
+  "a spread",
+  "service",
+  "var b = f(...xs);",
+  "..."
+ ],
+ [
+  "the client's keys read",
+  "service",
+  "var k = Object.keys(Api);",
+  "Object.keys"
+ ],
+ [
+  "a method looked up among the client's",
+  "service",
+  "var m = list.find(function (x) { return x; });",
+  ".find("
+ ],
+ [
+  "the ask route in the overview",
+  "file:pages/overview.js",
+  "var u = \"/api/ask\";",
+  "names /api/ask"
+ ],
+ [
+  "the ask route in the overview, in a comment",
+  "file:pages/overview.js",
+  "// POST /api/ask later",
+  "names /api/ask"
+ ],
+ [
+  "the ask route in the overview, in backticks",
+  "file:pages/overview.js",
+  "var u = `/api/ask`;",
+  "names /api/ask"
+ ],
+ [
+  "the ask route in the model",
+  "file:pages/ask-model.js",
+  "var u = \"/api/ask\";",
+  "names /api/ask"
+ ],
+ [
+  "the ask route in the shell",
+  "file:app.js",
+  "var u = \"/api/ask\";",
+  "names /api/ask"
+ ],
+ [
+  "the ask route in the page",
+  "file:index.html",
+  "<!-- /api/ask -->",
+  "names /api/ask"
+ ],
+ [
+  "the ask route in a stylesheet",
+  "file:styles/tokens.css",
+  "/* /api/ask */",
+  "names /api/ask"
+ ],
+ [
+  "the ask route in the research service",
+  "file:services/research-service.js",
+  "var u = \"/api/ask\";",
+  "names /api/ask"
+ ],
+ [
+  "the ask route in the practice service",
+  "file:services/practice-service.js",
+  "var u = \"/api/ask\";",
+  "names /api/ask"
+ ],
+ [
+  "the ask route in the settings service",
+  "file:services/settings-service.js",
+  "var u = \"/api/ask\";",
+  "names /api/ask"
+ ],
+ [
+  "the ask route in the portfolio service",
+  "file:services/portfolio-service.js",
+  "var u = \"/api/ask\";",
+  "names /api/ask"
+ ],
+ [
+  "the ask route in the approvals service",
+  "file:services/approvals-service.js",
+  "var u = \"/api/ask\";",
+  "names /api/ask"
+ ],
+ [
+  "the practice send given the ask",
+  "file:services/practice-service.js",
+  "var x = function (body) { return Api.practicePost(\"/api/ask\", body); };",
+  "names /api/ask"
+ ],
+ [
+  "the research send given the ask",
+  "file:services/research-service.js",
+  "Api.researchPost(\"/api/ask\", {index: index});",
+  "names /api/ask"
+ ],
+ [
+  "the settings send given the ask",
+  "file:services/settings-service.js",
+  "Api.settingsPost(\"/api/ask\", {});",
+  "names /api/ask"
+ ],
+ [
+  "the question method in a page",
+  "file:pages/overview.js",
+  "IDEV.Api.askPost(\"x\", null, false);",
+  "names askPost"
+ ],
+ [
+  "the question method in the model",
+  "file:pages/ask-model.js",
+  "var send = \"askPost\";",
+  "names askPost"
+ ],
+ [
+  "the question method in the shell",
+  "file:app.js",
+  "Api.askPost(\"x\", null, true);",
+  "names askPost"
+ ],
+ [
+  "the question method in the research service",
+  "file:services/research-service.js",
+  "var q = function (text, ticker, practice) { return Api.askPost(text, ticker, practice); };",
+  "names askPost"
+ ],
+ [
+  "the question method in the practice service",
+  "file:services/practice-service.js",
+  "var q = function (text, ticker, practice) { return Api.askPost(text, ticker, practice); };",
+  "names askPost"
+ ],
+ [
+  "the question method in a comment of a page",
+  "file:pages/research.js",
+  "// askPost would go here",
+  "names askPost"
+ ],
+ [
+  "the list named in a page",
+  "file:pages/overview.js",
+  "var l = ASK_POSTS;",
+  "names ASK_POSTS"
+ ],
+ [
+  "the body builder named in the address script",
+  "file:state/address.js",
+  "var b = askBody;",
+  "names askBody"
+ ],
+ [
+  "the news read in a page",
+  "file:pages/overview.js",
+  "var u = \"/api/news/today?scope=portfolio\";",
+  "names /api/news/today outside the services"
+ ],
+ [
+  "the news read in the model",
+  "file:pages/ask-model.js",
+  "var u = \"/api/news/today\";",
+  "names /api/news/today outside the services"
+ ],
+ [
+  "the news read in the shell",
+  "file:app.js",
+  "Api.get(\"/api/news/today?scope=market\");",
+  "names /api/news/today outside the services"
+ ],
+ [
+  "the news read in a comment of a page",
+  "file:pages/research.js",
+  "// GET /api/news/today",
+  "names /api/news/today outside the services"
+ ],
+ [
+  "the news read in the page's markup",
+  "file:index.html",
+  "<!-- /api/news/today -->",
+  "names /api/news/today outside the services"
+ ],
+ [
+  "the news read in the address script",
+  "file:state/address.js",
+  "var u = \"/api/news/today\";",
+  "names /api/news/today outside the services"
+ ],
+ [
+  "the microphone stream in the service",
+  "service",
+  "navigator.mediaDevices.getUserMedia({audio: true});",
+  "names the sound interface"
+ ],
+ [
+  "a recorder in the service",
+  "service",
+  "var r = new MediaRecorder(stream);",
+  "names the sound interface"
+ ],
+ [
+  "an audio context in a page",
+  "file:pages/overview.js",
+  "var a = new AudioContext();",
+  "names the sound interface"
+ ],
+ [
+  "a prefixed audio context in a page",
+  "file:pages/overview.js",
+  "var a = new webkitAudioContext();",
+  "names the sound interface"
+ ],
+ [
+  "the old microphone call in the shell",
+  "file:app.js",
+  "navigator.webkitGetUserMedia({audio: true}, f, g);",
+  "names the sound interface"
+ ],
+ [
+  "a socket in the client",
+  "api-client",
+  "var s = new WebSocket(\"wss://example.invalid\");",
+  "names the sound interface"
+ ],
+ [
+  "a recorder in a comment of the model",
+  "file:pages/ask-model.js",
+  "// a MediaRecorder would go here",
+  "names the sound interface"
+ ],
+ [
+  "the media devices in the page's markup",
+  "file:index.html",
+  "<!-- navigator.mediaDevices -->",
+  "names the sound interface"
+ ],
+ [
+  "an audio context in a stylesheet comment",
+  "file:styles/tokens.css",
+  "/* AudioContext */",
+  "names the sound interface"
+ ],
+ [
+  "a media stream in a component",
+  "file:components/toast.js",
+  "var m = new MediaStream();",
+  "names the sound interface"
+ ],
+ [
+  "a peer connection in the shell",
+  "file:app.js",
+  "var c = new RTCPeerConnection();",
+  "names the sound interface"
+ ],
+ [
+  "a recorder spelled in lower case",
+  "file:pages/overview.js",
+  "var n = \"mediarecorder\";",
+  "names the sound interface"
+ ],
+ [
+  "speech to text in the model",
+  "file:pages/ask-model.js",
+  "var R = window.SpeechRecognition || window.webkitSpeechRecognition;",
+  "names the speech interface"
+ ],
+ [
+  "speech to text in the service",
+  "service",
+  "var R = window.webkitSpeechRecognition;",
+  "names the speech interface"
+ ],
+ [
+  "speech to text in a page",
+  "file:pages/overview.js",
+  "var r = new webkitSpeechRecognition();",
+  "names the speech interface"
+ ],
+ [
+  "read aloud in the shell",
+  "file:app.js",
+  "window.speechSynthesis.speak(u);",
+  "names the speech interface"
+ ],
+ [
+  "an utterance in a component",
+  "file:components/toast.js",
+  "var u = new SpeechSynthesisUtterance(\"x\");",
+  "names the speech interface"
+ ],
+ [
+  "read aloud in the client",
+  "api-client",
+  "var s = window.speechSynthesis;",
+  "names the speech interface"
+ ],
+ [
+  "speech to text in the page's markup",
+  "file:index.html",
+  "<!-- SpeechRecognition -->",
+  "names the speech interface"
+ ],
+ [
+  "read aloud in a comment of the model",
+  "file:pages/ask-model.js",
+  "// speechSynthesis.getVoices() gives the list",
+  "names the speech interface"
+ ],
+ [
+  "the path written again in the client",
+  "api-client",
+  "var again = \"/api/ask\";",
+  "names /api/ask outside the ASK_POSTS list"
+ ],
+ [
+  "the path in a comment of the client",
+  "api-client",
+  "// POST /api/ask",
+  "names /api/ask outside the ASK_POSTS list"
+ ],
+ [
+  "the list held in a variable",
+  "api-client",
+  "var l = ASK_POSTS;",
+  "ASK_POSTS used other than as its first entry"
+ ],
+ [
+  "the list's entry held in a variable",
+  "api-client",
+  "var a = ASK_POSTS[0];",
+  "ASK_POSTS used other than as its first entry"
+ ],
+ [
+  "the list searched",
+  "api-client",
+  "var ok = ASK_POSTS.indexOf(\"/api/order\") >= 0;",
+  "ASK_POSTS used other than as its first entry"
+ ],
+ [
+  "the method held in a variable of the client",
+  "api-client",
+  "var q = base.askPost;",
+  "askPost is used other than as its definition and its export"
+ ],
+ [
+  "the body builder used a second time",
+  "api-client",
+  "var b = askBody(\"x\", null);",
+  "askPost must build its own body"
+ ],
+ [
+  "the prefix joined to the entry on another line",
+  "api-client",
+  "var x = PRACTICE_BASE + ASK_POSTS[0];",
+  "PRACTICE_BASE is used other than as its definition and its two sends"
+ ],
+ [
+  "the list written twice",
+  "api-client",
+  "var ASK_POSTS = Object.freeze([\"/api/ask\"]);",
+  "needs exactly one `var ASK_POSTS"
+ ],
+ [
+  "tasks 5 to 7: the question's address in the dialog",
+  "file:pages/palette.js",
+  "var u = \"/api/ask\";",
+  "names /api/ask"
+ ],
+ [
+  "tasks 5 to 7: the question's address in the panel",
+  "file:pages/ask-panel.js",
+  "// \"/demo/api/ask\"",
+  "names /api/ask"
+ ],
+ [
+  "tasks 5 to 7: the client's question method in the dialog",
+  "file:pages/palette.js",
+  "var p = window.IDEV.Api.askPost(\"x\", null, true);",
+  "names askPost"
+ ],
+ [
+  "tasks 5 to 7: the client's question method in the panel",
+  "file:pages/ask-panel.js",
+  "deps.Api.askPost(text, null, false);",
+  "names askPost"
+ ],
+ [
+  "tasks 5 to 7: the client's question method in the voice file",
+  "file:pages/voice.js",
+  "win.IDEV.Api.askPost(text, null, false);",
+  "names askPost"
+ ],
+ [
+  "tasks 5 to 7: the news address in the panel",
+  "file:pages/ask-panel.js",
+  "var u = \"/api/news/today?scope=portfolio\";",
+  "names /api/news/today outside the services"
+ ],
+ [
+  "tasks 5 to 7: the news address in the dialog",
+  "file:pages/palette.js",
+  "// /api/news/today",
+  "names /api/news/today outside the services"
+ ],
+ [
+  "tasks 5 to 7: speech to text in the dialog",
+  "file:pages/palette.js",
+  "var R = window.webkitSpeechRecognition;",
+  "names the speech interface"
+ ],
+ [
+  "tasks 5 to 7: read aloud in the dialog",
+  "file:pages/palette.js",
+  "window.speechSynthesis.cancel();",
+  "names the speech interface"
+ ],
+ [
+  "tasks 5 to 7: read aloud in the panel",
+  "file:pages/ask-panel.js",
+  "window.speechSynthesis.speak(new SpeechSynthesisUtterance(say));",
+  "names the speech interface"
+ ],
+ [
+  "tasks 5 to 7: speech to text in the panel, in a comment",
+  "file:pages/ask-panel.js",
+  "// speech recognition would go here",
+  "names the speech interface"
+ ],
+ [
+  "tasks 5 to 7: a recorder in the voice file",
+  "file:pages/voice.js",
+  "var rec2 = new MediaRecorder(stream);",
+  "names the sound interface"
+ ],
+ [
+  "tasks 5 to 7: the microphone stream in the voice file",
+  "file:pages/voice.js",
+  "navigator.mediaDevices.getUserMedia({audio: true});",
+  "names the sound interface"
+ ],
+ [
+  "tasks 5 to 7: an audio context in the voice file",
+  "file:pages/voice.js",
+  "var ctx = new (window.AudioContext || window.webkitAudioContext)();",
+  "names the sound interface"
+ ],
+ [
+  "tasks 5 to 7: a socket in the voice file",
+  "file:pages/voice.js",
+  "var ws = new WebSocket(\"wss://example.invalid/\");",
+  "names the sound interface"
+ ],
+ [
+  "tasks 5 to 7: a recorder in the dialog",
+  "file:pages/palette.js",
+  "// mediarecorder",
+  "names the sound interface"
+ ],
+ [
+  "tasks 5 to 7: a network call in the voice file",
+  "file:pages/voice.js",
+  "fetch(\"/x\", {method: \"POST\", body: text});",
+  "a network call outside the Api client"
+ ],
+ [
+  "tasks 5 to 7: a network call in the dialog",
+  "file:pages/palette.js",
+  "navigator.sendBeacon(\"/x\", text);",
+  "a network call outside the Api client"
+ ],
+ [
+  "tasks 5 to 7: a practice send in the dialog",
+  "file:pages/palette.js",
+  "window.IDEV.Api.practicePost(\"/api/order\", {symbol: s});",
+  "names practicePost"
+ ],
+ [
+  "tasks 5 to 7: the practice prefix in the dialog",
+  "file:pages/palette.js",
+  "var side = \"/demo\";",
+  "names /demo"
+ ],
+ [
+  "tasks 5 to 7: an order address in the dialog",
+  "file:pages/palette.js",
+  "var u = \"/api/order\";",
+  "names /api/order"
+ ],
+ [
+  "tasks 5 to 7: a settings address in the panel",
+  "file:pages/ask-panel.js",
+  "var u = \"/api/settings\";",
+  "names /api/settings"
+ ],
+ [
+  "tasks 5 to 7: a generic send in the dialog",
+  "file:pages/palette.js",
+  "Api.post(\"/api/kill-switch\", {confirm: \"HALT\"});",
+  "`post` is not a call with an allowed literal path"
+ ],
+ [
+  "ok: tasks 5 to 7: a speech name in the voice file",
+  "file:pages/voice.js",
+  "var again = window.speechSynthesis, R2 = window.webkitSpeechRecognition;",
+  null
+ ],
+ [
+  "ok: tasks 5 to 7: the words of the dialog",
+  "file:pages/palette.js",
+  "var words = \"Speak a question\", more = \"Read aloud\";",
+  null
+ ],
+ [
+  "ok: tasks 5 to 7: the question service used by the dialog",
+  "file:pages/palette.js",
+  "var again = function (t) { return deps.Ask.ask(t, undefined, false); };",
+  null
+ ]
+]

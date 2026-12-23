@@ -397,6 +397,20 @@
       root = onClick = onVisible = onScroll = onInput = onKey = null; busy = false; focusId = null;
     }
 
+    // "#research?size=SYM" (the search dialog's second step, or an answer to a question): the code goes into the size tool once and the parameter leaves the address, whether
+    // or not it could be used, so nothing is filled twice and a bad link does not stay in the address bar. Nothing is asked: "Work out size" still has to be pressed.
+    function takeSize() {
+      if (!tools || !deps.Tools || !deps.win || !deps.win.location || !deps.Address) return;
+      var a, rest = {};
+      try { a = deps.Address.parse(String(deps.win.location.hash)); } catch (e) { return; }
+      if (a.page !== "research" || typeof a.params.size !== "string") return;
+      Object.keys(a.params).forEach(function (k) { if (k !== "size") rest[k] = a.params[k]; });
+      try { deps.Address.replace("research", rest, deps.history); } catch (e) { /* no history: the tool is still filled once, for this drawing */ }
+      var sym = a.params.size;
+      if (deps.Tools.symbol(sym) !== sym || !tools.fill(sym)) return;   // exactly a stock code in the engine's pattern, or nothing is filled
+      if (typeof deps.setTimeout === "function") deps.setTimeout(function () { if (alive && tools) tools.focus(); }, 0);   // the shell moves the focus to the page after drawing it: the button gets it back
+    }
+
     function render(el) {
       teardown();
       alive = true; root = el; lastHtml = {}; lastRaw = {}; stamp = {}; open = {}; busy = false; readAt = null; lastGood = null; showAll = false; focusId = null;
@@ -446,6 +460,7 @@
       if (deps.doc.hidden !== true) startTimer();
       stock.start();
       if (tools) tools.start();
+      takeSize();
       return Promise.all([cycleState(true), loadTrack()]);
     }
 

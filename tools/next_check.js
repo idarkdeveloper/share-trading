@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Browser check of the new /next shell: every destination and the component gallery, at 1440, 1024 and 768 px wide.
-// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6 | --stage7 | --stage8 | --stage8b | --stage9 | --stage9s | --stage9b | --stage9b2] [base-url]
+// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6 | --stage7 | --stage8 | --stage8b | --stage9 | --stage9s | --stage9b | --stage9b2 | --stage9b3] [base-url]
 //   Without --shots it only checks. With --shots it also writes the 27 screenshots (replacing the old ones).
 //   With --stage5 it runs only the fixture check of the Overview and Portfolio pages (see the "Stage 5" block below); with --stage5 --shots it
 //   writes docs/design/rebuild/stage5/<page>-<state>-<width>.jpg and leaves the stage 1 pictures alone.
@@ -29,6 +29,7 @@ const STAGE9 = process.argv.includes('--stage9');   // System health, every fixt
 const STAGE9S = process.argv.includes('--stage9s');   // the Settings page, every state and flow, fixture-fed, every request recorded (see "Settings (stage 9, part C)" below)
 const STAGE9B = process.argv.includes('--stage9b');   // the practice side (the Practice view of Portfolio and of the other destinations), every state and confirmation, fixture-fed, every request recorded (see "The practice side (stage 9b, part 1)" below)
 const STAGE9B2 = process.argv.includes('--stage9b2');   // stage 9b, part 2: Dismiss and Restore, the paper order of a card, the hand-offs, position size and trade cost, fixture-fed, every request recorded (see "Stage 9b, part 2" below)
+const STAGE9B3 = process.argv.includes('--stage9b3');   // stage 9b, part 3: the search dialog, the question box and its answer panel, voice against stand-ins, fixture-fed, every request recorded (see "Stage 9b, part 3" below)
 const STAGE8B = process.argv.includes('--stage8b');   // the Screener, every state at 1440, 1024 and 768 px, fixture-fed (see "The Screener (stage 8b)" below)
 const STAGE8 = process.argv.includes('--stage8');   // Replay, every state, fixture-fed (see "Replay (stage 8a)" below)
 const STAGE6 = process.argv.includes('--stage6');   // the Deals and orders approvals section, fixture-fed (see "Stage 6" below)
@@ -43,6 +44,7 @@ const OUT9 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9');
 const OUT9S = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9s');
 const OUT9B = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9b');
 const OUT9B2 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9b-2');
+const OUT9B3 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9b-3');
 const QUALITY9B = 20;   // stage 9b pictures: the same as stage 9s (very long pages at normal density)
 const QUALITY9B_DIALOG = 60;   // the confirmations: the window only (stage 9s uses 70; 32 of them at 70 leave no room under the 6 MB limit)
 const QUALITY9S = 20;   // stage 9s pictures: very long pages at normal density, kept under 6 MB in all
@@ -53,14 +55,14 @@ const QUALITY7 = 45;   // stage 7 pictures: very long full pages, kept under 6 M
 // Where --shots writes, and what it may remove. A run writes only into the folder of its own stage (stage 1 with no stage flag), clears only the .jpg files directly inside it and can never be
 // pointed at another stage's folder: STAGE7_SHOTS may name a scratch folder, not one of the four. tests/test_next_shots_guard.py runs this against a scratch copy of the tree.
 function shotsPlan(argv, env) {
-  const flags = ['--stage5', '--stage6', '--stage7', '--stage8', '--stage8b', '--stage9', '--stage9s', '--stage9b', '--stage9b2'].filter((f) => argv.includes(f));
+  const flags = ['--stage5', '--stage6', '--stage7', '--stage8', '--stage8b', '--stage9', '--stage9s', '--stage9b', '--stage9b2', '--stage9b3'].filter((f) => argv.includes(f));
   if (flags.length > 1) throw new Error('give at most one --stageN flag');
-  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7, '--stage8': OUT8, '--stage8b': OUT8B, '--stage9': OUT9, '--stage9s': OUT9S, '--stage9b': OUT9B, '--stage9b2': OUT9B2 }[flags[0]] || OUT;
-  const scratch = flags[0] === '--stage7' ? env.STAGE7_SHOTS : flags[0] === '--stage8' ? env.STAGE8_SHOTS : flags[0] === '--stage8b' ? env.STAGE8B_SHOTS : flags[0] === '--stage9' ? env.STAGE9_SHOTS : flags[0] === '--stage9s' ? env.STAGE9S_SHOTS : flags[0] === '--stage9b' ? env.STAGE9B_SHOTS : flags[0] === '--stage9b2' ? env.STAGE9B2_SHOTS : undefined;   // a scratch folder, for tests; stages 1, 5 and 6 have none
+  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7, '--stage8': OUT8, '--stage8b': OUT8B, '--stage9': OUT9, '--stage9s': OUT9S, '--stage9b': OUT9B, '--stage9b2': OUT9B2, '--stage9b3': OUT9B3 }[flags[0]] || OUT;
+  const scratch = flags[0] === '--stage7' ? env.STAGE7_SHOTS : flags[0] === '--stage8' ? env.STAGE8_SHOTS : flags[0] === '--stage8b' ? env.STAGE8B_SHOTS : flags[0] === '--stage9' ? env.STAGE9_SHOTS : flags[0] === '--stage9s' ? env.STAGE9S_SHOTS : flags[0] === '--stage9b' ? env.STAGE9B_SHOTS : flags[0] === '--stage9b2' ? env.STAGE9B2_SHOTS : flags[0] === '--stage9b3' ? env.STAGE9B3_SHOTS : undefined;   // a scratch folder, for tests; stages 1, 5 and 6 have none
   const dir = scratch ? path.resolve(scratch) : own;
-  if (dir !== own && [OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, OUT9B, OUT9B2].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
-  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS, STAGE8_SHOTS, STAGE8B_SHOTS, STAGE9_SHOTS, STAGE9S_SHOTS, STAGE9B_SHOTS and STAGE9B2_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
-  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : flags[0] === '--stage8' ? STAGE8_FILES : flags[0] === '--stage8b' ? STAGE8B_FILES : flags[0] === '--stage9' ? STAGE9_FILES : flags[0] === '--stage9s' ? STAGE9S_FILES : flags[0] === '--stage9b' ? STAGE9B_FILES : flags[0] === '--stage9b2' ? STAGE9B2_FILES : /\.jpg$/ };
+  if (dir !== own && [OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, OUT9B, OUT9B2, OUT9B3].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
+  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS, STAGE8_SHOTS, STAGE8B_SHOTS, STAGE9_SHOTS, STAGE9S_SHOTS, STAGE9B_SHOTS, STAGE9B2_SHOTS and STAGE9B3_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
+  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : flags[0] === '--stage8' ? STAGE8_FILES : flags[0] === '--stage8b' ? STAGE8B_FILES : flags[0] === '--stage9' ? STAGE9_FILES : flags[0] === '--stage9s' ? STAGE9S_FILES : flags[0] === '--stage9b' ? STAGE9B_FILES : flags[0] === '--stage9b2' ? STAGE9B2_FILES : flags[0] === '--stage9b3' ? STAGE9B3_FILES : /\.jpg$/ };
 }
 const STAGE7_FILES = /^strategy-[^/\\]*\.jpg$/;   // stage 7 clears only the pictures it makes itself
 const STAGE8_FILES = /^replay-[^/\\]*\.jpg$/;   // so does stage 8
@@ -69,6 +71,7 @@ const STAGE9_FILES = /^health-[^/\\]*\.jpg$/;   // and stage 9 (System health)
 const STAGE9S_FILES = /^settings-[^/\\]*\.jpg$/;   // and stage 9s (Settings)
 const STAGE9B_FILES = /^practice-[^/\\]*\.jpg$/;   // and stage 9b (the practice side)
 const STAGE9B2_FILES = /^part2-[^/\\]*\.jpg$/;   // and stage 9b, part 2
+const STAGE9B3_FILES = /^part3-[^/\\]*\.jpg$/;   // and stage 9b, part 3
 function clearShots(dir, pattern) {
   pattern = pattern || /\.jpg$/;
   fs.mkdirSync(dir, { recursive: true });
@@ -83,6 +86,7 @@ let SHOTS_DIR9 = OUT9;
 let SHOTS_DIR9S = OUT9S;
 let SHOTS_DIR9B = OUT9B;
 let SHOTS_DIR9B2 = OUT9B2;
+let SHOTS_DIR9B3 = OUT9B3;
 const PAGES = ['overview', 'portfolio', 'deals', 'research', 'strategy', 'replay', 'screener', 'health', 'gallery'];
 const SIZES = [[1440, 900], [1024, 768], [768, 1024]];
 const SIZES_8B = SIZES.concat([[390, 844], [412, 915]]);   // --stage8b also looks at two phone widths
@@ -233,6 +237,7 @@ async function checkOne(browser, base, id, [width, height], problems, shots, st 
   const page = await ctx.newPage();
   const fail = (msg) => problems.push(`${label}: ${msg}`);
   if (st && st.coverage) await st.coverage.start(page);
+  if (st && st.before) await st.before(page);   // stage 9b, part 3: the stand-ins for the browser's speech interfaces go in before any script of the page
   let approvals403 = 0;
   const allowed = st ? st.allow : [];
   const allowedHit = (url, status) => { try { return allowed.some((a) => a.path === new URL(url).pathname && (status === undefined || a.status === status)); } catch (e) { return false; } };
@@ -673,6 +678,7 @@ async function stage5Checks(page, id, st, width, fail) {
   if (st.stage9s) return s9sChecks(page, st, width, fail);
   if (st.stage9b) return s9bChecks(page, st, width, fail);
   if (st.stage9b2) return s9b2Checks(page, st, width, fail);
+  if (st.stage9b3) return s9b3Checks(page, st, width, fail);
   if (id === 'health') { await health9Checks(page, st, width, fail); if (st.stage9) await health9Strict(page, st, width, fail); return; }
   if (id === 'replay') return replay8Checks(page, st, width, fail);
   if (id === 'screener') return screenerChecks(page, st, width, fail);
@@ -4774,6 +4780,700 @@ async function runStage9b2(browser, base, problems, shots) {
   rep.missing.forEach((n) => problems.push(`no coverage was read for ${n} (it never loaded)`));
 }
 
+// ===================== Stage 9b, part 3 (search, Ask, voice), the dedicated check: --stage9b3 ==============================================================================================================
+// The header's search dialog, the question box and the answer panel, and the two voice controls, in Chromium, with every request answered by this tool from the fixtures and every request recorded:
+//  - the answers to a question, the share matches and the headlines come from tests/fixtures/next/ask.json (built by the real engine over fakes: tests/next_ask_answers.py); the page a state is
+//    drawn on is fed from the fixtures of that page's own stage (Overview, AI research, Portfolio, Replay); the practice account's state is part 1's (practice-state.json);
+//  - a GET is answered only from a fixture; under the practice prefix only the three practice reads are answered. The share searches and the reads of today's news each state made are compared
+//    with the ones it was meant to make;
+//  - a POST is accepted only at the one address of the shell client's frozen ASK_POSTS list (read from the client's own source at run time), on the Live side or under the practice prefix as the
+//    state says, and only when the state was meant to ask. Every POST is recorded with its body and compared, path and body, with the list the state was meant to send. Any other POST, any other
+//    method and any other origin fail the run and are aborted. The run prints how many requests it answered;
+//  - voice is checked against stand-ins put into the page before its scripts run (s9b3StandIns): a recogniser that hears nothing, hears one sentence or is blocked, and a list of voices that is
+//    empty, holds one on-device English voice or holds one online voice. The browser's own recogniser is never started and no sound is made or heard;
+//  - the states of S9B3_DEFS, each at 1440, 1024, 768 and 390 px, with the generic rules of every stage (no sideways scroll, contrast, Tab reaches every control, 44 px targets, no console error
+//    beyond the answers a state expects) and the rules of this part: the dialog is a modal one that fits the window and keeps Tab inside, an answer is the engine's text under the name of the
+//    account it was asked on, nothing is asked twice.
+// Pictures (--stage9b3 --shots) go only to docs/design/rebuild/stage9b-3, from the fixtures only.
+const QUALITY9B3 = 45;   // the top of the page down to a little under the answer panel, at normal density
+const QUALITY9B3_VIEW = 60;   // the window only: the search dialog or the stock drawer open
+const S9B3_COVERED = ['/next/static/pages/palette.js', '/next/static/pages/ask-panel.js', '/next/static/pages/voice.js', '/next/static/pages/ask-model.js', '/next/static/services/ask-service.js'];
+const S9B3_ALL = [1440, 1024, 768, 390];
+const H9B3_SHOTS = { waiting: [1440, 390], answer_live: [1440, 1024, 768, 390], answer_practice: [1440, 1024, 768, 390], switched: [1440, 390], not_it: [1440, 390], refused: [1440, 390], unknown: [1440, 390], news: [1440, 1024, 768, 390], too_many: [1440, 390], switched_off: [1440, 390], no_answer: [1440, 390], replay: [1440, 390], read_aloud: [1440, 1024, 768, 390], reading: [1440, 390] };
+const H9B3_VIEW_SHOTS = { dialog: [1440, 1024, 768, 390], shares: [1440, 1024, 768, 390], pages: [1440, 390], unavailable: [1440, 390], share_links: [1440, 1024, 768, 390], asking_box: [1440, 390], mic_listening: [1440, 390], mic_blocked: [1440, 390], no_mic: [1440, 390], stock_opened: [1440, 1024, 768, 390] };   // the window with the dialog or the drawer open, not the whole page
+const S9B3_OWNER = { asking_box: 'waiting', not_it: 'stock_opened', reading: 'read_aloud' };   // a picture made by a state of another name
+const h9b3File = (name, w) => path.join(SHOTS_DIR9B3, `part3-${name.replace(/_/g, '-')}-${w}.jpg`);
+// [picture, widths] of the states a run covers (all of them, or the ones STAGE9B3_ONLY names)
+function s9b3Pictures(only) { return Object.entries(Object.assign({}, H9B3_SHOTS, H9B3_VIEW_SHOTS)).filter(([n]) => !only || only.includes(S9B3_OWNER[n] || n)); }
+const S9B3_FX = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'ask.json'), 'utf8'));
+const S9B3_Q = 'how is my portfolio';
+const S9B3_BUTTON = 'Search a share or page, or ask';
+const S9B3_SCOPE = 'Finds shares listed in India and this dashboard\'s pages. Ctrl K or Cmd K opens and closes this box.';
+const S9B3_NEWS_ROW = 'Today\'s news on what you hold';
+const S9B3_UNAVAILABLE = 'Share search is unavailable right now.';
+const S9B3_ACTIONS_NOTE = 'Three links. Practice buy opens the practice order form with this stock filled in. Nothing is sent from here.';
+const S9B3_BUSY = 'One question at a time. Wait for the answer, then ask again.';
+const S9B3_NO_ANSWER = 'No answer came in time. Asking only reads, so nothing was changed. You can ask again.';
+const S9B3_SWITCHED = 'The account shown changed before the answer came, so the answer is not shown. Asking only reads, so nothing was changed. You can ask again.';
+const S9B3_REPLAY_NOTE = 'About today, not the replay day.';
+const S9B3_MODEL_NOTE = 'A local model read this sentence. The figures are the engine\'s own.';
+const S9B3_NO_VOICE = 'No on-device English voice was found, so answers are text only.';
+const S9B3_MIC_NOTICE = 'Your browser turns speech into text. Most browsers send the recording to their maker to do that (Chrome sends it to Google). This dashboard never receives the sound: it sends only the words, to your own engine.';
+const S9B3_NO_MIC = 'This browser has no speech input. Type your question.';
+const S9B3_MIC_BLOCKED = 'The microphone is blocked. Allow it for this site in the browser\'s settings, then try again.';
+const S9B3_SEARCH_FAILED = { __error: { status: 500, message: 'the share search could not be run (an answer of the check)' } };   // the one answer that is not in a fixture file
+const S9B3_TALLY = { pages: 0, gets: 0, live: 0, practice: 0 };   // what the whole run asked: the engine reads answered from a fixture, and the questions sent to each side
+let s9b3Cov = null;
+// the one address a question may go to, as the shell's own client writes it (never a second list kept here)
+function s9b3AskList() {
+  const src = fs.readFileSync(path.join(ROOT, 'trading_agent', 'ui', 'next', 'services', 'api-client.js'), 'utf8');
+  const m = /var ASK_POSTS = Object\.freeze\(\[([\s\S]*?)\]\)/.exec(src);
+  const list = m ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : [];
+  if (list.length !== 1 || !/^\/api\/[a-z]+$/.test(list[0])) throw new Error(`the client's ASK_POSTS list could not be read as one /api/ path: ${JSON.stringify(list)}`);
+  return list;
+}
+// Runs inside the page, before any script of the page: the stand-ins for the browser's two speech interfaces. o: {voice: 'none' | 'local' | 'online', mic: 'quiet' | 'blocked' | 'heard' | 'none', words}.
+// Reading: the list of voices is the one named, and a text handed over is recorded and "read" until it is cancelled. Listening: the recogniser hears nothing ('quiet'), reports a blocked
+// microphone, or hears `words` once; 'none' is a browser with no speech input at all. Nothing here makes or records a sound. What was asked of them is kept in window.__standIn.
+function s9b3StandIns(o) {
+  const out = { spoken: [], cancels: 0, starts: 0, stops: 0, aborts: 0 };
+  window.__standIn = out;
+  const voice = { name: 'Stand-in voice of the check', lang: 'en-IN', localService: o.voice === 'local', default: true, voiceURI: 'stand-in' };
+  let reading = [];
+  const synth = { getVoices: () => (o.voice === 'none' ? [] : [voice]), speak: (u) => { out.spoken.push(u.text); reading.push(u); },
+    cancel: () => { out.cancels += 1; const was = reading; reading = []; was.forEach((u) => { if (typeof u.onend === 'function') u.onend(); }); }, addEventListener: () => {}, removeEventListener: () => {} };
+  Object.defineProperty(window, 'speechSynthesis', { configurable: true, get: () => synth });
+  window.SpeechSynthesisUtterance = function (text) { this.text = text; };
+  function Recogniser() {}
+  Recogniser.prototype.start = function () {
+    out.starts += 1;
+    if (o.mic === 'blocked') setTimeout(() => { if (this.onerror) this.onerror({ error: 'not-allowed' }); if (this.onend) this.onend(); }, 40);
+    if (o.mic === 'heard') setTimeout(() => { if (this.onresult) this.onresult({ results: [[{ transcript: o.words }]] }); }, 40);
+  };
+  Recogniser.prototype.stop = function () { out.stops += 1; if (this.onend) this.onend(); };
+  Recogniser.prototype.abort = function () { out.aborts += 1; if (this.onend) this.onend(); };
+  for (const k of ['SpeechRecognition', 'webkitSpeechRecognition']) Object.defineProperty(window, k, { configurable: true, writable: true, value: o.mic === 'none' ? undefined : Recogniser });
+}
+const s9b3StandIn = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__standIn)));
+function s9b3Handler(st) {
+  return (origin, fail) => async (route) => {
+    const r = route.request(), u = new URL(r.url()), p = u.pathname, m = r.method();
+    if (u.origin !== origin) { fail(`blocked request to another host ${m} ${r.url()}`); return route.abort(); }
+    const practice = p === S9B_PREFIX || p.startsWith(S9B_PREFIX + '/'), inner = practice ? p.slice(S9B_PREFIX.length) : p, replay = p.startsWith('/replay/api/');
+    const json = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    const answer = (v) => (v && v.__error ? json(v.__error.status, { error: v.__error.message }) : json(200, v));
+    if (m === 'GET') {
+      if (!practice && !replay && !p.startsWith('/api/')) {
+        if (!SC_SHELL_FILES.test(p) || u.search) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
+        return route.continue();   // (the sample server serves the shell's own files; nothing else gets past this handler)
+      }
+      st.log.push({ method: 'GET', path: p, search: u.search });
+      S9B3_TALLY.gets += 1;
+      if (practice && !S9B_READS.includes(inner)) { fail(`a practice read outside the three allowed: GET ${p}${u.search}`); return json(404, { error: 'no fixture' }); }
+      const a = replay ? st.replay[p] : practice ? st.reads[inner] : st.answers[p];
+      const v = typeof a === 'function' ? a(u) : a;
+      if (v === undefined) { fail(`no fixture for GET ${p}${u.search}`); return json(404, { error: 'no fixture' }); }
+      return answer(v);
+    }
+    const raw = r.postData() || '';
+    let body = null; try { body = JSON.parse(raw); } catch (e) { /* not JSON: recorded as null */ }
+    const rec = { method: m, path: p, search: u.search, body };
+    st.log.push(rec);
+    if (m !== 'POST') { fail(`blocked ${m} ${p}`); return route.abort(); }
+    if (u.search) { fail(`blocked POST ${p}${u.search}: a send with a query`); return route.abort(); }
+    if (!st.askList.includes(inner)) { fail(`blocked POST ${p}: not the Ask address`); return route.abort(); }
+    const want = (st.def.asks || [])[st.posts.length];
+    if (!want || (want[0] === 'practice') !== practice) { fail(`blocked POST ${p} ${raw}: this state was not meant to send it`); return route.abort(); }
+    st.posts.push(rec);
+    S9B3_TALLY[practice ? 'practice' : 'live'] += 1;
+    if (st.hold) await st.hold.wait;   // (a state that looks at the page while the question is out lets the answer go itself)
+    if (want[2] === S9B_NO_ANSWER) return route.abort();   // the one state whose question gets no answer at all
+    return answer(st.fx[want[2]]);
+  };
+}
+
+// ---- what is on the screen --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+const s9b3Dialog = (page) => page.evaluate(() => {
+  const d = document.querySelector('dialog.pal-dialog'); if (!d) return null;
+  const part = (n) => d.querySelector(`[data-pal="${n}"]`), t = (n) => { const e = part(n); return e ? e.textContent : null; }, r = d.getBoundingClientRect(), input = part('input'), a = document.activeElement, two = part('two');
+  const shown = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && !e.closest('[hidden]'); };
+  return { open: d.open, modal: d.matches(':modal'), title: (d.querySelector('#pal-title') || {}).textContent || null, label: (d.querySelector('label[for="pal-input"]') || {}).textContent || null,
+    value: input ? input.value : null, off: input ? input.disabled : null, expanded: input ? input.getAttribute('aria-expanded') : null, active: input ? input.getAttribute('aria-activedescendant') : null,
+    focus: a ? (a.id || a.getAttribute('data-pal') || a.getAttribute('data-action') || a.tagName.toLowerCase()) : null, inside: d.contains(a),
+    rows: [...d.querySelectorAll('li[role="option"]')].map((li) => [li.getAttribute('data-kind'), (li.querySelector('.pal-kind') || {}).textContent || '', (li.querySelector('.pal-text') || {}).textContent || '']),
+    marked: [...d.querySelectorAll('li[role="option"][aria-selected="true"]')].map((li) => li.id),
+    note: t('note'), about: t('about'), mic: t('mic'), micPressed: part('mic') ? part('mic').getAttribute('aria-pressed') : null, micOff: part('mic') ? part('mic').disabled : null, micSay: t('mic-say'), notice: t('mic-notice'), noMic: t('no-mic'),
+    stop: t('stop'), close: t('close'), scope: (d.querySelector('#pal-scope') || {}).textContent || null,
+    step: !two || two.hasAttribute('hidden') ? null : { title: (two.querySelector('#pal-step') || {}).textContent || null, links: [...two.querySelectorAll('a.pal-action')].map((l) => [l.textContent, l.getAttribute('href'), l.getAttribute('target')]),
+      fine: (two.querySelector('.pal-fine, .pal-note') || {}).textContent || null, back: t('back') },
+    box: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)], win: [window.innerWidth, window.innerHeight],
+    wide: Math.max(d.scrollWidth - d.clientWidth, ...[...d.querySelectorAll('.pal-box, .pal-list')].map((e) => e.scrollWidth - e.clientWidth)), pageWide: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth,
+    small: [...d.querySelectorAll('button, input, a[href], li[role="option"]')].filter(shown).map((e) => { const b = e.getBoundingClientRect(); return [`${e.tagName.toLowerCase()} "${(e.textContent || e.id).trim().slice(0, 30)}"`, Math.round(b.width), Math.round(b.height)]; }).filter((x) => x[1] < 44 || x[2] < 44),
+    text: d.textContent, mark: document.documentElement.getAttribute('data-palette-open') };
+});
+const s9b3Read = (page) => page.evaluate(() => {
+  const slot = document.getElementById('answer'), p = slot ? slot.querySelector('section.ask-panel') : null; if (!p) return null;
+  const t = (sel) => { const e = p.querySelector(sel); return e ? e.textContent : null; }, r = p.getBoundingClientRect(), news = p.querySelector('[data-news]');
+  return { state: p.getAttribute('data-state'), account: p.getAttribute('data-account'), title: t('#ask-title'), asked: t('.ask-asked'), say: t('.ask-say'), problem: t('.ask-body > .ask-problem'), replay: t('.ask-replay'),
+    facts: [...p.querySelectorAll('.ask-fact')].map((f) => [f.querySelector('dt').textContent, f.querySelector('dd').textContent, f.querySelector('dd').getAttribute('data-tone') || '']),
+    notes: [...p.querySelectorAll('.ask-body > .ask-note:not(.ask-replay)')].map((n) => n.textContent),
+    linksLabel: t('.ask-links-label'), links: [...p.querySelectorAll('a.ask-link')].map((l) => [l.textContent, l.getAttribute('href'), l.getAttribute('target')]),
+    news: news ? news.getAttribute('data-news') : null, newsNote: t('.ask-news > .ask-note'),
+    items: [...p.querySelectorAll('.ask-item')].map((li) => { const l = li.querySelector('a.ask-headline'), s = li.querySelector('span.ask-headline'); return { tag: (li.querySelector('.ask-tag') || {}).textContent || null, title: l ? l.firstChild.textContent : s ? s.textContent : null,
+      href: l ? l.getAttribute('href') : null, target: l ? l.getAttribute('target') : null, rel: l ? l.getAttribute('rel') : null, meta: (li.querySelector('.ask-meta') || {}).textContent || null, made: li.querySelectorAll('img, script, iframe').length }; }),
+    buttons: [...p.querySelectorAll('button')].map((b) => [b.getAttribute('data-ask'), b.textContent]), live: slot.getAttribute('aria-live'), labelled: p.getAttribute('aria-labelledby'),
+    box: [Math.round(r.left), Math.round(r.right)], win: window.innerWidth, wide: p.scrollWidth - p.clientWidth, text: p.textContent, focus: p.contains(document.activeElement) ? (document.activeElement.getAttribute('data-ask') || document.activeElement.tagName.toLowerCase()) : null };
+});
+const s9b3Same = (fail, what, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) fail(`${what} is ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); };
+// The answer panel holds what the state says: want = {state, account ('live', 'practice' or null), asked (the question, or null), fx (the fixture answer whose sentence and figures it must show, exactly),
+// say, problem, replay, notes, linksLabel, links, buttons}. Anything not named must be absent.
+async function s9b3Expect(page, fail, st, want, when) {
+  const g = await s9b3Read(page), what = (x) => `${when}: the answer panel's ${x}`;
+  if (!g) { fail(`${when}: there is no answer panel`); return null; }
+  const state = want.state || 'answer', account = want.account === undefined ? 'live' : want.account, a = want.fx ? st.fx[want.fx] : null;
+  s9b3Same(fail, what('state'), g.state, state);
+  s9b3Same(fail, what('account'), g.account, account);
+  s9b3Same(fail, what('heading'), g.title, account === 'practice' ? 'Answer Practice account' : account === 'live' ? 'Answer Live account' : 'Answer');
+  s9b3Same(fail, what('question line'), g.asked, want.asked === null || want.asked === undefined ? null : `You asked ${want.asked}`);
+  s9b3Same(fail, what('sentence'), g.say, state === 'waiting' ? 'Asking…' : a ? a.say : want.say || null);
+  s9b3Same(fail, what('figures'), g.facts, a && Array.isArray(a.facts) ? a.facts.map((f) => [f.label, f.value, f.tone || '']) : []);
+  s9b3Same(fail, what('problem line'), g.problem, want.problem || null);
+  s9b3Same(fail, what('Replay line'), g.replay, want.replay || null);
+  s9b3Same(fail, what('notes'), g.notes, want.notes || []);
+  s9b3Same(fail, what('links'), [g.linksLabel, g.links], [want.linksLabel || null, want.links || []]);
+  s9b3Same(fail, what('buttons'), g.buttons, want.buttons || [['close', 'Close']]);
+  if (g.live !== 'polite' || g.labelled !== 'ask-title') fail(`${when}: the answer panel is not a labelled part of a polite live region (${g.live}, ${g.labelled})`);
+  if (g.box[0] < 0 || g.box[1] > g.win || g.wide > 1) fail(`${when}: the answer panel does not fit the window (${JSON.stringify([g.box, g.win, g.wide])})`);
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /\[object/, /Claude/, /free of charge|costs nothing|no cost/i]) if (bad.test(g.text)) fail(`${when}: the answer panel holds ${bad}`);
+  return g;
+}
+
+// ---- the flows: each drives the page's own controls, and nothing else ------------------------------------------------------------------------------------------------------------------------------
+const s9b3PanelIs = (page, fail, state) => s9bWait(page, fail, (s) => !!document.querySelector(`#answer section.ask-panel[data-state="${s}"]`), state, `the answer panel in its "${state}" state`);
+const s9b3Shut = (page, fail, what) => s9bWait(page, fail, () => !document.querySelector('dialog.pal-dialog') && !document.documentElement.getAttribute('data-palette-open'), null, `the search dialog closed (${what})`);
+// The dialog is opened by the header's button (or by Ctrl K) and the cursor is in its box.
+async function s9b3Open(page, fail, key) {
+  if (key) await page.keyboard.press(key); else await page.click('#search');
+  return s9bWait(page, fail, () => { const d = document.querySelector('dialog.pal-dialog'); return !!d && d.open && !!document.activeElement && d.contains(document.activeElement); }, null, 'the search dialog with the focus inside it');
+}
+// Text is typed and the share search of it has answered (250 ms after the last key), so what a state asked of the engine is the same in every run.
+async function s9b3Type(page, fail, text) {
+  await page.fill('#pal-input', text);
+  if (text.trim().length < 2 || text.length > 80) { await page.waitForTimeout(100); return true; }   // (nothing is searched for: one character, or over the search's 80)
+  await page.waitForTimeout(300);
+  return s9bWait(page, fail, () => { const n = document.querySelector('dialog.pal-dialog [data-pal="note"]'); return !!n && n.textContent !== 'Searching…'; }, null, `the share search of "${text}"`);
+}
+// A question is typed and asked: by Enter (the "Ask" row is the marked one) or by a press on the row. The dialog closes and the panel says the question is out, or already holds the answer.
+async function s9b3Ask(page, fail, text, o) {
+  if (!(await s9b3Open(page, fail, o && o.key)) || !(await s9b3Type(page, fail, text))) return false;
+  const g = await s9b3Dialog(page), at = g.rows.findIndex((x) => x[0] === 'ask');
+  if (at < 0 || g.rows[at][2] !== `Ask: ${text}`) { fail(`typing "${text}" offers no "Ask: ${text}" row: ${JSON.stringify(g.rows)}`); return false; }
+  if (o && o.enter) { if (JSON.stringify(g.marked) !== JSON.stringify([`pal-o-${at}`])) fail(`the "Ask" row is not the one Enter takes: ${JSON.stringify(g.marked)}`); await page.keyboard.press('Enter'); }
+  else await page.click('dialog.pal-dialog li[data-kind="ask"]');
+  return (await s9b3Shut(page, fail, 'a question was asked')) && s9bWait(page, fail, () => !!document.querySelector('#answer section.ask-panel'), null, 'the answer panel');
+}
+// A picture of a state: the window as it is (the dialog or the drawer open), or the top of the page down to a little under the answer panel. Every state takes its pictures by name, so a run without
+// --shots still proves each one has a moment in a flow.
+async function s9b3Snap(page, st, name) {
+  const view = Object.prototype.hasOwnProperty.call(H9B3_VIEW_SHOTS, name), widths = (view ? H9B3_VIEW_SHOTS : H9B3_SHOTS)[name], w = page.viewportSize().width;
+  if (!widths || (S9B3_OWNER[name] || name) !== st.name) throw new Error(`the state ${st.name} has no picture called "${name}"`);
+  st.snapped.push(name);
+  if (!SHOTS || !widths.includes(w)) return;
+  const file = h9b3File(name, w); fs.mkdirSync(path.dirname(file), { recursive: true });
+  await dismissToasts(page);
+  await page.waitForTimeout(250);
+  if (view) await page.screenshot({ path: file, type: 'jpeg', quality: QUALITY9B3_VIEW });
+  else {
+    const size = await page.evaluate(() => { const e = document.querySelector('#answer section.ask-panel'); return { bottom: e ? Math.ceil(e.getBoundingClientRect().bottom + window.scrollY) + 140 : null, all: document.documentElement.scrollHeight }; });
+    if (size.bottom === null) throw new Error(`the picture "${name}" of ${st.name} was asked for with no answer panel on the page`);
+    await page.screenshot({ path: file, fullPage: true, type: 'jpeg', quality: QUALITY9B3, clip: { x: 0, y: 0, width: w, height: Math.min(size.bottom, size.all) } });
+  }
+  st.shots.push(file);
+}
+// The open dialog, whatever it shows: a modal one that fits the window, with its fixed words, 44 px controls, readable text, and a Tab ring that stays inside and reaches every control.
+async function s9b3DialogChecks(page, fail, when, o) {
+  const g = await s9b3Dialog(page);
+  if (!g || !g.open || !g.modal) { fail(`${when}: the search dialog is not open as a modal dialog`); return; }
+  if (g.title !== 'Search or ask' || g.close !== 'Close' || g.scope !== S9B3_SCOPE || g.mark !== 'true') fail(`${when}: the dialog's fixed parts read ${JSON.stringify([g.title, g.close, g.scope, g.mark])}`);
+  if (g.stop !== (o && o.noStop ? null : 'Stop all trading')) fail(`${when}: the dialog's Stop reads ${JSON.stringify(g.stop)}`);
+  if (g.box[0] < 0 || g.box[1] < 0 || g.box[2] > g.win[0] || g.box[3] > g.win[1]) fail(`${when}: the dialog does not fit the window (${JSON.stringify([g.box, g.win])})`);
+  if (g.wide > 1 || g.pageWide > 0) fail(`${when}: the dialog or the page scrolls sideways (${g.wide}, ${g.pageWide})`);
+  g.small.forEach((x) => fail(`${when}: a control of the dialog under 44 px: ${x[0]} is ${x[1]}x${x[2]}`));
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /\[object/, /Claude/]) if (bad.test(g.text)) fail(`${when}: the dialog's text holds ${bad}`);
+  if (g.mic !== null ? g.notice !== S9B3_MIC_NOTICE || g.noMic !== null : g.notice !== null || g.noMic !== S9B3_NO_MIC) fail(`${when}: the microphone's lines read ${JSON.stringify([g.mic, g.notice, g.noMic])}`);
+  const low = await page.evaluate(contrastFailures, MIN_CONTRAST);
+  low.slice(0, 6).forEach((l) => fail(`${when}: contrast ${l.ratio}:1 under ${MIN_CONTRAST} for "${l.text}" in ${l.where}`));
+  (await page.evaluate(() => { const seen = {}, d = []; document.querySelectorAll('[id]').forEach((e) => { if (seen[e.id]) d.push(e.id); seen[e.id] = 1; }); return d; })).forEach((d) => fail(`${when}: duplicate id "${d}"`));
+  const want = await page.evaluate(() => [...document.querySelectorAll('dialog.pal-dialog button, dialog.pal-dialog input, dialog.pal-dialog a[href]')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && !e.disabled && !e.closest('[hidden]'); })
+    .map((e, i) => { e.setAttribute('data-p3', String(i)); return (e.textContent || '').trim().slice(0, 30) || e.id; }));
+  const seen = new Set();
+  for (let k = 0; k < want.length * 2 + 4; k++) {
+    await page.keyboard.press('Tab');
+    const f = await page.evaluate(() => { const a = document.activeElement, d = document.querySelector('dialog.pal-dialog'); if (!a || a === document.body || a === document.documentElement) return null; const cs = getComputedStyle(a);
+      return { inside: !!d && d.contains(a), i: a.getAttribute('data-p3'), what: a.tagName.toLowerCase() + (a.id ? '#' + a.id : ''), ring: cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0, shadow: cs.boxShadow !== 'none' }; });
+    if (!f) continue;   // (the browser's own bar is one stop of a modal dialog's ring)
+    if (!f.inside) { fail(`${when}: Tab left the search dialog (on ${f.what})`); break; }
+    if (!f.ring && !f.shadow) fail(`${when}: no visible focus outline on ${f.what} in the dialog`);
+    if (f.i !== null) seen.add(Number(f.i));
+  }
+  want.forEach((w, i) => { if (!seen.has(i)) fail(`${when}: Tab never reached "${w}" in the search dialog`); });
+}
+// Escape closes the dialog and the focus goes back to the header's button it was opened from.
+async function s9b3Escape(page, fail, when) {
+  await page.keyboard.press('Escape');
+  if (!(await s9b3Shut(page, fail, when))) return;
+  const id = await page.evaluate(() => (document.activeElement || {}).id || null);
+  if (id !== 'search') fail(`${when}: after Escape the focus is on ${JSON.stringify(id)}, not the header's search button`);
+}
+const s9b3ShareRows = (fx) => fx.search_matches.slice(0, 8).map((m) => ['share', 'Share', `${m.symbol} · ${m.name}`]);
+const s9b3StepLinks = [['Open stock page', '#research?stock=SAMPLE-A', null], ['Position size', '#research?size=SAMPLE-A', null], ['Practice buy', '#portfolio?account=practice&buy=SAMPLE-A', null]];
+const s9b3Live = { asked: S9B3_Q, fx: 'portfolio_live', notes: [S9B3_NO_VOICE] };
+// name -> {view ("live" unless "practice"), page (Overview unless said), hash, voice and mic (the stand-ins: no voice and a recogniser that hears nothing unless said), words, also (the answers of a
+//          second page the flow goes to), searchFails, asks ([side, question, key of ask.json or "no answer", stock] the state must send, in order), searches (the share searches it must
+//          make, in order), news (the reads of today's news it must make), allow, dropped, ends (the account shown when the flow is over, where it changed), flow, after (driven after the
+//          checks of every stage: the panel closed, a link followed)}
+const S9B3_DEFS = {
+  dialog: { asks: [], searches: [],
+    flow: async (page, fail, st) => {
+      const button = await page.evaluate(() => { const b = document.getElementById('search'); return [b.textContent, b.disabled, b.getAttribute('aria-haspopup'), b.getAttribute('aria-keyshortcuts')]; });
+      s9b3Same(fail, 'the header\'s search button', button, [S9B3_BUTTON, false, 'dialog', 'Control+K Meta+K']);
+      if (!(await s9b3Open(page, fail))) return;
+      const g = await s9b3Dialog(page);
+      s9b3Same(fail, 'the empty dialog', [g.focus, g.label, g.value, g.rows, g.marked, g.note, g.expanded, g.mic, g.micPressed, g.micSay, g.about], ['pal-input', 'Type a share, a page or a question', '', [['news', '', S9B3_NEWS_ROW]], [], '', 'true', 'Speak a question', 'false', '', '']);
+      await s9b3Snap(page, st, 'dialog');
+      await s9b3DialogChecks(page, fail, 'empty');
+      await s9b3Escape(page, fail, 'the empty dialog');
+      if (await s9b3Open(page, fail, 'Control+k')) {   // Ctrl K opens it with the cursor in the box; Cmd K closes it
+        if ((await s9b3Dialog(page)).focus !== 'pal-input') fail('opened by Ctrl K, the cursor is not in the box');
+        await page.keyboard.press('Meta+k'); await s9b3Shut(page, fail, 'Cmd K');
+      }
+      // Stop inside the dialog: the dialog closes first, then the shell's stop confirmation opens; it is cancelled here, never confirmed
+      if (!(await s9b3Open(page, fail))) return;
+      await page.click('dialog.pal-dialog [data-pal="stop"]');
+      if (await s9bWait(page, fail, () => { const d = document.querySelector('dialog[open]'); return !!d && !d.classList.contains('pal-dialog') && /Stop all trading\?/.test(d.textContent); }, null, 'the stop confirmation after Stop in the search dialog')) {
+        if (await page.locator('dialog.pal-dialog').count()) fail('the search dialog is still open over the stop confirmation');
+        await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+        if (await page.locator('dialog[open]').count()) fail('Escape did not cancel the stop confirmation');
+      }
+      await s9bRest(page);
+    } },
+  shares: { asks: [], searches: ['sample'],
+    flow: async (page, fail, st) => {
+      if (!(await s9b3Open(page, fail)) || !(await s9b3Type(page, fail, 'sample'))) return;
+      let g = await s9b3Dialog(page);
+      s9b3Same(fail, 'the rows for "sample"', [g.rows, g.marked, g.active, g.note], [s9b3ShareRows(st.fx), ['pal-o-0'], 'pal-o-0', '8 results']);
+      const marks = [];
+      for (const key of ['ArrowDown', 'ArrowDown', 'ArrowUp', 'End', 'Home']) { await page.keyboard.press(key); marks.push((await s9b3Dialog(page)).active); }
+      s9b3Same(fail, 'the marked row after Down, Down, Up, End, Home', marks, ['pal-o-1', 'pal-o-2', 'pal-o-1', 'pal-o-7', 'pal-o-0']);
+      g = await s9b3Dialog(page);
+      if (g.value !== 'sample' || g.focus !== 'pal-input') fail(`the arrow keys moved the cursor out of the box or changed its text (${JSON.stringify([g.focus, g.value])})`);
+      await s9b3Snap(page, st, 'shares');
+      await s9b3DialogChecks(page, fail, 'share matches');
+      await s9b3Escape(page, fail, 'share matches');
+      await s9bRest(page);
+    } },
+  pages: { also: 'portfolio', asks: [], searches: ['re', 'port'],
+    flow: async (page, fail, st) => {
+      if (!(await s9b3Open(page, fail)) || !(await s9b3Type(page, fail, 're'))) return;
+      const g = await s9b3Dialog(page);
+      s9b3Same(fail, 'the rows for "re"', [g.rows, g.marked, g.note], [[['page', 'Page', 'Replay'], ['page', 'Page', 'AI research'], ['typed', 'Share', 'RE as typed']], ['pal-o-0'], '3 results']);
+      await s9b3Snap(page, st, 'pages');
+      await s9b3DialogChecks(page, fail, 'page matches');
+      await s9b3Escape(page, fail, 'page matches');
+      await s9bRest(page);
+    },
+    after: async (page, st, width, fail) => {   // Enter on a page's row goes there and closes the dialog; nothing is sent
+      if (!(await s9b3Open(page, fail)) || !(await s9b3Type(page, fail, 'port'))) return;
+      s9b3Same(fail, 'the rows for "port"', (await s9b3Dialog(page)).rows, [['page', 'Page', 'Portfolio'], ['typed', 'Share', 'PORT as typed']]);
+      await page.keyboard.press('Enter');
+      await s9b3Shut(page, fail, 'Enter on a page row');
+      await s9bWait(page, fail, () => location.hash === '#portfolio' && document.getElementById('title').textContent === 'Portfolio', null, 'the Portfolio page after Enter on its row');
+    } },
+  unavailable: { searchFails: true, allow: [{ path: '/api/search', status: 500 }], asks: [], searches: ['re'],
+    flow: async (page, fail, st) => {
+      if (!(await s9b3Open(page, fail)) || !(await s9b3Type(page, fail, 're'))) return;
+      const g = await s9b3Dialog(page);
+      s9b3Same(fail, 'the rows while the share search is failing', [g.rows, g.note], [[['page', 'Page', 'Replay'], ['page', 'Page', 'AI research'], ['typed', 'Share', 'RE as typed']], S9B3_UNAVAILABLE]);
+      if (/could not be run/.test(g.text)) fail('the engine\'s error text reached the dialog');
+      await s9b3Snap(page, st, 'unavailable');
+      await s9b3DialogChecks(page, fail, 'search unavailable');
+      await s9b3Escape(page, fail, 'search unavailable');
+      await s9bRest(page);
+    } },
+  share_links: { asks: [], searches: ['sample', 'sample'],
+    flow: async (page, fail, st) => {
+      if (!(await s9b3Open(page, fail)) || !(await s9b3Type(page, fail, 'sample'))) return;
+      await page.keyboard.press('Enter');   // the marked row is the first share
+      let g = await s9b3Dialog(page);
+      s9b3Same(fail, 'the second step of SAMPLE-A', [g.step, g.focus], [{ title: 'SAMPLE-A · Sample Company A', links: s9b3StepLinks, fine: S9B3_ACTIONS_NOTE, back: 'Back to results' }, 'open']);
+      const at = [];
+      for (const key of ['ArrowDown', 'End', 'ArrowDown', 'Home']) { await page.keyboard.press(key); at.push((await s9b3Dialog(page)).focus); }
+      s9b3Same(fail, 'the link with the focus after Down, End, Down, Home', at, ['size', 'buy', 'open', 'open']);
+      await page.keyboard.press('Backspace');
+      g = await s9b3Dialog(page);
+      s9b3Same(fail, 'the dialog after Backspace in the second step', [g.step, g.focus, g.value, g.rows.length], [null, 'pal-input', 'sample', 8]);
+      await page.keyboard.press('Enter');
+      if (!(await s9b3Dialog(page)).step) { fail('Enter on the first share did not open its second step again'); return; }
+      await s9b3Snap(page, st, 'share_links');
+      await s9b3DialogChecks(page, fail, 'a share\'s three links');
+      await s9b3Escape(page, fail, 'a share\'s three links');
+      await s9bRest(page);
+    },
+    after: async (page, st, width, fail) => {   // "Position size" is followed: the tool on AI research is filled, the parameter leaves the address, nothing is asked and nothing is sent
+      st.answers = Object.assign(researchAnswers('live'), s9b3Reads(st));
+      if (!(await s9b3Open(page, fail)) || !(await s9b3Type(page, fail, 'sample'))) return;
+      await page.keyboard.press('Enter');
+      await page.click('dialog.pal-dialog a.pal-action[data-action="size"]');
+      await s9b3Shut(page, fail, 'a press on Position size');
+      if (!(await s9bWait(page, fail, () => { const b = document.getElementById('rt-size-q'); return !!b && b.value === 'SAMPLE-A' && location.hash === '#research'; }, null, 'the position size tool filled for SAMPLE-A, with the parameter gone from the address'))) return;
+      const focus = await page.evaluate(() => (document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-action') : null));
+      if (focus !== 'size') fail(`after "Position size" the focus is on ${JSON.stringify(focus)}, not on "Work out size"`);
+      if (s9b2Asked(st, '/api/size').length) fail('"Position size" from the search asked for a size by itself');
+    } },
+  too_long: { asks: [], searches: [],
+    flow: async (page, fail) => {
+      const text = 'word '.repeat(61).trim();   // 304 characters
+      if (!(await s9b3Open(page, fail)) || !(await s9b3Type(page, fail, text))) return;
+      const g = await s9b3Dialog(page);
+      s9b3Same(fail, 'the dialog for a sentence of 304 characters', [g.rows, g.note], [[], 'A question can be 300 characters at most. This one is 304.']);
+      await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+      if (!(await page.locator('dialog.pal-dialog[open]').count()) || (await page.locator('#answer section').count())) fail('Enter on a sentence that is too long closed the dialog or drew a panel');
+      await s9b3Escape(page, fail, 'a sentence that is too long');
+      await s9bRest(page);
+    } },
+  mic_listening: { asks: [], searches: [],
+    flow: async (page, fail, st) => {
+      if (!(await s9b3Open(page, fail))) return;
+      await page.keyboard.press('Space'); await page.waitForTimeout(150);   // the Space key is a space in the box and nothing else
+      if ((await s9b3StandIn(page)).starts !== 0 || (await s9b3Dialog(page)).value !== ' ') fail('the Space key did something other than type a space');
+      await page.fill('#pal-input', '');
+      await page.click('dialog.pal-dialog [data-pal="mic"]');
+      await s9bWait(page, fail, () => (document.querySelector('dialog.pal-dialog [data-pal="mic-say"]') || {}).textContent === 'Listening…', null, 'the "Listening…" line');
+      let g = await s9b3Dialog(page);
+      s9b3Same(fail, 'the microphone while listening', [g.mic, g.micPressed, g.micSay, (await s9b3StandIn(page)).starts], ['Stop listening', 'true', 'Listening…', 1]);
+      await s9b3Snap(page, st, 'mic_listening');
+      await s9b3DialogChecks(page, fail, 'listening');
+      await page.click('dialog.pal-dialog [data-pal="mic"]'); await page.waitForTimeout(150);   // a second press stops the listen
+      g = await s9b3Dialog(page);
+      s9b3Same(fail, 'the microphone after "Stop listening"', [g.mic, g.micPressed, g.micSay, (await s9b3StandIn(page)).aborts], ['Speak a question', 'false', '', 1]);
+      await page.click('dialog.pal-dialog [data-pal="mic"]'); await page.waitForTimeout(150);   // and closing the dialog stops one that is running
+      await s9b3Escape(page, fail, 'listening');
+      s9b3Same(fail, 'the listens started and stopped once the dialog closed', await s9b3StandIn(page).then((x) => [x.starts, x.aborts]), [2, 2]);
+      await s9bRest(page);
+    } },
+  mic_blocked: { mic: 'blocked', asks: [], searches: [],
+    flow: async (page, fail, st) => {
+      if (!(await s9b3Open(page, fail))) return;
+      await page.click('dialog.pal-dialog [data-pal="mic"]');
+      await s9bWait(page, fail, (t) => (document.querySelector('dialog.pal-dialog [data-pal="mic-say"]') || {}).textContent === t, S9B3_MIC_BLOCKED, 'the blocked microphone\'s sentence');
+      const g = await s9b3Dialog(page);
+      s9b3Same(fail, 'the microphone when it is blocked', [g.mic, g.micPressed, g.micSay], ['Speak a question', 'false', S9B3_MIC_BLOCKED]);
+      await s9b3Snap(page, st, 'mic_blocked');
+      await s9b3DialogChecks(page, fail, 'microphone blocked');
+      await s9b3Escape(page, fail, 'microphone blocked');
+      await s9bRest(page);
+    } },
+  mic_heard: { mic: 'heard', words: S9B3_Q, asks: [['live', S9B3_Q, 'portfolio_live']], searches: [],
+    flow: async (page, fail, st) => {   // the words the stand-in hears are asked through the same send as typed ones, once
+      if (!(await s9b3Open(page, fail))) return;
+      await page.click('dialog.pal-dialog [data-pal="mic"]');
+      if (!(await s9b3Shut(page, fail, 'a sentence was heard')) || !(await s9b3PanelIs(page, fail, 'answer'))) return;
+      await s9b3Expect(page, fail, st, s9b3Live, 'heard');
+      s9b3Same(fail, 'the listens started', (await s9b3StandIn(page)).starts, 1);
+      await s9bRest(page);
+    } },
+  no_mic: { mic: 'none', asks: [], searches: [],
+    flow: async (page, fail, st) => {
+      if (!(await s9b3Open(page, fail))) return;
+      const g = await s9b3Dialog(page);
+      s9b3Same(fail, 'the dialog in a browser with no speech input', [g.mic, g.notice, g.micSay, g.noMic], [null, null, null, S9B3_NO_MIC]);
+      await s9b3Snap(page, st, 'no_mic');
+      await s9b3DialogChecks(page, fail, 'no speech input');
+      await s9b3Escape(page, fail, 'no speech input');
+      await s9bRest(page);
+    } },
+  waiting: { asks: [['live', S9B3_Q, 'portfolio_live']], searches: [S9B3_Q],
+    flow: async (page, fail, st) => {
+      st.hold = r8Gate();
+      if (!(await s9b3Ask(page, fail, S9B3_Q)) || !(await s9b3PanelIs(page, fail, 'waiting'))) { st.hold.go(); return; }
+      await s9b3Expect(page, fail, st, { state: 'waiting', asked: S9B3_Q }, 'waiting');
+      await s9b3Snap(page, st, 'waiting');
+      if (await s9b3Open(page, fail)) {   // the dialog opened again while the question is out: the box is off and says why; no second question can be asked
+        const g = await s9b3Dialog(page);
+        s9b3Same(fail, 'the dialog while a question is out', [g.off, g.value, g.rows, g.note, g.micOff, g.focus], [true, 'Asking…', [], S9B3_BUSY, true, 'close']);
+        await s9b3Snap(page, st, 'asking_box');
+        await s9b3DialogChecks(page, fail, 'a question is out');
+        await s9b3Escape(page, fail, 'a question is out');
+      }
+      st.hold.go();
+      if (!(await s9b3PanelIs(page, fail, 'answer'))) return;
+      await s9b3Expect(page, fail, st, s9b3Live, 'after the wait');
+      if (await s9b3Open(page, fail)) {   // and the box is usable again
+        const g = await s9b3Dialog(page);
+        s9b3Same(fail, 'the dialog once the answer came', [g.off, g.value, g.micOff, g.focus], [false, '', false, 'pal-input']);
+        await s9b3Escape(page, fail, 'once the answer came');
+      }
+      await s9bRest(page);
+    } },
+  answer_live: { asks: [['live', S9B3_Q, 'portfolio_live']], searches: [S9B3_Q],
+    flow: async (page, fail, st) => {
+      if (!(await s9b3Ask(page, fail, S9B3_Q, { enter: true })) || !(await s9b3PanelIs(page, fail, 'answer'))) return;
+      const g = await s9b3Expect(page, fail, st, s9b3Live, 'Live');
+      if (g && !g.facts.some((f) => f[2] === 'pos') && !g.facts.some((f) => f[2] === 'neg')) fail('no figure of the Live answer carries the gain or loss colour');
+      await s9b3Snap(page, st, 'answer_live');
+      await s9bRest(page);
+    },
+    after: async (page, st, width, fail) => {   // Close removes the panel and the focus goes to the header's search button
+      await page.click('#answer button[data-ask="close"]'); await page.waitForTimeout(200);
+      const left = await page.evaluate(() => [document.getElementById('answer').innerHTML, (document.activeElement || {}).id || null]);
+      s9b3Same(fail, 'the answer\'s place and the focus after Close', left, ['', 'search']);
+    } },
+  answer_practice: { view: 'practice', asks: [['practice', S9B3_Q, 'portfolio_practice']], searches: [S9B3_Q],
+    flow: async (page, fail, st) => {
+      if (!(await s9b3Ask(page, fail, S9B3_Q)) || !(await s9b3PanelIs(page, fail, 'answer'))) return;
+      await s9b3Expect(page, fail, st, { account: 'practice', asked: S9B3_Q, fx: 'portfolio_practice', notes: [S9B3_NO_VOICE] }, 'Practice');
+      await s9b3Snap(page, st, 'answer_practice');
+      await s9bRest(page);
+    } },
+  switch: { ends: 'practice', asks: [['live', S9B3_Q, 'portfolio_live'], ['practice', S9B3_Q, 'portfolio_practice']], searches: [S9B3_Q, S9B3_Q],
+    flow: async (page, fail, st) => {   // an answer about the Live account is on the page; the account is switched: the panel goes at once, and the next question goes to the practice side
+      if (!(await s9b3Ask(page, fail, S9B3_Q)) || !(await s9b3PanelIs(page, fail, 'answer'))) return;
+      await s9b3Expect(page, fail, st, s9b3Live, 'before the switch');
+      await page.click('#account-practice');
+      if (!(await s9bWait(page, fail, () => /[?&]account=practice(&|$)/.test(location.hash) && document.getElementById('answer').innerHTML === '', null, 'the answer panel removed by the switch to Practice'))) return;
+      await page.waitForTimeout(400);
+      if (st.posts.length !== 1) fail(`the switch to Practice sent something: ${JSON.stringify(st.posts.map((x) => x.path))}`);
+      if (!(await s9b3Ask(page, fail, S9B3_Q)) || !(await s9b3PanelIs(page, fail, 'answer'))) return;
+      await s9b3Expect(page, fail, st, { account: 'practice', asked: S9B3_Q, fx: 'portfolio_practice', notes: [S9B3_NO_VOICE] }, 'after the switch');
+      await s9bRest(page);
+    } },
+  switched: { ends: 'practice', asks: [['live', S9B3_Q, 'portfolio_live']], searches: [S9B3_Q],
+    flow: async (page, fail, st) => {   // the account is switched while the question is out: the answer about the other account is not drawn
+      st.hold = r8Gate();
+      if (!(await s9b3Ask(page, fail, S9B3_Q)) || !(await s9b3PanelIs(page, fail, 'waiting'))) { st.hold.go(); return; }
+      await page.click('#account-practice');
+      await s9bWait(page, fail, () => /[?&]account=practice(&|$)/.test(location.hash) && document.getElementById('answer').innerHTML === '', null, 'the waiting panel removed by the switch to Practice');
+      st.hold.go();
+      if (!(await s9b3PanelIs(page, fail, 'note'))) return;
+      await s9b3Expect(page, fail, st, { state: 'note', account: null, problem: S9B3_SWITCHED }, 'a late answer');
+      await s9b3Snap(page, st, 'switched');
+      await s9bRest(page);
+    } },
+  stock_opened: { page: 'research', asks: [['live', 'open sample company', 'stock']], searches: ['open sample company'],
+    flow: async (page, fail, st) => {   // the engine names a stock: its page is opened at once, by an address the shell built; the drawer covers the panel until it is closed
+      if (!(await s9b3Ask(page, fail, 'open sample company'))) return;
+      if (!(await s9bWait(page, fail, () => location.hash === '#research?stock=SAMPLE-A' && !!document.querySelector('.detail-drawer .drawer-title') && !document.querySelector('.detail-drawer [data-state="loading"]'), null, 'the stock drawer of SAMPLE-A opened by the answer'))) return;
+      await page.waitForTimeout(600);
+      const title = await page.evaluate(() => document.querySelector('.detail-drawer .drawer-title').textContent);
+      if (!/Sample Company A/.test(title)) fail(`the drawer opened by the answer is titled ${JSON.stringify(title)}`);
+      await s9b3Snap(page, st, 'stock_opened');
+      await page.keyboard.press('Escape');
+      if (!(await s9bWait(page, fail, () => !document.querySelector('.detail-drawer') && location.hash === '#research', null, 'the drawer closed by Escape'))) return;
+      await s9b3Expect(page, fail, st, { asked: 'open sample company', fx: 'stock', notes: [S9B3_NO_VOICE], linksLabel: 'Not it?',
+        links: [['SAMPLE-B · Sample Company B', '#research?stock=SAMPLE-B', null], ['SAMPLE-C · Sample Company C', '#research?stock=SAMPLE-C', null], ['SAMPLE-D · Sample Company D', '#research?stock=SAMPLE-D', null]] }, 'a stock opened');
+      await s9b3Snap(page, st, 'not_it');
+      await s9bRest(page);
+    } },
+  about: { page: 'research', asks: [['live', 'buy ten shares', 'refused_on_page', 'SAMPLE-A']], searches: ['buy ten shares'],
+    flow: async (page, fail, st) => {   // with a stock's page open the question carries that stock, and the box says so; Escape in the dialog closes the dialog only
+      await page.evaluate(() => { location.hash = '#research?stock=SAMPLE-A'; });
+      if (!(await s9bWait(page, fail, () => !!document.querySelector('.detail-drawer .drawer-title') && !document.querySelector('.detail-drawer [data-state="loading"]'), null, 'the stock drawer of SAMPLE-A'))) return;
+      await page.waitForTimeout(400);
+      if (!(await s9b3Open(page, fail, 'Control+k'))) return;
+      if ((await s9b3Dialog(page)).about !== 'Asking about SAMPLE-A') fail(`with the stock page of SAMPLE-A open the box says ${JSON.stringify((await s9b3Dialog(page)).about)}`);
+      await page.keyboard.press('Escape');
+      await s9b3Shut(page, fail, 'Escape over the stock drawer');
+      await page.waitForTimeout(200);
+      if (!(await page.locator('.detail-drawer').count())) fail('Escape in the search dialog closed the stock drawer under it as well');
+      if (!(await s9b3Ask(page, fail, 'buy ten shares', { key: 'Control+k' })) || !(await s9b3PanelIs(page, fail, 'answer'))) return;
+      await page.keyboard.press('Escape');
+      if (!(await s9bWait(page, fail, () => !document.querySelector('.detail-drawer') && location.hash === '#research', null, 'the drawer closed by Escape'))) return;
+      await s9b3Expect(page, fail, st, { asked: 'buy ten shares', fx: 'refused_on_page', notes: [S9B3_NO_VOICE] }, 'a question about the open stock');
+      await s9bRest(page);
+    } },
+  refused: { asks: [['live', 'buy ten shares of sample company a', 'refused']], searches: ['buy ten shares of sample company a'],
+    flow: async (page, fail, st) => {
+      if (!(await s9b3Ask(page, fail, 'buy ten shares of sample company a')) || !(await s9b3PanelIs(page, fail, 'answer'))) return;
+      await s9b3Expect(page, fail, st, { asked: 'buy ten shares of sample company a', fx: 'refused', notes: [S9B3_NO_VOICE] }, 'refused');
+      await s9b3Snap(page, st, 'refused');
+      await s9bRest(page);
+    },
+    after: async (page, st, width, fail) => {   // Escape with the focus inside the panel closes it
+      await page.focus('#answer button[data-ask="close"]'); await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+      s9b3Same(fail, 'the answer\'s place and the focus after Escape', await page.evaluate(() => [document.getElementById('answer').innerHTML, (document.activeElement || {}).id || null]), ['', 'search']);
+    } },
+  unknown: { asks: [['live', 'what should i think', 'unknown']], searches: ['what should i think'],
+    flow: async (page, fail, st) => {
+      if (!(await s9b3Ask(page, fail, 'what should i think')) || !(await s9b3PanelIs(page, fail, 'answer'))) return;
+      await s9b3Expect(page, fail, st, { asked: 'what should i think', fx: 'unknown', notes: [S9B3_NO_VOICE] }, 'not understood');
+      await s9b3Snap(page, st, 'unknown');
+      await s9bRest(page);
+    } },
+  model_note: { asks: [['live', 'what is it all worth', 'model_portfolio']], searches: ['what is it all worth'],
+    flow: async (page, fail, st) => {   // an answer the engine says a local model chose: one line says so
+      if (!(await s9b3Ask(page, fail, 'what is it all worth')) || !(await s9b3PanelIs(page, fail, 'answer'))) return;
+      await s9b3Expect(page, fail, st, { asked: 'what is it all worth', fx: 'model_portfolio', notes: [S9B3_MODEL_NOTE, S9B3_NO_VOICE] }, 'read by a local model');
+      await s9bRest(page);
+    } },
+  news: { asks: [['live', 'any news today', 'news']], searches: ['any news today'], news: ['?scope=portfolio'],
+    flow: async (page, fail, st) => {
+      if (!(await s9b3Ask(page, fail, 'any news today')) || !(await s9b3PanelIs(page, fail, 'answer'))) return;
+      if (!(await s9bWait(page, fail, () => !!document.querySelector('#answer [data-news="ready"]'), null, 'today\'s headlines in the panel'))) return;
+      const g = await s9b3Expect(page, fail, st, { asked: 'any news today', fx: 'news', notes: [S9B3_NO_VOICE] }, 'the news');
+      if (g) s9b3NewsItems(fail, st, g);
+      await s9b3Snap(page, st, 'news');
+      await s9bRest(page);
+    } },
+  news_row: { asks: [], searches: [], news: ['?scope=portfolio'],
+    flow: async (page, fail, st) => {   // the one fixed row: it reads the headlines once and asks no question
+      if (!(await s9b3Open(page, fail))) return;
+      await page.click('dialog.pal-dialog li[data-kind="news"]');
+      if (!(await s9b3Shut(page, fail, 'the news row')) || !(await s9bWait(page, fail, () => !!document.querySelector('#answer [data-news="ready"]'), null, 'today\'s headlines in the panel'))) return;
+      const g = await s9b3Expect(page, fail, st, { asked: null, say: S9B3_NEWS_ROW + '.', notes: [S9B3_NO_VOICE] }, 'the news row');
+      if (g) s9b3NewsItems(fail, st, g);
+      await s9bRest(page);
+    } },
+  too_many: { allow: [{ path: '/api/ask', status: 429 }], asks: [['live', 'is the market open', 'too_many']], searches: ['is the market open'],
+    flow: async (page, fail, st) => {
+      if (!(await s9b3Ask(page, fail, 'is the market open')) || !(await s9b3PanelIs(page, fail, 'error'))) return;
+      await s9b3Expect(page, fail, st, { state: 'error', asked: 'is the market open', problem: 'Too many questions in a minute; wait a little.' }, 'too many questions');
+      await s9b3Snap(page, st, 'too_many');
+      await s9bRest(page);
+    } },
+  switched_off: { allow: [{ path: '/api/ask', status: 403 }], asks: [['live', S9B3_Q, 'switched_off']], searches: [S9B3_Q],
+    flow: async (page, fail, st) => {
+      if (!(await s9b3Ask(page, fail, S9B3_Q)) || !(await s9b3PanelIs(page, fail, 'error'))) return;
+      await s9b3Expect(page, fail, st, { state: 'error', asked: S9B3_Q, problem: 'Ask is switched off (ASK_ENABLED=false)' }, 'Ask switched off');
+      await s9b3Snap(page, st, 'switched_off');
+      await s9bRest(page);
+    } },
+  no_answer: { dropped: ['/api/ask'], asks: [['live', S9B3_Q, S9B_NO_ANSWER]], searches: [S9B3_Q],
+    flow: async (page, fail, st) => {   // the question is dropped by this tool: the panel says no answer came, and the question is not sent again
+      if (!(await s9b3Ask(page, fail, S9B3_Q)) || !(await s9b3PanelIs(page, fail, 'error'))) return;
+      await s9b3Expect(page, fail, st, { state: 'error', asked: S9B3_Q, problem: S9B3_NO_ANSWER }, 'no answer');
+      await s9b3Snap(page, st, 'no_answer');
+      await page.waitForTimeout(1500);
+      if (st.posts.length !== 1) fail(`a question with no answer was sent ${st.posts.length} times`);
+      if (await s9b3Open(page, fail)) {
+        if ((await s9b3Dialog(page)).off !== false) fail('after a question with no answer the box stayed off');
+        await s9b3Escape(page, fail, 'after no answer');
+      }
+      await s9bRest(page);
+    } },
+  replay: { page: 'replay', asks: [['live', S9B3_Q, 'portfolio_live']], searches: [S9B3_Q],
+    flow: async (page, fail, st) => {   // on Replay the question goes to the Live side, and the panel says it is about today
+      if (!(await s9b3Ask(page, fail, S9B3_Q)) || !(await s9b3PanelIs(page, fail, 'answer'))) return;
+      await s9b3Expect(page, fail, st, Object.assign({ replay: S9B3_REPLAY_NOTE }, s9b3Live), 'on Replay');
+      await s9b3Snap(page, st, 'replay');
+      await s9bRest(page);
+    } },
+  read_aloud: { voice: 'local', asks: [['live', S9B3_Q, 'portfolio_live']], searches: [S9B3_Q],
+    flow: async (page, fail, st) => {   // with an on-device English voice (the stand-in) the answer offers "Read aloud"; nothing is read until it is pressed
+      if (!(await s9b3Ask(page, fail, S9B3_Q)) || !(await s9b3PanelIs(page, fail, 'answer'))) return;
+      const off = { asked: S9B3_Q, fx: 'portfolio_live', buttons: [['read', 'Read aloud'], ['close', 'Close']] };
+      await s9b3Expect(page, fail, st, off, 'Read aloud offered');
+      s9b3Same(fail, 'what was read before any press', (await s9b3StandIn(page)).spoken, []);
+      await s9b3Snap(page, st, 'read_aloud');
+      await page.click('#answer button[data-ask="read"]'); await page.waitForTimeout(200);
+      await s9b3Expect(page, fail, st, Object.assign({}, off, { buttons: [['read', 'Stop reading'], ['close', 'Close']] }), 'while reading');
+      s9b3Same(fail, 'what was handed to the voice', (await s9b3StandIn(page)).spoken, [st.fx.portfolio_live.say]);
+      await s9b3Snap(page, st, 'reading');
+      const before = (await s9b3StandIn(page)).cancels;
+      await page.click('#answer button[data-ask="read"]'); await page.waitForTimeout(200);
+      await s9b3Expect(page, fail, st, off, 'after Stop reading');
+      if ((await s9b3StandIn(page)).cancels <= before) fail('"Stop reading" did not stop the voice');
+      await s9bRest(page);
+    },
+    after: async (page, st, width, fail) => {   // closing the panel stops a reading
+      await page.click('#answer button[data-ask="read"]'); await page.waitForTimeout(200);
+      const before = (await s9b3StandIn(page)).cancels;
+      await page.click('#answer button[data-ask="close"]'); await page.waitForTimeout(200);
+      const x = await s9b3StandIn(page);
+      if (x.cancels <= before) fail('closing the panel did not stop the reading');
+      s9b3Same(fail, 'everything that was handed to the voice', x.spoken, [st.fx.portfolio_live.say, st.fx.portfolio_live.say]);
+    } },
+  voice_online: { voice: 'online', asks: [['live', S9B3_Q, 'portfolio_live']], searches: [S9B3_Q],
+    flow: async (page, fail, st) => {   // the only English voice is an online one: it is not used, and the panel says answers are text only
+      if (!(await s9b3Ask(page, fail, S9B3_Q)) || !(await s9b3PanelIs(page, fail, 'answer'))) return;
+      await s9b3Expect(page, fail, st, s9b3Live, 'an online voice only');
+      s9b3Same(fail, 'what was read with an online voice only', (await s9b3StandIn(page)).spoken, []);
+      await s9bRest(page);
+    } },
+};
+// The headlines in the panel are the fixture's, each drawn as text: a web address opens in a new tab with rel set, anything else is no link at all.
+function s9b3NewsItems(fail, st, g) {
+  const want = st.fx.news_items.items.map((it) => { const web = /^https?:\/\/\S+$/i.test(it.link || ''); return { tag: it.tag, title: it.title, href: web ? it.link : null, target: web ? '_blank' : null, rel: web ? 'noopener noreferrer' : null,
+    meta: [it.symbol, it.name, it.source, it.time_ist + ' IST'].join(' · '), made: 0 }; });
+  s9b3Same(fail, 'the headlines', [g.news, g.newsNote, g.items], ['ready', null, want]);
+  if (!want.some((x) => x.href) || !want.some((x) => !x.href)) fail('the news fixture no longer holds both a headline with a web address and one without');
+}
+// the reads this part adds to a page's own: the share search (by what was typed) and today's news
+function s9b3Reads(st) {
+  return { '/api/search': (u) => { const q = u.searchParams.get('q') || ''; st.searched.push(q); return st.def.searchFails ? S9B3_SEARCH_FAILED : /^sample$/i.test(q.trim()) ? st.fx.search_matches : st.fx.search_none; },
+    '/api/news/today': (u) => { st.newsReads.push(u.search); return st.fx.news_items; } };
+}
+
+// ---- what every state's page must hold at the end (on top of the rules of every stage) ----------------------------------------------------------------------------------------------------------------
+async function s9b3Checks(page, st, width, fail) {
+  const d = st.def, practice = (d.ends || d.view) === 'practice';
+  const facts = await page.evaluate(() => ({ chip: ((document.getElementById('context') || {}).textContent || '').trim(), edge: document.querySelector('.shell').getAttribute('data-context'), route: location.hash.slice(1).split('?')[0],
+    live: document.getElementById('account-live').getAttribute('aria-pressed'), practice: document.getElementById('account-practice').getAttribute('aria-pressed'), hash: location.hash,
+    doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, win: window.innerWidth, dialogs: document.querySelectorAll('dialog[open]').length, drawer: !!document.querySelector('.detail-drawer'),
+    mark: document.documentElement.getAttribute('data-palette-open'), search: (document.getElementById('search') || {}).textContent || null,
+    store: { local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie } }));
+  if (facts.route !== 'replay' && (practice ? facts.chip !== S9B_CHIP || facts.edge !== 'practice' || facts.practice !== 'true' : facts.chip !== '' || facts.edge !== null || facts.live !== 'true')) fail(`the ${practice ? 'Practice' : 'Live'} view shows the badge ${JSON.stringify(facts.chip)}, the edge ${JSON.stringify(facts.edge)} and the switch (${facts.live}, ${facts.practice})`);
+  if (facts.doc > facts.win || facts.body > facts.win) fail(`the page scrolls sideways after its flow (scrollWidth ${facts.doc}/${facts.body} > width ${facts.win})`);
+  if (facts.dialogs || facts.drawer || facts.mark) fail(`a dialog or the drawer is still open after the flow (${JSON.stringify([facts.dialogs, facts.drawer, facts.mark])})`);
+  if (facts.search !== S9B3_BUTTON) fail(`the header's search button reads ${JSON.stringify(facts.search)}`);
+  if (facts.store.local.some((k) => k !== 'liveSeen') || facts.store.session.length || facts.store.cookie) fail(`something other than the last-visit marker is in browser storage: ${JSON.stringify(facts.store)}`);
+  // every picture this state owns had its moment in the flow (with or without --shots)
+  const owned = Object.keys(Object.assign({}, H9B3_SHOTS, H9B3_VIEW_SHOTS)).filter((n) => (S9B3_OWNER[n] || n) === st.name).sort();
+  s9b3Same(fail, 'the pictures the flow reached', st.snapped.slice().sort(), owned);
+  if (d.after) await d.after(page, st, width, fail);
+  // the requests: exactly the questions this state was meant to ask, path and body, each once; exactly the share searches and the news reads its flow made
+  const sent = st.posts.map((x) => [x.path, x.body]);
+  const want = (d.asks || []).map((a) => [(a[0] === 'practice' ? S9B_PREFIX : '') + st.askList[0], a[3] ? { text: a[1], ticker: a[3] } : { text: a[1] }]);
+  if (JSON.stringify(sent) !== JSON.stringify(want)) fail(`the POSTs were ${JSON.stringify(sent)}, expected ${JSON.stringify(want)}`);
+  s9b3Same(fail, 'the share searches', st.searched, d.searches || []);
+  s9b3Same(fail, 'the reads of today\'s news', st.newsReads, d.news || []);
+  const other = st.log.filter((l) => l.method !== 'GET' && l.method !== 'POST');
+  if (other.length) fail(`a request that is neither a GET nor a POST: ${JSON.stringify(other.map((l) => l.method + ' ' + l.path))}`);
+  const practiceReads = st.log.filter((l) => l.method === 'GET' && l.path.startsWith(S9B_PREFIX + '/'));
+  if (!practice && practiceReads.length) fail(`the Live view asked the practice side: ${JSON.stringify(practiceReads.map((l) => l.path + l.search))}`);
+  S9B3_TALLY.pages += 1;
+}
+
+function s9b3Build(name, cov, askList) {
+  const d = S9B3_DEFS[name], states = S9B_STATE(), practice = d.view === 'practice', page = d.page || 'overview';
+  const st = { name, def: d, stage9b3: true, practice, hash: d.hash || (practice ? `${page}?account=practice` : page), coverage: cov, timezone: H9_TZ, scale: 1, stopped: false, clock: HEALTH_NOW,
+    allow: d.allow || [], dropped: d.dropped || [], log: [], posts: [], searched: [], newsReads: [], snapped: [], askList, fx: S9B3_FX(), hold: null, replay: {}, reads: { '/api/state': states.full }, shoot: () => false, dialog: false };
+  for (const a of d.asks || []) if (a[2] !== S9B_NO_ANSWER && st.fx[a[2]] === undefined) throw new Error(`ask.json has no "${a[2]}"`);
+  st.answers = Object.assign(page === 'research' ? researchAnswers('live') : overviewAnswers('live'), d.also === 'portfolio' ? portfolioAnswers('live') : {}, s9b3Reads(st));
+  if (page === 'replay') {   // an open replay, as the plain run feeds it
+    const fx = REPLAY_FIX(), snap = fx.stepped, slug = snap.trial.slug;
+    st.hash = `replay?r=${slug}`;
+    st.replay = { [`/replay/api/trial/${slug}`]: snap, [`/replay/api/trial/${slug}/deals-summary`]: fx.followed, [`/replay/api/trial/${slug}/deals`]: fx.deals, [`/replay/api/trial/${slug}/tools`]: {} };
+  }
+  st.handler = s9b3Handler(st);
+  st.before = (pg) => pg.addInitScript(s9b3StandIns, { voice: d.voice || 'none', mic: d.mic || 'quiet', words: d.words || '' });
+  st.early = async (pg, fail) => { await d.flow(pg, fail, st); };
+  return st;
+}
+async function runStage9b3(browser, base, problems, shots) {
+  const only = process.env.STAGE9B3_ONLY ? process.env.STAGE9B3_ONLY.split(',') : null;
+  const askList = s9b3AskList();
+  s9b3Cov = h9Coverage(S9B3_COVERED);
+  for (const name of Object.keys(S9B3_DEFS)) {
+    if (only && !only.includes(name)) continue;
+    for (const w of S9B3_ALL) { const st = s9b3Build(name, s9b3Cov, askList); st.shots = shots; await checkOne(browser, base, S9B3_DEFS[name].page || 'overview', S9B_SIZES[w], problems, shots, st); }
+  }
+  const rep = s9b3Cov.report();
+  console.log(`Part 3 requests: ${S9B3_TALLY.pages} pages; ${S9B3_TALLY.gets} engine reads (GET) answered from fixtures; ${S9B3_TALLY.live + S9B3_TALLY.practice} POSTs, every one a question at ${askList[0]} (${S9B3_TALLY.live} on the Live side, ${S9B3_TALLY.practice} under ${S9B_PREFIX})`);
+  console.log(`Part 3 JS coverage: ${rep.line}`);
+  if (rep.never.length) console.log(`functions of the part 3 files the run never called (information, not a failure): ${rep.never.length}: ${rep.never.slice(0, 40).join('; ')}`);
+  rep.missing.forEach((n) => problems.push(`no coverage was read for ${n} (it never loaded)`));
+}
+
 async function main() {
   const plan = shotsPlan(process.argv.slice(2), process.env), dir = plan.dir;
   if (STAGE7) SHOTS_DIR7 = dir;
@@ -4783,6 +5483,7 @@ async function main() {
   if (STAGE9S) SHOTS_DIR9S = dir;
   if (STAGE9B) SHOTS_DIR9B = dir;
   if (STAGE9B2) SHOTS_DIR9B2 = dir;
+  if (STAGE9B3) SHOTS_DIR9B3 = dir;
   if (SHOTS) clearShots(dir, plan.pattern);   // only this stage's own pictures directly in its folder (stage 7: strategy-*.jpg)
   const sample = ARG_BASE ? null : await startSample();
   ownSample = sample !== null;
@@ -4800,6 +5501,7 @@ async function main() {
     else if (STAGE9S) await runStage9s(browser, base, problems, shots);
     else if (STAGE9B) await runStage9b(browser, base, problems, shots);
     else if (STAGE9B2) await runStage9b2(browser, base, problems, shots);
+    else if (STAGE9B3) await runStage9b3(browser, base, problems, shots);
     else if (STAGE6) { await runStage6(browser, base, problems, shots); await runResearch6(browser, base, problems, shots); }
     else if (process.env.SCREENER_ONLY) await runScreener8b(browser, base, problems, shots);   // (while working on the Screener's states: only those)
     else {
@@ -4826,7 +5528,8 @@ async function main() {
   const total8 = written8.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
   const total7 = written7.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
   const written9b2 = SHOTS && STAGE9B2 ? fs.readdirSync(dir).filter((f) => STAGE9B2_FILES.test(f)) : [];
-  console.log(SHOTS ? (STAGE9B2 ? `${written9b2.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B ? `${written9b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9S ? `${written9s.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9 ? `${written9.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8B ? `${written8b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
+  const written9b3 = SHOTS && STAGE9B3 ? fs.readdirSync(dir).filter((f) => STAGE9B3_FILES.test(f)) : [];
+  console.log(SHOTS ? (STAGE9B3 ? `${written9b3.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B2 ? `${written9b2.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B ? `${written9b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9S ? `${written9s.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9 ? `${written9.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8B ? `${written8b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
   if (SHOTS && STAGE7) { if (written7.length !== 4 + SHOT_STATES7.length) problems.push(`expected ${4 + SHOT_STATES7.length} stage 7 screenshots, wrote ${written7.length}`); if (total7 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total7 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   if (SHOTS && STAGE8) { const only8 = process.env.STAGE8_ONLY ? process.env.STAGE8_ONLY.split(',') : null, want8 = r8Defs().filter((d) => !only8 || only8.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8.length !== want8) problems.push(`expected ${want8} stage 8 screenshots, wrote ${written8.length}`); if (total8 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total8 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   if (SHOTS && STAGE8B) { const only8b = process.env.STAGE8B_ONLY ? process.env.STAGE8B_ONLY.split(',') : null, want8b = sc8bDefs().filter((d) => !only8b || only8b.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8b.length !== want8b) problems.push(`expected ${want8b} stage 8b screenshots, wrote ${written8b.length}`); if (total > 6 * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
@@ -4850,9 +5553,14 @@ async function main() {
     const want9b2 = s9b2Pictures(only9b2).reduce((n, [, w]) => n + w.length, 0);
     if (written9b2.length !== want9b2) problems.push(`expected ${want9b2} stage 9b part 2 screenshots, wrote ${written9b2.length}`);
   }
+  if (SHOTS && STAGE9B3) {
+    const only9b3 = process.env.STAGE9B3_ONLY ? process.env.STAGE9B3_ONLY.split(',') : null;
+    const want9b3 = s9b3Pictures(only9b3).reduce((n, [, w]) => n + w.length, 0);
+    if (written9b3.length !== want9b3) problems.push(`expected ${want9b3} stage 9b part 3 screenshots, wrote ${written9b3.length}`);
+  }
   const wantShots = STAGE6 ? 26 : STAGE5 ? 2 * 3 * SIZES.length + 6 : PAGES.length * SIZES.length;   // stage 5: live, saved and not linked at three widths per page, plus six more states at 1440
-  if (SHOTS && !STAGE7 && !STAGE8 && !STAGE8B && !STAGE9 && !STAGE9S && !STAGE9B && !STAGE9B2 && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
-  const limitMb = STAGE8 || STAGE8B || STAGE9 || STAGE9S || STAGE9B || STAGE9B2 ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
+  if (SHOTS && !STAGE7 && !STAGE8 && !STAGE8B && !STAGE9 && !STAGE9S && !STAGE9B && !STAGE9B2 && !STAGE9B3 && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
+  const limitMb = STAGE8 || STAGE8B || STAGE9 || STAGE9S || STAGE9B || STAGE9B2 || STAGE9B3 ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
   if (SHOTS && total > limitMb * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the ${limitMb} MB limit`);
   CSP_HITS.forEach((h) => problems.push(`Content-Security-Policy violation: ${h}`));
   console.log(`Content-Security-Policy: ${CSP_HITS.length} violation(s) in ${cspPages} page(s)`);
@@ -4868,7 +5576,7 @@ async function main() {
 // states alone while working on them) prints a loud PARTIAL RUN line instead and exits with 3, so nothing that reads the exit code or the last line takes it for the real result.
 // Every *_ONLY switch this file reads must be listed here (a test reads the file and fails on one that is not).
 const OK_LINE = 'OK: no sideways scroll, no console errors, every control reachable by Tab with a visible outline, contrast at least 4.5:1, no request other than a same-origin GET';
-const PARTIAL_SWITCHES = { SCREENER_ONLY: 'Screener states', STAGE8_ONLY: 'Replay (stage 8) states', STAGE8B_ONLY: 'Screener (stage 8b) states', STAGE9_ONLY: 'System health (stage 9) states', STAGE9S_ONLY: 'Settings (stage 9s) states', STAGE9B_ONLY: 'practice side (stage 9b) states', STAGE9B2_ONLY: 'stage 9b part 2 states' };
+const PARTIAL_SWITCHES = { SCREENER_ONLY: 'Screener states', STAGE8_ONLY: 'Replay (stage 8) states', STAGE8B_ONLY: 'Screener (stage 8b) states', STAGE9_ONLY: 'System health (stage 9) states', STAGE9S_ONLY: 'Settings (stage 9s) states', STAGE9B_ONLY: 'practice side (stage 9b) states', STAGE9B2_ONLY: 'stage 9b part 2 states', STAGE9B3_ONLY: 'stage 9b part 3 states' };
 function finish(env, problems) {
   if (problems && problems.length) return { code: 1, text: `FAILED: ${problems.length} problem(s)` };
   const narrowed = Object.keys(PARTIAL_SWITCHES).filter((k) => env[k]);
@@ -4877,4 +5585,4 @@ function finish(env, problems) {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-else module.exports = { finish, ratingProblems, csvCells, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, STAGE8B_FILES, OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, OUT9B, OUT9B2, STAGE9_FILES, STAGE9S_FILES, STAGE9B_FILES, STAGE9B2_FILES };
+else module.exports = { finish, ratingProblems, csvCells, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, STAGE8B_FILES, OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, OUT9B, OUT9B2, OUT9B3, STAGE9_FILES, STAGE9S_FILES, STAGE9B_FILES, STAGE9B2_FILES, STAGE9B3_FILES };

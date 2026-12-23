@@ -157,13 +157,23 @@ def test_the_replay_edge_and_badge_are_styled_by_the_replay_token_only():
     assert not re.search(r"#[0-9a-fA-F]{6}", css.split("context-badge")[1].split("}")[0]), "no hard-coded colour in the badge rule"
 
 
-def test_the_search_has_no_handler_yet_so_it_is_disabled_and_says_so(shell_server):
+def test_the_search_button_is_enabled_and_opens_the_dialog_and_the_shell_script_wires_none_of_it(shell_server):
+    """Stage 9b, part 3, task 5. Until then this test held the button disabled ('Search arrives in a later step', no shortcut named). Now the button is a real one that says
+    what it opens and which keys do the same; the page holds one place for the answer; and the shell script itself still wires no search: the dialog's own file does."""
     import re
     body = _get(shell_server, "/next")[2]
     tag = re.search(r'<button[^>]*id="search"[^>]*>', body).group(0)
-    assert re.search(r"\bdisabled\b", tag) and 'title="Search arrives in a later step"' in tag and 'type="button"' in tag
-    assert "Ctrl K" not in body and "Ctrl+K" not in body
-    assert "search" not in (NEXT / "app.js").read_text(encoding="utf-8").lower().replace("research", "")   # no handler to wire yet
+    assert not re.search(r"\bdisabled\b", tag) and "title=" not in tag and 'type="button"' in tag
+    assert 'aria-haspopup="dialog"' in tag and 'aria-keyshortcuts="Control+K Meta+K"' in tag
+    assert re.search(r'<button[^>]*id="search"[^>]*>Search a share or page, or ask</button>', body) and "investor" not in body and "later step" not in body
+    assert body.count('id="search"') == 1 and body.count('<div id="answer" aria-live="polite"></div>') == 1 and body.count('id="answer"') == 1
+    assert body.index("</header>") < body.index('id="answer"') < body.index('id="banner"') < body.index('<main id="page"'), "the answer is drawn under the header, above the page"
+    assert "search" not in (NEXT / "app.js").read_text(encoding="utf-8").lower().replace("research", "")   # the shell script wires no search
+    palette = (NEXT / "pages" / "palette.js").read_text(encoding="utf-8")
+    assert palette.count('document.getElementById("search")') == 2 and "b.addEventListener(\"click\", onButton)" in palette and 'doc.addEventListener("keydown", onDocKey)' in palette
+    assert 'e.key.toLowerCase() === "k"' in palette and "e.ctrlKey === true || e.metaKey === true" in palette
+    css = (NEXT / "styles" / "layout.css").read_text(encoding="utf-8")
+    assert "#search:disabled" not in css, "the button has no disabled look any more"
 
 
 def test_the_first_focusable_thing_is_a_skip_link_to_the_page(shell_server):
@@ -181,8 +191,8 @@ def test_the_first_focusable_thing_is_a_skip_link_to_the_page(shell_server):
 def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
     order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/service-util.js", "services/api-client.js", "services/portfolio-service.js",
-             "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js", "services/screener-service.js", "services/health-service.js", "services/settings-service.js", "services/practice-service.js",
-             "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/practice-model.js", "pages/tools-model.js", "pages/practice.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research-tools.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"]
+             "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js", "services/screener-service.js", "services/health-service.js", "services/settings-service.js", "services/practice-service.js", "services/ask-service.js",
+             "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/practice-model.js", "pages/tools-model.js", "pages/ask-model.js", "pages/voice.js", "pages/ask-panel.js", "pages/palette.js", "pages/practice.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research-tools.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
     assert pos == sorted(pos)
     for n in ("services/api-client.js", "pages/gallery.js"):
@@ -222,6 +232,11 @@ BANNED_STOP = re.compile(r"/api/stop(?![A-Za-z0-9_\-])")
 RESEARCH_PATHS = ["/api/dismiss", "/api/restore"]
 RESEARCH_SERVICE = "services/research-service.js"
 RESEARCH_FILES = ("services/api-client.js", RESEARCH_SERVICE)
+# Ask (stage 9b, part 3): the one sending address of the sixth frozen list, the engine's read-only question route. It stays in BANNED; ONE file may write it, the Api client, once, in the
+# list. The question service names no address at all: it calls the client's question method, which takes none. Every rule about where and how is in the Ask section below.
+ASK_PATHS = ["/api/ask"]
+ASK_SERVICE = "services/ask-service.js"
+ASK_FILES = ("services/api-client.js",)
 # Stage 7 (the Strategy lab is read-only): the four research POSTs, the jobs list and the integration run (last five in BANNED) are named nowhere either. "/api/screen" counts whatever
 # follows it unless that is a letter, digit, "_" or "-" (so "/api/screener" and "/api/screen-x" are other names). The paper accounts read
 # ("/api/paper-accounts") is allowed in strategy-service.js and is the only new route.
@@ -235,7 +250,8 @@ def _banned_in(text, rel=""):
     """The banned names in a file's text. The seven settings addresses are banned too, except in the two files that may name them (rules for those are in the Settings section)."""
     practice = rel in PRACTICE_FILES   # (what those two files may hold of the nine is checked by the Practice section, on the text left once the list or the exact calls are taken out)
     out = [b for b in BANNED if b in text and not (rel in SETTINGS_FILES and b in SETTINGS_PATHS) and not (practice and b in PRACTICE_BANNED)
-           and not (rel in RESEARCH_FILES and b in RESEARCH_PATHS)]   # (what those two files may hold of the two is checked by the Research section)
+           and not (rel in RESEARCH_FILES and b in RESEARCH_PATHS)   # (what those two files may hold of the two is checked by the Research section)
+           and not (rel in ASK_FILES and b in ASK_PATHS)]            # (what the client may hold of the one is checked by the Ask section)
     out += [name for name, rule in (("/api/order", BANNED_ORDER), ("/api/close", BANNED_CLOSE), ("/api/stop", BANNED_STOP)) if not practice and rule.search(text)]
     out += ["/api/screen"] if BANNED_SCREEN.search(text) else []
     if any(BANNED_JOIN.search(line) for line in text.split("\n") if not line.strip().startswith("//")):
@@ -262,6 +278,21 @@ PRACTICE_GUARDS = ['function okPracticePost(p) { return typeof p === "string" &&
                    'if (!okPath(path)) return Promise.reject(fail(0, REFUSED));\n        return sendChecked(PRACTICE_BASE + path, {method: "GET", ']
 PRACTICE_SENDS = ['return sendChecked(PRACTICE_BASE + path, {method: "POST", ', 'return sendChecked(PRACTICE_BASE + path, {method: "GET", ']   # the two lines that may use the prefix
 RESEARCH_LIST = re.compile(r"var RESEARCH_POSTS = Object\.freeze\(\[([^\]]*)\]\);")
+ASK_LIST = re.compile(r"var ASK_POSTS = Object\.freeze\(\[([^\]]*)\]\);")
+ASK_POST_DEF, ASK_POST_EXPORT = "askPost: function (text, ticker, practice) {", "askPost: base.askPost"
+# the third and last line that may use the practice prefix (the other two are PRACTICE_SENDS), and the Live one beside it: the only two uses of the Ask list
+ASK_PRACTICE_SEND = 'if (practice === true) return sendChecked(PRACTICE_BASE + ASK_POSTS[0], {method: "POST", '
+ASK_LIVE_SEND = 'return sendChecked(ASK_POSTS[0], {method: "POST", '
+ASK_SENT = 'headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: body});'
+# the two limits, the body builder and the method's whole body: each written once, exactly so
+ASK_GUARDS = ['var MAX_ASK = 300;',
+              'var ASK_TICKER = /^[A-Z0-9&\\-][A-Z0-9&.\\-]{0,19}$/;',
+              'function askBody(text, ticker) {\n    if (typeof text !== "string") return null;\n    var t = text.trim(), n = Array.from(t).length;\n    if (n < 1 || n > MAX_ASK) return null;\n'
+              '    if (ticker === undefined || ticker === null) return JSON.stringify({text: t});\n    if (typeof ticker !== "string" || !ASK_TICKER.test(ticker)) return null;\n'
+              '    return JSON.stringify({text: t, ticker: ticker});\n  }',
+              'askPost: function (text, ticker, practice) {\n        var body = askBody(text, ticker);\n'
+              '        if (body === null || (practice !== true && practice !== false)) return Promise.reject({status: 0, message: ASK_REFUSED, notSent: true});\n'
+              '        ' + ASK_PRACTICE_SEND + ASK_SENT + '\n        ' + ASK_LIVE_SEND + ASK_SENT + '\n      },']
 RESEARCH_POST_DEF, RESEARCH_POST_EXPORT = "researchPost: function (path, body) {", "researchPost: base.researchPost"
 # the method's whole body, the list check and the one body it takes: each written once, exactly so
 RESEARCH_GUARDS = ['function okResearchPost(p) { return typeof p === "string" && RESEARCH_POSTS.indexOf(p) >= 0; }',
@@ -284,7 +315,7 @@ def _api_list_problems(text):
     elif sorted(re.findall(r'"([^"]+)"', body)) != sorted(POST_PATHS):
         problems.append(f"{API_CLIENT}: the POST_PATHS list is not exactly the six allowed paths: {body.strip()}")
     problems += [f"{API_CLIENT}: names {lit} outside the POST_PATHS list" for lit in POST_PATHS if lit in rest]
-    return problems + _settings_list_problems(text) + _practice_list_problems(text) + _research_list_problems(text), RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", rest)))
+    return problems + _settings_list_problems(text) + _practice_list_problems(text) + _research_list_problems(text) + _ask_list_problems(text), ASK_LIST.sub("", RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", rest))))
 
 
 def _settings_list_problems(api):
@@ -297,7 +328,7 @@ def _settings_list_problems(api):
         problems.append(f"{API_CLIENT}: the SETTINGS_POSTS list holds something other than plain string literals")
     elif sorted(re.findall(r'"([^"]+)"', found[0])) != sorted(SETTINGS_PATHS) or len(re.findall(r'"([^"]+)"', found[0])) != 7:
         problems.append(f"{API_CLIENT}: the SETTINGS_POSTS list is not exactly the seven allowed paths: {found[0].strip()}")
-    rest = RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api))))   # (the reset address is in the practice list too: the two lists share that one path)
+    rest = ASK_LIST.sub("", RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api)))))   # (the reset address is in the practice list too: the two lists share that one path)
     for line in rest.split("\n"):
         if line.strip().startswith("//"):
             continue
@@ -322,7 +353,7 @@ def _practice_list_problems(api):
         problems.append(f"{API_CLIENT}: the PRACTICE_POSTS list holds something other than plain string literals")
     elif sorted(re.findall(r'"([^"]+)"', found[0])) != sorted(PRACTICE_PATHS) or len(re.findall(r'"([^"]+)"', found[0])) != 9:
         problems.append(f"{API_CLIENT}: the PRACTICE_POSTS list is not exactly the nine allowed paths: {found[0].strip()}")
-    rest = RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api))))
+    rest = ASK_LIST.sub("", RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api)))))
     code = [(n, line) for n, line in enumerate(rest.split("\n"), 1) if not line.strip().startswith("//")]
     for n, line in code:
         problems += [f"{API_CLIENT}: PRACTICE_POSTS used other than as .indexOf(" for m in re.finditer("PRACTICE_POSTS", line) if not line[m.end():].startswith(".indexOf(")]
@@ -330,7 +361,7 @@ def _practice_list_problems(api):
             if name in line.replace(definition, "").replace(export, ""):   # the method is defined once and exported once, and held in no variable
                 problems.append(f"{API_CLIENT}:{n}: {name} is used other than as its definition and its export")
         left = line.replace(PRACTICE_BASE_DEF, "")
-        for send in PRACTICE_SENDS:
+        for send in (*PRACTICE_SENDS, ASK_PRACTICE_SEND):   # (part 3: the question method's practice line is the third and last)
             left = left.replace(send, "")
         if "PRACTICE_BASE" in left:
             problems.append(f"{API_CLIENT}:{n}: PRACTICE_BASE is used other than as its definition and its two sends")
@@ -340,8 +371,9 @@ def _practice_list_problems(api):
     for name, definition, export in (("practicePost", PRACTICE_POST_DEF, PRACTICE_POST_EXPORT), ("practiceGet", PRACTICE_GET_DEF, PRACTICE_GET_EXPORT)):
         if text.count(definition) != 1 or text.count(export) != 1:
             problems.append(f"{API_CLIENT}: {name} must be defined once and exported once")
-    if api.count("var PRACTICE_BASE") != 1 or text.count(PRACTICE_BASE_DEF) != 1 or [text.count(send) for send in PRACTICE_SENDS] != [1, 1] or text.count("PRACTICE_BASE") != 3:
-        problems.append(f"{API_CLIENT}: PRACTICE_BASE must be defined once and used exactly twice, once in each practice method")
+    if api.count("var PRACTICE_BASE") != 1 or text.count(PRACTICE_BASE_DEF) != 1 or [text.count(send) for send in PRACTICE_SENDS] != [1, 1] or text.count("PRACTICE_BASE") != 3 + text.count(ASK_PRACTICE_SEND) \
+            or text.count(ASK_PRACTICE_SEND) > 1:
+        problems.append(f"{API_CLIENT}: PRACTICE_BASE must be defined once and used exactly twice, once in each practice method (and once more, on the one line of the question method)")
     if [text.count(guard) for guard in PRACTICE_GUARDS] != [1, 1, 1] or text.count("PRACTICE_POSTS") != 1 or text.count("okPracticePost") != 2:
         problems.append(f"{API_CLIENT}: each practice method must check its path before it sends (the list once, in okPracticePost, and that check once, in practicePost)")
     if api.count("/demo") != 1 or len(re.findall(r"(?i)demo", api)) != 1:   # comments included: the prefix is written in one place and spelled nowhere else
@@ -360,7 +392,7 @@ def _research_list_problems(api):
         problems.append(f"{API_CLIENT}: the RESEARCH_POSTS list holds something other than plain string literals")
     elif re.findall(r'"([^"]+)"', found[0]) != RESEARCH_PATHS:
         problems.append(f"{API_CLIENT}: the RESEARCH_POSTS list is not exactly the two allowed paths: {found[0].strip()}")
-    rest = RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api))))
+    rest = ASK_LIST.sub("", RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api)))))
     code = [(n, line) for n, line in enumerate(rest.split("\n"), 1) if not line.strip().startswith("//")]
     for n, line in code:
         problems += [f"{API_CLIENT}: RESEARCH_POSTS used other than as .indexOf(" for m in re.finditer("RESEARCH_POSTS", line) if not line[m.end():].startswith(".indexOf(")]
@@ -375,6 +407,35 @@ def _research_list_problems(api):
     return problems
 
 
+def _ask_list_problems(api):
+    """The sixth list: one frozen `ASK_POSTS` of exactly the one path, written once, used only as `ASK_POSTS[0]` on the two sending lines of the question method, and the path written
+    nowhere else in the file; the method defined once and exported once; its limits, its body builder and its whole body each written once, exactly as in ASK_GUARDS (so it takes no
+    address, writes the body itself, and puts the practice prefix in front on one line only, when practice is exactly true)."""
+    found = ASK_LIST.findall(api)
+    if len(found) != 1 or api.count("var ASK_POSTS") != 1:
+        return [f"{API_CLIENT}: needs exactly one `var ASK_POSTS = Object.freeze([...]);` (found {len(found)})"]
+    problems = []
+    if not LIST_BODY.fullmatch(found[0]):
+        problems.append(f"{API_CLIENT}: the ASK_POSTS list holds something other than plain string literals")
+    elif re.findall(r'"([^"]+)"', found[0]) != ASK_PATHS:
+        problems.append(f"{API_CLIENT}: the ASK_POSTS list is not exactly the one allowed path: {found[0].strip()}")
+    rest = ASK_LIST.sub("", RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api)))))
+    code = [(n, line) for n, line in enumerate(rest.split("\n"), 1) if not line.strip().startswith("//")]
+    for n, line in code:
+        problems += [f"{API_CLIENT}: ASK_POSTS used other than as its first entry on a sending line of askPost" for m in re.finditer("ASK_POSTS", line)
+                     if not (line[m.end():].startswith("[0], {method: \"POST\", ") and (line[:m.start()].endswith("return sendChecked(") or line[:m.start()].endswith("return sendChecked(PRACTICE_BASE + ")))]
+        if "askPost" in line.replace(ASK_POST_DEF, "").replace(ASK_POST_EXPORT, ""):   # the method is defined once and exported once, and held in no variable
+            problems.append(f"{API_CLIENT}:{n}: askPost is used other than as its definition and its export")
+    problems += [f"{API_CLIENT}: names {lit} outside the ASK_POSTS list" for lit in ASK_PATHS if lit in rest]   # (comments included)
+    text = "\n".join(line for _, line in code)
+    if text.count(ASK_POST_DEF) != 1 or text.count(ASK_POST_EXPORT) != 1:
+        problems.append(f"{API_CLIENT}: askPost must be defined once and exported once")
+    if [text.count(guard) for guard in ASK_GUARDS] != [1, 1, 1, 1] or text.count("ASK_POSTS") != 2 or text.count("askBody") != 2 or text.count("MAX_ASK") != 2 or text.count("ASK_TICKER") != 2 \
+            or text.count("ASK_REFUSED") != 2 or [text.count(send) for send in (ASK_PRACTICE_SEND, ASK_LIVE_SEND)] != [1, 1]:
+        problems.append(f"{API_CLIENT}: askPost must build its own body, take exactly true or false for the side and send to the one address, exactly as written")
+    return problems
+
+
 def _scan_text(rel, text):
     """The text the generic rules read for a file: api-client.js without its four path lists, the settings service without its seven calls, the practice service without its exact calls,
     the research service without its two."""
@@ -384,7 +445,7 @@ def _scan_text(rel, text):
         return PRACTICE_CALL.sub("", text)
     if rel == RESEARCH_SERVICE:
         return RESEARCH_CALL.sub("", text)
-    return RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", text)))) if rel == API_CLIENT else text
+    return ASK_LIST.sub("", RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", text))))) if rel == API_CLIENT else text
 APPROVALS_ROOT = "/api/approvals/"
 ALLOWED_CALL = re.compile(r'post\("(' + "|".join(re.escape(x) for x in sorted(APPROVAL_LITERALS)) + r')"\s*[,)]')
 WRAPPER_KEY = "post: function (path, body)"
@@ -814,6 +875,70 @@ def _research_problems(files):
     return problems
 
 
+# Ask (stage 9b, part 3): the sixth frozen list of sending addresses. The Api client holds `var ASK_POSTS = Object.freeze([...]);` with exactly the one path of ASK_PATHS (rules:
+# _ask_list_problems above). Under next/, comments included:
+#  - `ASK_POSTS` and `askBody` are named in no file but the Api client; `askPost` in no file but the client and services/ask-service.js;
+#  - the path is written in no file but the client (rule: _banned_in): the service names no address of the question at all. In the service `askPost` stands once, as
+#    `Api.askPost(text, ticker, practice)` inside the one line of ASK_CALL_LINE, and `Api` is the shell's client or one it made with another time limit (ASK_CLIENT_LINE, once); the
+#    service uses no other sending method of the client, and no line of it holds a backtick or an escaped letter;
+#  - the read this part adds, today's news ("/api/news/today"), is named in no file outside services/.
+# POST_PATHS, REPLAY_ACTIONS, SETTINGS_POSTS, PRACTICE_POSTS and RESEARCH_POSTS are untouched, and no path is shared with any of them.
+ASK_CALL = "Api.askPost(text, ticker, practice)"
+ASK_CALL_LINE = "ask: function (text, ticker, practice) { return Api.askPost(text, ticker, practice); },"
+ASK_CLIENT_LINE = "var Api = own ? client.create({timeoutMs: ASK_TIMEOUT_MS}) : client;"
+ASK_CLIENT_NAMES = ("ASK_POSTS", "askBody")
+ASK_OTHER_SENDS = re.compile(r"\b(?:post|settingsPost|practicePost|practiceGet|replayPost|replayGet|researchPost)\b")
+NEWS_TODAY = "/api/news/today"
+ASK_CASES = json.loads((Path(__file__).parent / "ask_scan_cases.json").read_text(encoding="utf-8"))   # [name, target, one line added, the rule it must fail on (null: it must pass)]; the Node harness reads the same file
+
+
+def _ask_problems(files):
+    problems = []
+    for rel in sorted(files):
+        text = files[rel]
+        if rel != API_CLIENT:
+            problems += [f"{rel}: names {name}" for name in ASK_CLIENT_NAMES if name in text]
+        if rel not in (API_CLIENT, ASK_SERVICE):
+            problems += [f"{rel}: names askPost"] if "askPost" in text else []
+        if not rel.startswith("services/"):
+            problems += [f"{rel}: names {NEWS_TODAY} outside the services"] if NEWS_TODAY in text else []
+    svc = files.get(ASK_SERVICE)
+    if svc is None:
+        return problems + [f"{ASK_SERVICE}: missing"]
+    for n, line in enumerate(svc.split("\n"), 1):   # (every line, comment lines included)
+        problems += [f"{ASK_SERVICE}:{n}: a backtick or an escaped letter"] if HARD_ANY.search(line) else []
+        for m in re.finditer("askPost", line):
+            if not line.startswith(ASK_CALL, max(m.start() - 4, 0)) or m.start() < 4:
+                problems.append(f"{ASK_SERVICE}:{n}: askPost is not the one allowed call")
+        if ASK_OTHER_SENDS.search(line):
+            problems.append(f"{ASK_SERVICE}:{n}: the question service uses another sending method of the client")
+        if re.search(r"\bApi\s*=", line) and line.strip() != ASK_CLIENT_LINE:
+            problems.append(f"{ASK_SERVICE}:{n}: Api is set other than on its one line")
+    if svc.count("askPost") != 1 or svc.count(ASK_CALL_LINE) != 1 or svc.count(ASK_CLIENT_LINE) != 1:
+        problems.append(f"{ASK_SERVICE}: needs exactly one Api.askPost(text, ticker, practice), in its one line, on the shell's own client")
+    return problems
+
+
+# Sound (stage 9b, part 3, calls P9 and P10): the dashboard never receives, records or sends sound. Under next/, in EVERY file (scripts, the page, the stylesheets; comments included, any
+# letter case): no name of the browser's recording, audio-processing or socket interfaces (SOUND_BANNED) anywhere; and the two speech interfaces the voice part uses (the browser's own
+# speech-to-text and read-aloud: VOICE_NAMES) in no file but pages/voice.js, which a later task writes. A text scan cannot see a name built from pieces: the browser request log of the
+# stage check is the backstop, as for every other rule here.
+SOUND_BANNED = re.compile(r"(?i)getUserMedia|MediaRecorder|AudioContext|mediaDevices|WebSocket|MediaStream|AudioWorklet|RTCPeerConnection|createMediaStreamSource|ScriptProcessor")
+VOICE_NAMES = re.compile(r"(?i)speech\s*recognition|speech\s*synthesis|speech\s*grammar")
+VOICE_FILE = "pages/voice.js"
+
+
+def _sound_problems(files):
+    problems = []
+    for rel in sorted(files):
+        for n, line in enumerate(files[rel].split("\n"), 1):
+            if m := SOUND_BANNED.search(line):
+                problems.append(f"{rel}:{n}: names the sound interface {m.group(0)}")
+            if rel != VOICE_FILE and (m := VOICE_NAMES.search(line)):
+                problems.append(f"{rel}:{n}: names the speech interface {m.group(0)} outside {VOICE_FILE}")
+    return problems
+
+
 # Review of tasks 9 and 10: text scans cannot be complete (the browser request log of the --stage checks is the real backstop), so these rules close the bypasses the review found, in
 # the two services and in every page file of the Screener and of System health, on EVERY line (comment lines included):
 #  - no backtick (a template text can hold a line that looks like a comment, or a call written across lines) and no backslash-u or backslash-x escape (a name spelled with escapes);
@@ -822,7 +947,7 @@ def _research_problems(files):
 #  - page files: no `arguments`, no `...`, no Object.values/entries/getOwnPropertyNames/getOwnPropertyDescriptors, no Object.assign onto a linked script; inside the registration block the word IDEV only on the exact lines of
 #    HARD_IDEV_LINES (finding the shell's own scripts, registering the page, publishing it), so the block cannot enumerate what the shell published.
 # A legitimate line that trips a rule is restructured; an exception is one exact text with its reason.
-HARD_SERVICE = re.compile(r"^services/(?:screener|health|settings|practice)-service\.js$")
+HARD_SERVICE = re.compile(r"^services/(?:screener|health|settings|practice|ask)-service\.js$")   # (part 3: the question service joins)
 HARD_PAGE = re.compile(r"^pages/(?:screener|health|settings)[^/]*\.js$")
 HARD_ANY = re.compile(r"`|\\[ux][0-9A-Fa-f{]")
 HARD_SERVICE_BANNED = re.compile(r"\barguments\b|\.\.\.|\bObject\s*\.\s*(?:values|entries|assign|keys|getOwnPropertyNames|getOwnPropertyDescriptors?)\b|\bArray\s*\.\s*from\b|\.\s*(?:find|findIndex|filter)\s*\(")
@@ -906,7 +1031,7 @@ def _post_problems(files):
                 if (lit and lit.group(1) in allowed) or (rel == "app.js" and rest.startswith(WRAPPER_KEY)):
                     continue
                 problems.append(f"{rel}:{n}: `post` is not a call with an allowed literal path")
-    return problems + _replay_problems(files) + _screener_problems(files) + _health_problems(files) + _settings_problems(files) + _practice_problems(files) + _research_problems(files) + _hard_problems(files)
+    return problems + _replay_problems(files) + _screener_problems(files) + _health_problems(files) + _settings_problems(files) + _practice_problems(files) + _research_problems(files) + _ask_problems(files) + _sound_problems(files) + _hard_problems(files)
 
 
 def _post_literals(text):
@@ -1133,7 +1258,7 @@ def test_the_shell_links_the_app_icons_the_server_already_serves(shell_server):
 
 # ---- the Stop registration (final review): set once, only by app.js; read only by the drawer ------------------------------------------------
 EMERGENCY_SET_OK = {"app.js", "components/confirmation-dialog.js"}
-EMERGENCY_GET_OK = {"components/detail-drawer.js", "components/confirmation-dialog.js"}
+EMERGENCY_GET_OK = {"components/detail-drawer.js", "components/confirmation-dialog.js", "pages/palette.js"}   # (stage 9b, part 3: the search dialog is a third modal, so it carries Stop too)
 
 
 def _emergency_problems(files):
@@ -1155,6 +1280,10 @@ def test_the_stop_registration_is_set_only_by_the_shell_and_read_only_by_the_dra
     texts = _next_texts()
     assert _emergency_problems(texts) == []
     assert texts["app.js"].count("setEmergency(") == 1 and "getEmergency(" in texts["components/detail-drawer.js"]
+    # the search dialog reads it once, to draw the Stop button and run the shell's own flow after closing itself; it never sets, keeps or changes it
+    palette = "\n".join(line for line in texts["pages/palette.js"].split("\n") if not line.strip().startswith("//"))
+    assert palette.count("getEmergency") == 2 and palette.count("deps.Dialog.getEmergency()") == 1 and "setEmergency" not in palette and not re.search(r"\bemergency\s*=[^=]", palette)
+    assert palette.count("stop.run()") == 1 and palette.count(".run") == 2 and 'else if (act === "stop") { close(); if (stop && typeof stop.run === "function") Promise.resolve().then(' in palette
     dialog = texts["components/confirmation-dialog.js"]
     assert "if (emergency !== null) return;" in dialog and "Object.freeze({available: e.available, run: e.run})" in dialog   # first valid one only, frozen
 
@@ -1172,6 +1301,9 @@ def test_the_stop_registration_scan_fails_on_every_other_way_to_touch_it():
         "kept in a variable": add("pages/research.js", "var f = D.setEmergency; f(null);"),
         "get in a page": add("pages/deals.js", "var e = D.getEmergency(); e.run = function () {};"),
         "get in app.js": add("app.js", "var e = dialog().getEmergency();"),
+        "get in the answer panel": add("pages/ask-panel.js", "var e = D.getEmergency();"),
+        "get in the voice file": add("pages/voice.js", "var e = D.getEmergency();"),
+        "set from the search dialog": add("pages/palette.js", "deps.Dialog.setEmergency(null);"),
         "reassigned": add("pages/overview.js", "emergency = null;"),
         "new file": {**base, "pages/new.js": "D.setEmergency(null);"},
         "html comment": add("index.html", "<!-- setEmergency(null) -->"),
@@ -1351,7 +1483,7 @@ def test_the_screener_route_is_named_in_the_screener_service_alone():
     api = texts[API_CLIENT]
     assert _api_list_problems(api)[0] == [] and [api.count(f'"{lit}"') for lit in POST_PATHS] == [1] * 6
     assert re.findall(r'"([^"]+)"', REPLAY_DEF.findall(api)[0]) == REPLAY_WORDS and api.count("var REPLAY_ACTIONS") == 1
-    assert [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS"]   # five frozen lists (the third is Settings', stage 9; the fourth is the practice account's, stage 9b; the fifth is the recommendations list's, stage 9b part 2), no sixth
+    assert [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS"]   # six frozen lists (the third is Settings', stage 9; the fourth is the practice account's, stage 9b; the fifth is the recommendations list's, stage 9b part 2; the sixth is the question box's, part 3), no seventh
     assert "screener" not in api.lower().replace("// ", ""), "the Api client names no screener address in code"
 
 
@@ -1621,7 +1753,7 @@ def test_the_health_service_is_four_gets_and_nothing_else():
     assert not [k for k, t in texts.items() if k.endswith(".js") and HEALTH_PAGE.match(k) and _health_problems({**texts, k: t}) != []]
     # no new sending list and no sending call in the service: the Api client is as it was
     api = texts[API_CLIENT]
-    assert _api_list_problems(api)[0] == [] and [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS"]
+    assert _api_list_problems(api)[0] == [] and [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS"]
     assert "health" not in api.lower().replace("// ", ""), "the Api client names no health address in code"
     # the four routes are read by the Overview's market service too; no health page file names any of them
     assert [k for k, t in texts.items() if HEALTH_PAGE.match(k) and "/api/" in t] == []
@@ -1839,9 +1971,9 @@ def test_the_practice_sends_under_next_are_exactly_the_nine_and_only_the_api_cli
     assert re.findall(r'"([^"]+)"', SETTINGS_LIST.findall(api)[0]) == SETTINGS_PATHS                         # and so is the settings list
     assert re.findall(r'"([^"]+)"', REPLAY_DEF.findall(api)[0]) == REPLAY_WORDS and api.count("var REPLAY_ACTIONS") == 1   # and the replay list
     # the complete set of sending lists of the client, and of what each may hold
-    assert re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api) == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS"]
+    assert re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api) == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS"]
     code = "\n".join(line for line in api.split("\n") if not line.strip().startswith("//"))   # (the comments explain the "/api/" rule in words)
-    assert sorted(set(re.findall(r'"(/api/[^"]*)"', code))) == sorted(set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS + RESEARCH_PATHS)) and len(set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS + RESEARCH_PATHS)) == 23   # (21 until part 2 added the two of the recommendations list)
+    assert sorted(set(re.findall(r'"(/api/[^"]*)"', code))) == sorted(set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS + RESEARCH_PATHS + ASK_PATHS)) and len(set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS + RESEARCH_PATHS + ASK_PATHS)) == 24   # (21 until part 2 added the two of the recommendations list; 23 until part 3 added the question route)
     # the prefix: one constant, written once, used on two lines; the text /demo in no other file
     assert api.count(PRACTICE_BASE_DEF) == 1 and api.count("/demo") == 1 and api.count("PRACTICE_BASE + path") == 2 and [api.count(s) for s in PRACTICE_SENDS] == [1, 1]
     assert [k for k, t in texts.items() if "/demo" in t] == [API_CLIENT]
@@ -1864,7 +1996,7 @@ def test_the_practice_sends_under_next_are_exactly_the_nine_and_only_the_api_cli
         assert [k for k, t in texts.items() if name in t] == [API_CLIENT], name
     for name in RESEARCH_PATHS:   # part 2: the two of the recommendations list, in the client and the research service alone (their rules: the Research section)
         assert sorted(k for k, t in texts.items() if name in t) == sorted(RESEARCH_FILES), name
-    assert [k for k, t in texts.items() if "/api/ask" in t] == []   # a later part: named in no file at all
+    assert [k for k, t in texts.items() if "/api/ask" in t] == [API_CLIENT]   # part 3: named once, in the client's sixth list, and in no other file (its rules: the Ask section)
     assert "/demo/api" in BANNED and all(b in BANNED for b in PRACTICE_BANNED)   # nothing left the banned names: two files gained an exact exception
 
 
@@ -2049,6 +2181,114 @@ def test_the_research_scan_fails_on_every_way_round_the_research_list():
                    svc.replace('Api.researchPost("/api/dismiss", {index: index})', 'Api.researchPost("/api/restore", {index: index})'),
                    svc.replace('Api.researchPost("/api/restore", {index: index})', 'Api.researchPost("/api/restore", {index: index + 1})')):
         assert edited != svc and _post_problems({**base, RESEARCH_SERVICE: edited}) != []
+
+
+# ---- Ask (stage 9b, part 3): the sixth list of sending addresses, the news read that only a service may name, and no sound anywhere -------------
+def test_the_ask_send_under_next_is_exactly_the_one_and_only_the_api_client_names_its_address():
+    texts = _next_texts()
+    assert _ask_problems(texts) == [] and _sound_problems(texts) == [] and _post_problems(texts) == []
+    api = texts[API_CLIENT]
+    assert _ask_list_problems(api) == [] and len(ASK_LIST.findall(api)) == 1 and api.count("var ASK_POSTS") == 1
+    assert re.findall(r'"([^"]+)"', ASK_LIST.findall(api)[0]) == ASK_PATHS == ["/api/ask"]
+    assert api.count('"/api/ask"') == 1 == api.count("/api/ask"), "the path once, in the list, and nowhere else (comments included)"
+    assert not set(ASK_PATHS) & set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS + RESEARCH_PATHS), "no path is shared with another list"
+    assert re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api) == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS"], "six frozen lists, in order"
+    # the method: one definition, one export, no address taken from the caller, the body built here, the side exactly true or exactly false
+    assert api.count(ASK_POST_DEF) == 1 and api.count(ASK_POST_EXPORT) == 1 and [api.count(g) for g in ASK_GUARDS] == [1, 1, 1, 1]
+    assert "path" not in ASK_GUARDS[3] and "path" not in ASK_GUARDS[2], "neither the method nor its body builder takes or names an address"
+    assert api.count("ASK_POSTS[0]") == 2 and api.count("ASK_POSTS") == 3, "the list: its definition and its two uses, the first entry each time"
+    assert api.count("JSON.stringify({text: t})") == 1 and api.count("JSON.stringify({text: t, ticker: ticker})") == 1 and api.count("askBody(") == 2
+    # the practice prefix: one constant, used on three lines and no more (the two practice methods, and the question method when practice is exactly true)
+    code = "\n".join(line for line in api.split("\n") if not line.strip().startswith("//"))
+    assert code.count("PRACTICE_BASE") == 4 and api.count(PRACTICE_BASE_DEF) == 1 and [api.count(x) for x in (*PRACTICE_SENDS, ASK_PRACTICE_SEND)] == [1, 1, 1]
+    assert api.count("PRACTICE_BASE + ") == 3 and api.count("PRACTICE_BASE + path") == 2 and api.count("PRACTICE_BASE + ASK_POSTS[0]") == 1 and api.count(ASK_LIVE_SEND) == 1
+    assert ASK_PRACTICE_SEND.startswith("if (practice === true) return ") and "PRACTICE_BASE" not in ASK_LIVE_SEND
+    # who may name what
+    for name in ASK_CLIENT_NAMES:
+        assert [k for k, t in texts.items() if name in t] == [API_CLIENT], name
+    assert sorted(k for k, t in texts.items() if "askPost" in t) == sorted([API_CLIENT, ASK_SERVICE])
+    assert [k for k, t in texts.items() if "/api/ask" in t] == [API_CLIENT] and "/api/ask" in BANNED
+    assert [k for k, t in texts.items() if NEWS_TODAY in t] == [ASK_SERVICE], "today's news is read by the question service alone"
+    # the service: the one send, on the shell's own client with a longer limit; two reads of the news; no address of the question, no other sending method
+    svc = texts[ASK_SERVICE]
+    assert svc.count("askPost") == 1 and svc.count(ASK_CALL_LINE) == 1 and svc.count(ASK_CLIENT_LINE) == 1 and "/api/ask" not in svc
+    assert svc.count("var ASK_TIMEOUT_MS = 45000, NEWS_TIMEOUT_MS = 45000;") == 1 and svc.count("var Slow = own ? client.create({timeoutMs: NEWS_TIMEOUT_MS}) : client;") == 1
+    assert re.findall(r'"(/api/[^"]*)"', svc) == ["/api/news/today?scope=stock&ticker=", "/api/news/today?scope="] and svc.count("Slow.get(") == 2 and svc.count(".get(") == 2
+    assert svc.count("//#region registration") == 1 and svc.count("//#endregion registration") == 1 and HARD_SERVICE.match(ASK_SERVICE)
+    assert not ASK_OTHER_SENDS.search(svc)
+    # sound: nothing under next/ names a recording, audio or socket interface, and the one file that names a speech interface is pages/voice.js (task 7)
+    assert VOICE_FILE in texts and [k for k, t in texts.items() if VOICE_NAMES.search(t)] == [VOICE_FILE] and not [k for k, t in texts.items() if SOUND_BANNED.search(t)]
+
+
+# [name, "api-client" or "service", a text of that file, what it is changed to]: each edit, made everywhere the text stands, must make the scan fail. The Node harness reads the same file.
+ASK_TEXT_EDITS = json.loads((Path(__file__).parent / "ask_scan_edits.json").read_text(encoding="utf-8"))
+SOUND_WORDS = ("getUserMedia", "webkitGetUserMedia", "MediaRecorder", "AudioContext", "webkitAudioContext", "mediaDevices", "WebSocket", "MediaStream", "AudioWorklet", "RTCPeerConnection")
+VOICE_WORDS = ("SpeechRecognition", "webkitSpeechRecognition", "speechSynthesis", "SpeechSynthesisUtterance", "SpeechGrammarList")
+
+
+def _ask_variant(base, target, line):
+    """The files with one line added to the file the case names: the question service, the Api client, or `file:<path>`."""
+    rel = ASK_SERVICE if target == "service" else API_CLIENT if target == "api-client" else target.split(":", 1)[1]
+    return {**base, rel: base[rel] + "\n" + line + "\n"}
+
+
+def test_the_ask_scan_fails_on_every_way_round_the_ask_list_and_on_any_name_of_a_sound_interface():
+    base = _next_texts()
+    assert _post_problems(base) == []
+    assert len({c[0] for c in ASK_CASES}) == len(ASK_CASES) >= 100 and all(len(c) == 4 for c in ASK_CASES)
+    passing = [c for c in ASK_CASES if c[3] is None]
+    assert len(passing) >= 8 and len(ASK_CASES) - len(passing) >= 90
+    for name, target, line, rule in ASK_CASES:
+        problems = _post_problems(_ask_variant(base, target, line))
+        if rule is None:
+            assert problems == [], (name, problems[:3])
+        else:   # a case must fail on the rule it names, not only on some other
+            assert any(rule in p for p in problems), (name, rule, problems[:3])
+    # the question cannot be written to form a settings, practice, order, approvals, research or kill-switch address, and the other sends cannot be written to form the question
+    for kind in ("a second address, the practice order", "a second address, a settings address", "a second address, an approvals action", "a second address, the kill switch",
+                 "a second address, the hiding", "a second address, the practice reset", "the call through Api.post(", "the call through the practice send", "the call through the research send",
+                 "the call through the settings send", "the call through the replay send", "the practice send given the ask", "the research send given the ask", "the settings send given the ask",
+                 "a path built from pieces", "a template string", "a path with a query", "the prefix written in the service", "the side fixed to practice", "the side turned round",
+                 "the news read in a page", "the news read in the model", "the microphone stream", "a recorder", "an audio context", "a socket", "speech to text in the model", "read aloud in the shell",
+                 "tasks 5 to 7: the question's address in the dialog", "tasks 5 to 7: the client's question method in the dialog", "tasks 5 to 7: the client's question method in the panel",
+                 "tasks 5 to 7: the news address in the panel", "tasks 5 to 7: speech to text in the dialog", "tasks 5 to 7: read aloud in the panel", "tasks 5 to 7: a recorder in the voice file",
+                 "tasks 5 to 7: the microphone stream in the voice file", "tasks 5 to 7: an audio context in the voice file", "tasks 5 to 7: a practice send in the dialog",
+                 "tasks 5 to 7: the practice prefix in the dialog", "tasks 5 to 7: a network call in the voice file", "tasks 5 to 7: an order address in the dialog"):
+        assert any(c[0].startswith(kind) and c[3] is not None for c in ASK_CASES), kind
+    assert len({e[0] for e in ASK_TEXT_EDITS}) == len(ASK_TEXT_EDITS) >= 60 and all(len(e) == 4 and e[1] in ("api-client", "service") for e in ASK_TEXT_EDITS)
+    assert sum(1 for e in ASK_TEXT_EDITS if e[1] == "service") >= 8
+    for name, target, old, new in ASK_TEXT_EDITS:
+        rel = API_CLIENT if target == "api-client" else ASK_SERVICE
+        edited = base[rel].replace(old, new)
+        assert edited != base[rel], name
+        assert _post_problems({**base, rel: edited}) != [], name
+    # the path, written anywhere but the client, fails on the name rule; written in the client outside its list, on the list rule
+    assert len(base) >= 40
+    for rel in base:
+        if rel != API_CLIENT:
+            assert "/api/ask" in _banned_in(base[rel] + '\n"/api/ask"\n', rel), rel
+            assert any("names askPost" in p or "askPost is not the one allowed call" in p for p in _ask_problems({**base, rel: base[rel] + "\n// askPost\n"})), rel
+    assert _banned_in('"/api/ask"', API_CLIENT) == [] and _banned_in('"/api/ask"', ASK_SERVICE) == ["/api/ask"]   # the client: held by the Ask section instead; the service: banned like any file
+    assert any("names /api/ask outside the ASK_POSTS list" in p for p in _post_problems({**base, API_CLIENT: base[API_CLIENT] + '\nvar u = "/api/ask";\n'}))
+    # today's news, written in any file outside services/, fails; inside services/ it does not
+    for rel in base:
+        problems = _ask_problems({**base, rel: base[rel] + f"\n// {NEWS_TODAY}\n"})
+        assert (problems == []) is rel.startswith("services/"), (rel, problems[:2])
+    # every name of a sound interface fails in every file (comments and any letter case included); a speech name fails everywhere but in pages/voice.js, where a sound name still fails
+    for rel in base:
+        for word in SOUND_WORDS + VOICE_WORDS:
+            for spelled in (word, word.lower(), word.upper()):
+                found = _sound_problems({rel: base[rel] + f"\n// {spelled}\n"})   # (the rule reads one file at a time, so the one file is enough)
+                assert (found == []) is (rel == VOICE_FILE and word in VOICE_WORDS), (rel, spelled)   # (task 7: the voice file exists now, and it is the one place a speech name may stand)
+    voice = "(function () { var R = window.SpeechRecognition || window.webkitSpeechRecognition, S = window.speechSynthesis; var u = new SpeechSynthesisUtterance(''); })();\n"
+    assert VOICE_FILE in base and _sound_problems({**base, VOICE_FILE: voice}) == [] and _sound_problems(base) == []
+    assert all(w in base[VOICE_FILE] for w in ("SpeechRecognition", "webkitSpeechRecognition", "speechSynthesis", "SpeechSynthesisUtterance")), "the real file uses both speech interfaces"
+    for word in SOUND_WORDS:
+        assert any("names the sound interface" in p for p in _sound_problems({**base, VOICE_FILE: voice + f"// {word}\n"})), word
+        assert any("names the sound interface" in p for p in _sound_problems({**base, VOICE_FILE: base[VOICE_FILE] + f"\n// {word}\n"})), word
+    assert _sound_problems({**base, "pages/voice-model.js": voice}) != [] and _sound_problems({**base, "pages/voice.js.js": voice}) != [], "only the one file"
+    # the service without its call is not the service, and no service file at all is a problem
+    assert any("missing" in p for p in _ask_problems({k: v for k, v in base.items() if k != ASK_SERVICE}))
 
 
 # ---- Live and Practice (stage 9b, part 1, task 3): the switch, the PRACTICE badge, the edge, the notice line and the practice service ----

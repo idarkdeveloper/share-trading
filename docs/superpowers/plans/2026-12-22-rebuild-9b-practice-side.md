@@ -10,10 +10,10 @@ Status: the owner answered the three open questions on 2026-12-22 (see "The owne
 |---|---|---|
 | 1 | **The practice side.** The Live and Practice switch, the PRACTICE badge and tinted edge, the Demo banner and its two resets, the practice portfolio (stats, tax line, positions, stop editor, Close, "What if I sell?"), the paper order, waiting orders, "Sold by stop-loss", "Copy into practice account" | Nine practice addresses, only ever under `/demo/api/` |
 | 2 | **Dismiss and Restore** of a recommendation; the Paper buy button on a card; the hand-offs that fill the paper order (look-up, stock page, position size); position size and trade cost | Two addresses (dismiss, restore); the hand-offs send nothing |
-| 3 | **Search (the command palette), the Ask bar and voice** | One address (`/api/ask`) |
+| 3 | **Search (the command palette), the Ask bar and voice** | One address (`/api/ask`), on the Live side or under `/demo` by the view |
 | 4 | **The rest of the stock page** (financials, shareholding, technicals, similar stocks, the NSE or BSE switch, US, UK and Japan look-ups) and the two Strategy lab leftovers (the owner said build both, D3) | Nothing |
 
-This document plans Part 1 in full. Parts 2 to 4 get their task lists when the part before them is built, as stages 5 to 9 did. Part 2 is planned in [2026-12-22-rebuild-9b-part2-dismiss-handoffs.md](2026-12-22-rebuild-9b-part2-dismiss-handoffs.md) and is built, not approved (2026-12-23; pictures in `docs/design/rebuild/stage9b-2/`). Parts 3 and 4 are not planned yet.
+This document plans Part 1 in full. Parts 2 to 4 get their task lists when the part before them is built, as stages 5 to 9 did. Part 2 is planned in [2026-12-22-rebuild-9b-part2-dismiss-handoffs.md](2026-12-22-rebuild-9b-part2-dismiss-handoffs.md) and is built, not approved (2026-12-23; pictures in `docs/design/rebuild/stage9b-2/`). Part 3 is planned in [2026-12-23-rebuild-9b-part3-search-ask-voice.md](2026-12-23-rebuild-9b-part3-search-ask-voice.md) and is not started (2026-12-23); it has three open decisions for the owner. Part 4 is not planned yet.
 
 **Architecture:** the same three layers as stages 5 to 9. *Services* are the only files that name engine routes; pure *models* turn the engine's answers into words; *pages* draw them with the stage 1 components. Part 1 adds a fourth frozen list to `services/api-client.js`, `PRACTICE_POSTS`, with two new methods, `practiceGet` and `practicePost`. They are the only code that can form an address under `/demo/api/`, and they can form nothing else. `ui.py` is not changed.
 

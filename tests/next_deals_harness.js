@@ -1337,7 +1337,7 @@ function emergencyProblems(files) {   // {relative path: text}: the Stop registr
   for (const [rel, text] of Object.entries(files)) {
     if (!/\.(js|html)$/.test(rel)) continue;
     if (/setEmergency/.test(text.replace(/^\s*\/\/.*$/gm, "")) && rel !== "app.js" && rel !== "components/confirmation-dialog.js") out.push(rel + " names setEmergency");
-    if (/getEmergency/.test(text.replace(/^\s*\/\/.*$/gm, "")) && rel !== "components/detail-drawer.js" && rel !== "components/confirmation-dialog.js") out.push(rel + " names getEmergency");
+    if (/getEmergency/.test(text.replace(/^\s*\/\/.*$/gm, "")) && rel !== "components/detail-drawer.js" && rel !== "components/confirmation-dialog.js" && rel !== "pages/palette.js") out.push(rel + " names getEmergency");   // (stage 9b, part 3: the search dialog is a third modal, so it carries Stop too)
     if (/\bemergency\s*=[^=]/.test(text.replace(/^\s*\/\/.*$/gm, "")) && rel !== "components/confirmation-dialog.js" && rel !== "components/detail-drawer.js") out.push(rel + " assigns emergency");
   }
   return out;
@@ -1354,6 +1354,8 @@ check("emergency: the registration is set only in app.js and read only in the dr
     "setEmergency kept in a variable": add("pages/research.js", "var f = D.setEmergency; f(null);"),
     "getEmergency in a page": add("pages/deals.js", "var e = D.getEmergency(); e.run = function () {};"),
     "getEmergency in app.js": add("app.js", "var e = dialog().getEmergency();"),
+    "getEmergency in the answer panel": add("pages/ask-panel.js", "var e = D.getEmergency();"),
+    "setEmergency from the search dialog": add("pages/palette.js", "deps.Dialog.setEmergency(null);"),
     "emergency reassigned elsewhere": add("pages/overview.js", "emergency = {available: function () { return false; }, run: function () {}};"),
     "in index.html": Object.assign({}, base, {"index.html": base["index.html"] + "<!-- setEmergency(null) -->"}),
     "in a stylesheet-free new file": Object.assign({}, base, {"pages/new.js": "D.setEmergency(null);"})

@@ -10,6 +10,8 @@
 //  - nothing is worked out here: every figure is a field of the engine's answer as the model formatted it, and the engine's own words (a reason, a basis, a refusal) are shown
 //    unchanged and escaped;
 //  - "Use in paper order" under a size is a plain link the model built: the practice order form with the stock and the shares filled in. It sends nothing.
+//  - fill(symbol) puts a stock code in the size box and the focus on "Work out size" (the look-up card's "Position size", and the address "#research?size=SYM" that the
+//    search dialog and an answer use: research.js reads it once and takes it out of the address). It asks nothing: the button still has to be pressed.
 // create(env) is for tests and for research.js. env: {deps, alive(), root(), put(slot, html), now()}; deps: Research (size, costs), practiceSize(ticker), account().
 (function () {
   "use strict";
@@ -125,10 +127,10 @@
       var sym = Tools.symbol(symbol), b = box("size-input");
       if (sym === null || !b || size === null || size.busy) return false;
       b.value = sym; size.note = ""; size.answer = null; size.error = null; paintSize();
-      var go = el('button[data-action="size"]');
-      if (go && typeof go.focus === "function") go.focus();
+      focus();
       return true;
     }
+    function focus() { var go = el('button[data-action="size"]'); if (go && typeof go.focus === "function") go.focus(); }
 
     function start() { reset(); seq++; live = null; env.put("rs-tools", shell()); paintSize(); paintCost(); }
     function stop() { seq++; if (size) { size.busy = false; size.asked = 0; } if (cost) { cost.busy = false; cost.asked = 0; } }   // an answer still on its way draws nothing
@@ -149,7 +151,7 @@
       return true;
     }
 
-    return {start: start, stop: stop, onState: onState, onClick: onClick, onKey: onKey, fill: fill};
+    return {start: start, stop: stop, onState: onState, onClick: onClick, onKey: onKey, fill: fill, focus: focus};
   }
 
   publish("ResearchTools", Object.freeze({create: create, TITLES: TITLES}));
