@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: planned 2026-12-23, after Part 2 was built and merged (PR #110). Not started. The calls below are mine; the owner can change any of them before or during the build. Three of them are put to the owner as closed choices ("Open decisions for the owner"); the build of Tasks 1 to 5 does not depend on the answers, Tasks 6 to 8 do.
+Status: planned 2026-12-23, after Part 2 was built and merged (PR #110). Tasks 1 to 4 built on 2026-12-23 (the plumbing: no page draws or uses any of it yet; see "Found while building (Tasks 1 to 4)"). Tasks 5 to 8 not started. The calls below are mine; the owner can change any of them before or during the build. Three of them are put to the owner as closed choices ("Open decisions for the owner"); the build of Tasks 1 to 5 does not depend on the answers, Tasks 6 to 8 do.
 
 **Goal:** the third of stage 9b's four parts (`2026-12-22-rebuild-9b-practice-side.md`): the header's search, the question box ("Ask") and voice. After it, the old page has nothing in this area that the new shell lacks, except what "What Part 3 does not do" lists.
 
@@ -57,7 +57,7 @@ Line numbers are `trading_agent/ui.py` unless another file is named.
 
 **P3. A share's second step is three links and nothing else.** "Open stock page" (`#research?stock=SYM`), "Position size" (`#research?size=SYM`: fills Part 2's tool and puts the cursor on "Work out size"; it does not ask, by Part 2's rule) and "Practice buy" (`#portfolio?account=practice&buy=SYM`, Part 2's hand-off). The search places no order and names no order route (S45): its files may not name `PracticeService`, `practicePost`, `ApprovalsService` or any sending method except the one in P4. "Chart" is not a separate row: the stock page holds the chart.
 
-**P4. Ask has its own frozen list and its own method.** A sixth list in `api-client.js`, `ASK_POSTS`, holds exactly `/api/ask`. `askPost(text, ticker, practice)` is the only code that can send it. It builds the body itself: `{text}` or `{text, ticker}`, text a string of 1 to 300 characters after trimming (counted as the engine counts), ticker absent or matching the engine's stock pattern. `practice` must be exactly `true` or `false`: `true` puts the client's own practice prefix in front (its third use), `false` sends to the Live address. Every other method refuses `/api/ask`, and `askPost` can form no other address. It has its own time limit (30 seconds; the news read 45) through the client's existing `create({timeoutMs})`.
+**P4. Ask has its own frozen list and its own method.** A sixth list in `api-client.js`, `ASK_POSTS`, holds exactly `/api/ask`. `askPost(text, ticker, practice)` is the only code that can send it. It builds the body itself: `{text}` or `{text, ticker}`, text a string of 1 to 300 characters after trimming (counted as the engine counts), ticker absent or matching the engine's stock pattern. `practice` must be exactly `true` or `false`: `true` puts the client's own practice prefix in front (its third use), `false` sends to the Live address. Every other method refuses `/api/ask`, and `askPost` can form no other address. It has its own time limit (30 seconds; the news read 45) through the client's existing `create({timeoutMs})`. (Changed to 45 seconds while building Task 2: the engine's own limits add up to 41. See "Found while building".)
 
 **P5. One question at a time, never re-sent.** While a question is out the box is disabled and reads "Asking…"; the mark is kept outside the dialog, so closing and reopening it does not allow a second. The shell never sends a question again by itself. An answer that does not arrive reads: "No answer came in time. Asking only reads, so nothing was changed. You can ask again." A refusal shows the engine's own sentence (too many questions; Ask switched off; too long). The dialog refuses over 300 characters before sending and says so.
 
@@ -108,37 +108,37 @@ What it means: "how is my portfolio" asked in Practice reports practice money; i
 
 **Files:** `services/api-client.js`, new `services/ask-service.js`, `services/research-service.js`, both source scans (`tests/test_next_shell.py`, `tests/next_shell_harness.js`), new `tests/ask_scan_cases.json` and `tests/ask_scan_edits.json`.
 
-- [ ] Tests first. `ASK_POSTS` is frozen and holds exactly `/api/ask`, written once; six frozen lists, in order. `askPost(text, ticker, practice)` as P4: each near miss is refused with `notSent: true` and no request (text not a string, empty, 301 characters, 300 astral characters allowed; a ticker with a slash, a space, lower case left as typed, 21 characters; `practice` given as `1`, `"true"`, `null` or left out; a caller's own object as text).
-- [ ] Every other method refuses `/api/ask` and `/demo/api/ask`; `askPost` cannot reach a settings, practice, research, approvals, replay or kill-switch address, whatever it is given.
-- [ ] `AskService.ask(text, ticker, practice)` and `AskService.newsToday(scope, ticker)` (scope one of portfolio, market, stock; a GET through a client with the 45-second limit). `ResearchService.search` is used as it is.
-- [ ] Source scans, Python and Node twins: `/api/ask` leaves "named in no file" and becomes "named in the client's list, once, and nowhere else" (the service calls `Api.askPost(` and names no path); `/api/news/today` only in `services/`; the practice prefix is used on three lines of the client, pinned. New rule for every file under `next/`: `getUserMedia`, `MediaRecorder`, `AudioContext`, `mediaDevices` and `WebSocket` appear nowhere; `SpeechRecognition` and `speechSynthesis` appear only in `pages/voice.js`.
+- [x] Tests first. `ASK_POSTS` is frozen and holds exactly `/api/ask`, written once; six frozen lists, in order. `askPost(text, ticker, practice)` as P4: each near miss is refused with `notSent: true` and no request (text not a string, empty, 301 characters, 300 astral characters allowed; a ticker with a slash, a space, lower case left as typed, 21 characters; `practice` given as `1`, `"true"`, `null` or left out; a caller's own object as text).
+- [x] Every other method refuses `/api/ask` and `/demo/api/ask`; `askPost` cannot reach a settings, practice, research, approvals, replay or kill-switch address, whatever it is given.
+- [x] `AskService.ask(text, ticker, practice)` and `AskService.newsToday(scope, ticker)` (scope one of portfolio, market, stock; a GET through a client with the 45-second limit). `ResearchService.search` is used as it is.
+- [x] Source scans, Python and Node twins: `/api/ask` leaves "named in no file" and becomes "named in the client's list, once, and nowhere else" (the service calls `Api.askPost(` and names no path); `/api/news/today` only in `services/`; the practice prefix is used on three lines of the client, pinned. New rule for every file under `next/`: `getUserMedia`, `MediaRecorder`, `AudioContext`, `mediaDevices` and `WebSocket` appear nowhere; `SpeechRecognition` and `speechSynthesis` appear only in `pages/voice.js`.
 
 ### Task 2: The engine boundary test
 
 **Files:** new `tests/test_next_ask_safety.py`, in the style of `tests/test_next_research_sends_safety.py`.
 
-- [ ] The real handler over a real `App` on a temp state dir with real orders on, a stand-in broker whose order methods raise, a Groww client that fails the test on any call, a trip-wire on the Claude client, and an Ollama session that is a fake (no network). No key of any kind in the settings; the broker name is never the Groww one in what the test writes.
-- [ ] One question for each of the twelve intents, plus refused and unknown, on both addresses: no order is placed, cancelled or read; no Groww client is built; no Claude client is built; `state.json` and the settings file are byte-identical before and after. What Ask does write (price and screener caches) is listed, not asserted away.
-- [ ] Every order phrasing of `tests/test_ask.py` answers `refused` through the real route, and the fake model is never called for it.
-- [ ] The Live and Demo addresses differ only in the portfolio answer; the practice one never holds a Live figure.
-- [ ] Not refused while stopped, and nothing reaches Groww then. The error shapes: 400 (not a string, 301 characters, bad ticker), 403 (switched off), 413, 415, 429 on the 31st question, the counter shared by the two addresses.
-- [ ] `/api/search` and `/api/news/today` on both addresses place nothing and leave `state.json` as it was; with the default tagger no Claude client is built. The longest time a question can take with the fake model at its limit is measured and written here; P4's 30 seconds is changed if it is too short.
+- [x] The real handler over a real `App` on a temp state dir with real orders on, a stand-in broker whose order methods raise, a Groww client that fails the test on any call, a trip-wire on the Claude client, and an Ollama session that is a fake (no network). No key of any kind in the settings; the broker name is never the Groww one in what the test writes.
+- [x] One question for each of the twelve intents, plus refused and unknown, on both addresses: no order is placed, cancelled or read; no Groww client is built; no Claude client is built; `state.json` and the settings file are byte-identical before and after. What Ask does write (price and screener caches) is listed, not asserted away.
+- [x] Every order phrasing of `tests/test_ask.py` answers `refused` through the real route, and the fake model is never called for it.
+- [x] The Live and Demo addresses differ only in the portfolio answer; the practice one never holds a Live figure.
+- [x] Not refused while stopped, and nothing reaches Groww then. The error shapes: 400 (not a string, 301 characters, bad ticker), 403 (switched off), 413, 415, 429 on the 31st question, the counter shared by the two addresses.
+- [x] `/api/search` and `/api/news/today` on both addresses place nothing and leave `state.json` as it was; with the default tagger no Claude client is built. The longest time a question can take with the fake model at its limit is measured and written here; P4's 30 seconds is changed if it is too short.
 
 ### Task 3: Fixtures
 
 **Files:** new `tests/next_ask_answers.py`, `tests/fixtures/next/ask.json`.
 
-- [ ] Each answer is one request through the real handler, with invented names and "AXZ"-style stand-ins, no network and no key: one per intent (a stock with three alternatives; a foreign stock; each open_tab name; a portfolio answer on each address; ideas; market open and closed; top stocks ready and `loading`; deals; summary), refused, unknown, a `via: ollama` answer from the fake model, 400 too long, 403, 429; search (matches, none); news today (items, none, the 24-hour note, 429).
-- [ ] A test fails if any fixture holds a key-shaped string, the Groww broker name as a settings broker, or a real company's figures.
+- [x] Each answer is one request through the real handler, with invented names and "AXZ"-style stand-ins, no network and no key: one per intent (a stock with three alternatives; a foreign stock; each open_tab name; a portfolio answer on each address; ideas; market open and closed; top stocks ready and `loading`; deals; summary), refused, unknown, a `via: ollama` answer from the fake model, 400 too long, 403, 429; search (matches, none); news today (items, none, the 24-hour note, 429).
+- [x] A test fails if any fixture holds a key-shaped string, the Groww broker name as a settings broker, or a real company's figures.
 
 ### Task 4: The models
 
 **Files:** new `pages/ask-model.js`, new `tests/next_ask_harness.js`, `tests/test_next_ask.py`.
 
-- [ ] Pure. The search rows from a query, the shell's destinations and the engine's matches: ranking, the "as typed" row, the "Ask: …" row (3 characters and a space, or no match), the notes ("Searching…", "No match", unavailable). The second step's three links (P3).
-- [ ] The intent table of P6 as data: for each answer, the address to open (or none), the links, the lines to draw. A stock code that fails the pattern opens nothing. An unknown intent, a missing `say`, `facts` that are not a list, a `tone` that is neither `pos` nor `neg`: drawn as far as they are sound, never as "undefined".
-- [ ] The outcome sentences of P5; the account heading and the Replay line of P8; the cost-free wording check (no sentence of the model holds "Claude", "free" or a rupee sign).
-- [ ] The voice parts that need no browser: which voice to pick from a list (on-device English only), the listening states, the sentence for each microphone error.
+- [x] Pure. The search rows from a query, the shell's destinations and the engine's matches: ranking, the "as typed" row, the "Ask: …" row (3 characters and a space, or no match), the notes ("Searching…", "No match", unavailable). The second step's three links (P3).
+- [x] The intent table of P6 as data: for each answer, the address to open (or none), the links, the lines to draw. A stock code that fails the pattern opens nothing. An unknown intent, a missing `say`, `facts` that are not a list, a `tone` that is neither `pos` nor `neg`: drawn as far as they are sound, never as "undefined".
+- [x] The outcome sentences of P5; the account heading and the Replay line of P8; the cost-free wording check (no sentence of the model holds "Claude", "free" or a rupee sign).
+- [x] The voice parts that need no browser: which voice to pick from a list (on-device English only), the listening states, the sentence for each microphone error.
 
 ### Task 5: The search dialog
 
@@ -173,6 +173,39 @@ What it means: "how is my portfolio" asked in Practice reports practice money; i
 - [ ] A POST is answered only at the client's `ASK_POSTS` address, Live or under the practice prefix as the state says, with the exact body; the README gives the count for the whole run. No key in any picture or fixture.
 - [ ] README with what is checked, what was not seen in a browser and "Known limits"; nothing approved. The older stage checks still pass (stage 1's and stage 6's assumptions about the header button are updated by selector, as Part 2 did for stage 6).
 - [ ] The owner looks at the pages before the roadmap says more than "Built".
+
+## Found while building (Tasks 1 to 4)
+
+Built on 2026-12-23. Where the engine does something the plan got wrong, the build follows the engine. Nothing in `trading_agent/*.py` was changed.
+
+**What the engine does that the plan got wrong**
+
+- **A question can take longer than 30 seconds, so the client waits 45.** By the engine's own limits: the local model gets 9 seconds; "profit today" then starts a read of daily bars for each holding while fewer than 12 seconds have passed, and the last read it starts runs to its own end (the price source allows 20 seconds a read). That is 41 seconds for a portfolio question. Measured in real seconds (`tests/test_next_ask_safety.py`, the last test): a model that never answers is given up on after 9.0 seconds; with a stand-in model answering after 8.6 seconds and two bar reads of 11.8 seconds each, the question took about 32 seconds. `ASK_TIMEOUT_MS` in `services/ask-service.js` is 45000 (the plan said 30000).
+- **Two things a question can wait for have no limit of Ask's own.** A company the stored list does not know is searched at Yahoo in three markets (US, UK, Japan; 20 seconds each), before the model is asked and again after it. And "how is the market today" reads the NSE holiday list when the engine holds none: a download with a 45-second limit of its own, though `App._info_answer` says the list is "never fetched here". With a slow outside service such a question reads "No answer came in time"; nothing is changed by it.
+- **The local model is asked at most once for one question, not twice.** The first asking needs "no rule fitted", the second "a rule fitted but the company is unknown". They cannot both happen.
+- **"No Groww call is made" is not true of the practice address when Groww is the broker.** A portfolio question there opens the practice account, and that account prices itself through a Groww client built with real orders OFF (`runner.make_practice_broker`), inside Groww's hours. It reads prices and can place nothing. The Live address builds no Groww client at all. Task 2 holds this to its form: the only client ever asked for has real orders off, on the practice address, for a portfolio question, and only a price is read from it.
+- **"Not understood" says `via: "ollama"` even when no model was there.** So the line "A local model read this sentence" is shown only for an answer that is not `unknown` (the model, `MODEL_NOTE`).
+- **The question route's check of a stock code is not the shell's.** `nse.check_ticker` takes letters, digits, `&`, `.` and `-` (no underscore, and it may start with `&` or `-`). The client has that pattern for `askPost` (`ASK_TICKER`, no trimming, no upper-casing); the model sends a code, and builds an address from one, only when it fits both patterns (`/^[A-Z0-9][A-Z0-9&.\-]{0,19}$/`).
+- **The engine's page names.** `portfolio` and `practice` never come out of the engine: it turns them into `live` and `demo` first. Its rules read the typed word "practice" as the paper accounts (Strategy lab); only the model's "practice" becomes `demo`. The model's table keeps all eleven names.
+- **A search row has three keys:** `symbol`, `name` and the engine's own `score`.
+- **One word after "open" that no list knows is opened as a stock code as it stands** ("open zzqq" answers "Opening ZZQQ."), when it has the form of one.
+- **The 30-a-minute count is taken before the question is checked**, so a question the engine refuses for its length or its stock code still counts. The client refuses those before they are sent.
+- **A GET of the question's address is not refused by the client.** "Every other method refuses it" holds for every sending method. The two plain reads are not held to the lists: `get("/api/ask")` and `practiceGet("/api/ask")` send a GET. The engine has no such read: it answers 404 on both addresses and does nothing (Task 2). A path that already carries the practice prefix is refused by both reads, like any other.
+
+**Done differently from the plan**
+
+- **Two more scripts are loaded by `index.html` now** (`services/ask-service.js`, `pages/ask-model.js`), as Part 2 loaded its model in its own Task 4. Nothing uses them yet. So in Task 5 the header button is still the one served line that changes.
+- **The sound rule bans more than the five names:** also `MediaStream`, `AudioWorklet`, `RTCPeerConnection`, `createMediaStreamSource` and `ScriptProcessor`, in any letter case, comments included. The two speech names (and `SpeechGrammar`, `SpeechSynthesisUtterance`) are allowed in `pages/voice.js` alone, which does not exist yet. So no other file, not even a comment or a sentence, may write "speech recognition" or "speech synthesis": the model says "speech input" and "read aloud".
+- **The question service is in the scans' hard form** (with the Screener's, System health's, Settings' and the practice service).
+- **`askPost` takes `undefined` or `null` for "no stock"**; an empty text as the stock is refused like any other near miss.
+- **In the model:** a page matches by the start of its name or of one of its words, not by letters inside a word ("re" finds Replay and AI research, not Screener). "As typed" is offered only when no share matched. Rows are ordered: pages whose name starts with the text, the engine's shares, pages with a later word that matches, "as typed", then "Ask: …". "Go to live" and "demo" open Portfolio with the account named in the address (`#portfolio?account=live`, `…=practice`), because the shell's stay-in-Practice rule would otherwise carry Practice over. A portfolio answer that says `open` opens the account the question was asked on. In Replay the question always goes to the Live address.
+
+**Not verified**
+
+- No real Ollama, no real Yahoo, no real NSE, no real news feed, no real Groww: each is a stand-in (named at the top of `tests/test_next_ask_safety.py` and `tests/next_ask_answers.py`). What the engine keeps in its caches when the real sources answer (prices, bars, the Screener's tables) is named in the test and not exercised.
+- The news service's feed reads are stood in at `NewsService.for_symbol`; its choice of tagger is the engine's own (with the default setting, no Claude client is built). `NEWS_TAGGER=claude` is not exercised.
+- Nothing was seen in a browser: there is no page yet. The voice parts of the model (which voice, the listening states, the microphone sentences) are tested on plain values only.
+- One read outside the tests: while writing the "invented names only" check, a scratch script called `screen.load_universe` once, which downloads the NSE's public list of index members. No key was used and nothing was kept; the check in the suite does not use it (the suite blocks the network).
 
 ## Risks, and what cannot be checked in the sandbox
 

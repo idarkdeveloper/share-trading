@@ -1,0 +1,434 @@
+[
+ [
+  "a second path in the list",
+  "api-client",
+  "  var ASK_POSTS = Object.freeze([\n    \"/api/ask\"\n",
+  "  var ASK_POSTS = Object.freeze([\n    \"/api/ask\",\n    \"/api/other\"\n"
+ ],
+ [
+  "a second path, the practice order",
+  "api-client",
+  "  var ASK_POSTS = Object.freeze([\n    \"/api/ask\"\n",
+  "  var ASK_POSTS = Object.freeze([\n    \"/api/ask\",\n    \"/api/order\"\n"
+ ],
+ [
+  "a second path, a settings address",
+  "api-client",
+  "  var ASK_POSTS = Object.freeze([\n    \"/api/ask\"\n",
+  "  var ASK_POSTS = Object.freeze([\n    \"/api/ask\",\n    \"/api/settings\"\n"
+ ],
+ [
+  "a second path, an approvals action",
+  "api-client",
+  "  var ASK_POSTS = Object.freeze([\n    \"/api/ask\"\n",
+  "  var ASK_POSTS = Object.freeze([\n    \"/api/ask\",\n    \"/api/approvals/approve\"\n"
+ ],
+ [
+  "a second path, the kill switch",
+  "api-client",
+  "  var ASK_POSTS = Object.freeze([\n    \"/api/ask\"\n",
+  "  var ASK_POSTS = Object.freeze([\n    \"/api/ask\",\n    \"/api/kill-switch\"\n"
+ ],
+ [
+  "a second path, the hiding",
+  "api-client",
+  "  var ASK_POSTS = Object.freeze([\n    \"/api/ask\"\n",
+  "  var ASK_POSTS = Object.freeze([\n    \"/api/ask\",\n    \"/api/dismiss\"\n"
+ ],
+ [
+  "the path put first behind another",
+  "api-client",
+  "  var ASK_POSTS = Object.freeze([\n    \"/api/ask\"\n",
+  "  var ASK_POSTS = Object.freeze([\n    \"/api/order\",\n    \"/api/ask\"\n"
+ ],
+ [
+  "the path changed",
+  "api-client",
+  "\"/api/ask\"",
+  "\"/api/asks\""
+ ],
+ [
+  "the path changed to a longer one",
+  "api-client",
+  "\"/api/ask\"",
+  "\"/api/ask/\""
+ ],
+ [
+  "the path changed in case",
+  "api-client",
+  "\"/api/ask\"",
+  "\"/api/Ask\""
+ ],
+ [
+  "the path swapped for a query",
+  "api-client",
+  "\"/api/ask\"",
+  "\"/api/ask?x=1\""
+ ],
+ [
+  "the path swapped for the practice order",
+  "api-client",
+  "\"/api/ask\"\n  ]);\n  var MAX_ASK",
+  "\"/api/close\"\n  ]);\n  var MAX_ASK"
+ ],
+ [
+  "a path that carries the practice prefix",
+  "api-client",
+  "\"/api/ask\"",
+  "\"/demo/api/ask\""
+ ],
+ [
+  "an expression in the list",
+  "api-client",
+  "\"/api/ask\"",
+  "\"/api/a\" + \"sk\""
+ ],
+ [
+  "a single-quoted path",
+  "api-client",
+  "\"/api/ask\"",
+  "'/api/ask'"
+ ],
+ [
+  "the list not frozen",
+  "api-client",
+  "var ASK_POSTS = Object.freeze([",
+  "var ASK_POSTS = (["
+ ],
+ [
+  "the list written twice",
+  "api-client",
+  "var ASK_POSTS = Object.freeze([\n    \"/api/ask\"\n  ]);",
+  "var ASK_POSTS = Object.freeze([\n    \"/api/ask\"\n  ]);\n  var ASK_POSTS = Object.freeze([\n    \"/api/ask\"\n  ]);"
+ ],
+ [
+  "the list gone",
+  "api-client",
+  "var ASK_POSTS = Object.freeze([\n    \"/api/ask\"\n  ]);",
+  ""
+ ],
+ [
+  "the six-path list given the question",
+  "api-client",
+  "    \"/api/approvals/reject\"\n",
+  "    \"/api/approvals/reject\",\n    \"/api/ask\"\n"
+ ],
+ [
+  "the settings list given the question",
+  "api-client",
+  "    \"/api/digest/preview\",\n",
+  "    \"/api/digest/preview\",\n    \"/api/ask\",\n"
+ ],
+ [
+  "the practice list given the question",
+  "api-client",
+  "    \"/api/practice/reset-to-groww\",\n",
+  "    \"/api/practice/reset-to-groww\",\n    \"/api/ask\",\n"
+ ],
+ [
+  "the research list given the question",
+  "api-client",
+  "    \"/api/restore\"\n",
+  "    \"/api/restore\",\n    \"/api/ask\"\n"
+ ],
+ [
+  "the Live send given the practice prefix",
+  "api-client",
+  "        return sendChecked(ASK_POSTS[0], {method: \"POST\", ",
+  "        return sendChecked(PRACTICE_BASE + ASK_POSTS[0], {method: \"POST\", "
+ ],
+ [
+  "the practice line without its exact condition",
+  "api-client",
+  "if (practice === true) return sendChecked(PRACTICE_BASE",
+  "if (practice) return sendChecked(PRACTICE_BASE"
+ ],
+ [
+  "the practice line turned round",
+  "api-client",
+  "if (practice === true) return sendChecked(PRACTICE_BASE",
+  "if (practice !== true) return sendChecked(PRACTICE_BASE"
+ ],
+ [
+  "the practice line on false",
+  "api-client",
+  "if (practice === true) return sendChecked(PRACTICE_BASE",
+  "if (practice === false) return sendChecked(PRACTICE_BASE"
+ ],
+ [
+  "the practice line with a literal prefix",
+  "api-client",
+  "if (practice === true) return sendChecked(PRACTICE_BASE + ASK_POSTS[0], {method: \"POST\", ",
+  "if (practice === true) return sendChecked(\"/demo\" + ASK_POSTS[0], {method: \"POST\", "
+ ],
+ [
+  "the practice line without the prefix",
+  "api-client",
+  "if (practice === true) return sendChecked(PRACTICE_BASE + ASK_POSTS[0], {method: \"POST\", ",
+  "if (practice === true) return sendChecked(ASK_POSTS[0], {method: \"POST\", "
+ ],
+ [
+  "the prefix joined the other way round",
+  "api-client",
+  "if (practice === true) return sendChecked(PRACTICE_BASE + ASK_POSTS[0], {method: \"POST\", ",
+  "if (practice === true) return sendChecked(ASK_POSTS[0] + PRACTICE_BASE, {method: \"POST\", "
+ ],
+ [
+  "the practice line sends the second entry",
+  "api-client",
+  "PRACTICE_BASE + ASK_POSTS[0]",
+  "PRACTICE_BASE + ASK_POSTS[1]"
+ ],
+ [
+  "the practice line sends a path of the caller",
+  "api-client",
+  "PRACTICE_BASE + ASK_POSTS[0]",
+  "PRACTICE_BASE + ticker"
+ ],
+ [
+  "the Live send takes a path of the caller",
+  "api-client",
+  "        return sendChecked(ASK_POSTS[0], {method: \"POST\", ",
+  "        return sendChecked(ticker, {method: \"POST\", "
+ ],
+ [
+  "a side that is neither true nor false let through",
+  "api-client",
+  "(practice !== true && practice !== false)",
+  "(practice === undefined)"
+ ],
+ [
+  "the side check dropped",
+  "api-client",
+  "if (body === null || (practice !== true && practice !== false)) return",
+  "if (body === null) return"
+ ],
+ [
+  "the body check dropped",
+  "api-client",
+  "if (body === null || (practice !== true && practice !== false)) return",
+  "if (practice !== true && practice !== false) return"
+ ],
+ [
+  "the refusal without notSent",
+  "api-client",
+  "message: ASK_REFUSED, notSent: true}",
+  "message: ASK_REFUSED}"
+ ],
+ [
+  "the caller's text sent untrimmed",
+  "api-client",
+  "return JSON.stringify({text: t});",
+  "return JSON.stringify({text: text});"
+ ],
+ [
+  "the caller's own value sent as the body",
+  "api-client",
+  "body: body});",
+  "body: JSON.stringify(text)});"
+ ],
+ [
+  "the send asked to carry the practice flags",
+  "api-client",
+  "body: body});",
+  "body: body}, false, true);"
+ ],
+ [
+  "the send asked to carry the settings word",
+  "api-client",
+  "body: body});",
+  "body: body}, true);"
+ ],
+ [
+  "the length limit raised",
+  "api-client",
+  "var MAX_ASK = 300;",
+  "var MAX_ASK = 3000;"
+ ],
+ [
+  "the length counted in code units",
+  "api-client",
+  "n = Array.from(t).length;",
+  "n = t.length;"
+ ],
+ [
+  "an empty text let through",
+  "api-client",
+  "if (n < 1 || n > MAX_ASK) return null;",
+  "if (n > MAX_ASK) return null;"
+ ],
+ [
+  "a long text let through",
+  "api-client",
+  "if (n < 1 || n > MAX_ASK) return null;",
+  "if (n < 1) return null;"
+ ],
+ [
+  "the text check dropped",
+  "api-client",
+  "    if (typeof text !== \"string\") return null;\n    var t = text.trim()",
+  "    var t = String(text).trim()"
+ ],
+ [
+  "the trim dropped",
+  "api-client",
+  "var t = text.trim(), n",
+  "var t = text, n"
+ ],
+ [
+  "the ticker pattern loosened",
+  "api-client",
+  "var ASK_TICKER = /^[A-Z0-9&\\-][A-Z0-9&.\\-]{0,19}$/;",
+  "var ASK_TICKER = /^.{1,20}$/;"
+ ],
+ [
+  "the ticker pattern made longer",
+  "api-client",
+  "{0,19}$/;   // the question route",
+  "{0,29}$/;   // the question route"
+ ],
+ [
+  "the ticker check dropped",
+  "api-client",
+  "    if (typeof ticker !== \"string\" || !ASK_TICKER.test(ticker)) return null;\n",
+  ""
+ ],
+ [
+  "the ticker upper-cased here",
+  "api-client",
+  "{text: t, ticker: ticker}",
+  "{text: t, ticker: ticker.toUpperCase()}"
+ ],
+ [
+  "a third key written into the body",
+  "api-client",
+  "{text: t, ticker: ticker}",
+  "{text: t, ticker: ticker, scope_ticker: ticker}"
+ ],
+ [
+  "an empty ticker counted as absent",
+  "api-client",
+  "if (ticker === undefined || ticker === null) return",
+  "if (ticker === undefined || ticker === null || ticker === \"\") return"
+ ],
+ [
+  "the method defined twice",
+  "api-client",
+  "      practiceGet: function (path) {",
+  "      askPost: function (text, ticker, practice) { return 1; },\n      practiceGet: function (path) {"
+ ],
+ [
+  "the method not exported",
+  "api-client",
+  ", askPost: base.askPost",
+  ""
+ ],
+ [
+  "the method exported under a second name",
+  "api-client",
+  "askPost: base.askPost",
+  "askPost: base.askPost, question: base.askPost"
+ ],
+ [
+  "the method renamed",
+  "api-client",
+  "askPost: function (text, ticker, practice) {",
+  "askPost: function (t, k, p) {"
+ ],
+ [
+  "the method given a path",
+  "api-client",
+  "askPost: function (text, ticker, practice) {",
+  "askPost: function (path, text, ticker, practice) {"
+ ],
+ [
+  "the list used by the six-path check",
+  "api-client",
+  "POST_PATHS.indexOf(p) >= 0; }\n  // a plain object",
+  "POST_PATHS.indexOf(p) >= 0 || ASK_POSTS.indexOf(p) >= 0; }\n  // a plain object"
+ ],
+ [
+  "the list used by the practice check",
+  "api-client",
+  "PRACTICE_POSTS.indexOf(p) >= 0; }",
+  "PRACTICE_POSTS.indexOf(p) >= 0 || p === ASK_POSTS[0]; }"
+ ],
+ [
+  "the list used by the research check",
+  "api-client",
+  "RESEARCH_POSTS.indexOf(p) >= 0; }",
+  "RESEARCH_POSTS.indexOf(p) >= 0 || p === ASK_POSTS[0]; }"
+ ],
+ [
+  "the list used by the settings check",
+  "api-client",
+  "SETTINGS_POSTS.indexOf(p) >= 0; }",
+  "SETTINGS_POSTS.indexOf(p) >= 0 || p === ASK_POSTS[0]; }"
+ ],
+ [
+  "the six-path post let through to the question",
+  "api-client",
+  "if (!okPost(path)) return Promise.reject(fail(0, REFUSED));",
+  "if (!okPost(path) && path !== ASK_POSTS[0]) return Promise.reject(fail(0, REFUSED));"
+ ],
+ [
+  "the prefix on a fourth line",
+  "api-client",
+  "      replayGet: function (path) {",
+  "      liveAsk: function (b) { return sendChecked(PRACTICE_BASE + ASK_POSTS[0], {method: \"POST\", body: b}); },\n      replayGet: function (path) {"
+ ],
+ [
+  "the service: the call taken out",
+  "service",
+  "      ask: function (text, ticker, practice) { return Api.askPost(text, ticker, practice); },\n",
+  ""
+ ],
+ [
+  "the service: the side fixed to practice",
+  "service",
+  "Api.askPost(text, ticker, practice)",
+  "Api.askPost(text, ticker, true)"
+ ],
+ [
+  "the service: the side fixed to Live",
+  "service",
+  "Api.askPost(text, ticker, practice)",
+  "Api.askPost(text, ticker, false)"
+ ],
+ [
+  "the service: the side turned round",
+  "service",
+  "Api.askPost(text, ticker, practice)",
+  "Api.askPost(text, ticker, !practice)"
+ ],
+ [
+  "the service: the side left out",
+  "service",
+  "Api.askPost(text, ticker, practice)",
+  "Api.askPost(text, ticker)"
+ ],
+ [
+  "the service: the values the other way round",
+  "service",
+  "Api.askPost(text, ticker, practice)",
+  "Api.askPost(ticker, text, practice)"
+ ],
+ [
+  "the service: the client swapped",
+  "service",
+  "var Api = own ? client.create({timeoutMs: ASK_TIMEOUT_MS}) : client;",
+  "var Api = other;"
+ ],
+ [
+  "the service: the call on the client's parent",
+  "service",
+  "{ return Api.askPost(text, ticker, practice); }",
+  "{ return client.askPost(text, ticker, practice); }"
+ ],
+ [
+  "the service: the method renamed in the call",
+  "service",
+  "Api.askPost(text, ticker, practice)",
+  "Api.practicePost(text, ticker, practice)"
+ ]
+]
