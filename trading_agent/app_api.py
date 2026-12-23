@@ -37,13 +37,14 @@ MAX_VIEW_BYTES = 8 * 1024 * 1024   # the largest view file read (the list of com
 MAX_MATCHES = 20
 MAX_QUERY_CHARS = 40
 VIEW_ROUTES = {"/v1/mode": app_feed.MODE_FILE, "/v1/offers": app_feed.OFFERS_FILE, "/v1/ideas": app_feed.IDEAS_FILE,
-               "/v1/practice": app_feed.PRACTICE_FILE, "/v1/system": app_feed.SYSTEM_FILE}
+               "/v1/practice": app_feed.PRACTICE_FILE, "/v1/system": app_feed.SYSTEM_FILE,
+               "/v1/replays": app_feed.REPLAYS_FILE}
 _SYMBOL = re.compile(app_feed.SYMBOL_PATTERN)
 _REQUEST_ID = re.compile(r"[0-9a-f]{32}")
 _NOT_READY = {"error": "not ready"}
 _NO_DATA = {"error": "no data yet"}
 _METHODS = {"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"}
-_ROUTES = {"/v1/health", "/v1/portfolio", "/v1/history", "/v1/stock", "/v1/search", *VIEW_ROUTES}
+_ROUTES = {"/v1/health", "/v1/portfolio", "/v1/history", "/v1/stock", "/v1/search", "/v1/screener", *VIEW_ROUTES}
 _ERRORS = {400: "bad request", 405: "method not allowed", 414: "request too long", 431: "headers too large",
            505: "http version not supported"}
 
@@ -216,6 +217,8 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
                 self._stock(query)
             elif path == "/v1/search":
                 self._search(query)
+            elif path == "/v1/screener":
+                self._screen(query)
             elif path.startswith("/v1/requests/"):
                 self._result(path[len("/v1/requests/"):], name)
             else:
@@ -236,6 +239,24 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
                 return
             try:
                 doc = _read_json_object(path)   # read once: a file removed meanwhile is simply not stored
+            except FileNotFoundError:
+                self._send(404, {"error": "not stored", "lookup": True})
+                return
+            self._send(200, _aged(doc, self._now())) if doc is not None else self._send(503, _NO_DATA)
+
+        def _screen(self, query: str) -> None:
+            """One universe's screen as the bridge last wrote it. Only the fixed universe names become a file name; a
+            universe never asked for is 404 with ``lookup``, which tells the phone to ask the bridge for it."""
+            name = _one_param(query, "universe")
+            if name not in app_feed.SCREEN_UNIVERSES:
+                self._send(400, {"error": "bad request"})
+                return
+            folder = app_feed.app_dir(state_dir) / app_feed.SCREENS_DIR
+            if folder.is_symlink():   # the folder is the bridge's own; a link in its place is never followed
+                self._send(503, _NO_DATA)
+                return
+            try:
+                doc = _read_json_object(folder / f"{name}.json")
             except FileNotFoundError:
                 self._send(404, {"error": "not stored", "lookup": True})
                 return

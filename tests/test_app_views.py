@@ -169,6 +169,28 @@ class FakeApp:
     def portfolio_sectors(self):
         return {"sectors": {"SAMPLEA": "Metals", "SAMPLEB": "Banks"}}
 
+    @property
+    def context(self):
+        class Ctx:
+            def fetch(self, force=False):
+                return {"regime": "risk_off", "score": -3, "trend": "down", "summary": "Weak breadth. See https://x.invalid/a",
+                        "markets": {"nifty50": {"last": 24000.5, "ret_1d": -0.012, "above_200dma": False}},
+                        "errors": {"vix": "ConnectionError: https://x.invalid"}}
+        return Ctx()
+
+    def news_today(self, scope="portfolio", ticker=None, client=""):
+        return {"items": [{"symbol": "SAMPLEA", "name": "Sample A", "title": "Wins an order", "tag": "positive",
+                           "source": "Wire", "time_ist": "10:05", "published": "2026-12-12T10:05:00+05:30",
+                           "link": "https://example.invalid/story"}],
+                "note": None, "as_of": AS_OF, "speech": "not for the phone"}
+
+    def screener_data(self, universe):
+        return {"universe": universe, "total": 2, "pending": 1, "loading": False, "error": None,
+                "source": "https://example.invalid", "tv": {"state": "off"},
+                "rows": [{"symbol": "SAMPLEA", "name": "Sample A", "industry": "Metals", "price": 101.0, "ret_6m": 0.31,
+                          "pe": float("nan"), "rsi": 61.0, "above_200": True, "mom_score": 1.4, "held": True, "deal": False,
+                          "deal_who": ["Someone Private"], "spark": [1, 2, 3], "error": "KeyError: https://x.invalid"}]}
+
     def _cap_classes(self):
         return {"SAMPLEA": "large", "SAMPLEB": "mid"}
 
@@ -202,7 +224,9 @@ def fake():
 
 @pytest.fixture
 def views(settings, fake, env):
-    return app_views.Views(settings, fake, clock=lambda: NOW, dotenv=env)
+    v = app_views.Views(settings, fake, clock=lambda: NOW, dotenv=env)
+    v._spawn = lambda fn: fn()   # the slow reads run in line here; one test below checks they are handed to a thread
+    return v
 
 
 def _read(settings, name):
@@ -225,7 +249,7 @@ def _offers(open_=(), recent=(), on=True, mode="dry"):
 def test_write_all_writes_every_view_with_as_of(settings, views):
     _state(settings)
     names = views.write_all(NOW)
-    assert names == ["mode", "offers", "ideas", "practice", "system", "companies"]
+    assert names == ["mode", "offers", "ideas", "practice", "system", "companies", "replays"]
     for n in ("mode", "offers", "ideas", "practice", "system", "companies"):
         doc = _read(settings, f"{n}.json")
         assert doc["as_of"] == AS_OF and "error" not in doc, n
@@ -291,7 +315,8 @@ def test_views_never_touch_groww_methods(settings, views, fake):
     assert not forbidden & set(fake.called), forbidden & set(fake.called)
     # momentum and announcements are read-only too (the dashboard's stock page reads the same two): the stock file carries them
     assert set(fake.called) <= {"deals", "paper_accounts", "health", "orders", "names", "stock", "prices", "momentum",
-                                "announcements", "portfolio_sectors", "scorecard"}
+                                "announcements", "portfolio_sectors", "scorecard", "context", "news_today",
+                                "screener_data"}
 
 
 # -- mode ----------------------------------------------------------------------------------------------------------
@@ -637,6 +662,78 @@ def test_ideas_file_carries_the_rule_made_parts_of_the_emails(settings, views):
     assert "https://" not in json.dumps(brief) and "example.invalid" not in json.dumps(brief)
 
 
+def test_ideas_file_carries_the_live_mood_and_news_read_off_the_pass(settings, fake, env):
+    _state(settings)
+    v = app_views.Views(settings, fake, clock=lambda: NOW, dotenv=env)
+    waiting = []
+    v._spawn = waiting.append                                         # the slow reads are handed to their own thread
+    first = v.write_ideas()
+    assert first["mood"] is None and first["news"] is None            # the pass did not wait for them
+    assert len(waiting) == 2 and v.write_ideas()["mood"] is None and len(waiting) == 2   # and does not start them twice
+    for run in waiting:
+        run()
+    doc = v.write_ideas()
+    m = doc["mood"]
+    assert m["regime"] == "risk_off" and m["no_new_buys"] is True and m["score"] == -3
+    assert m["why"] == ["the market regime is risk-off", "Nifty is below its 200-day average", "Nifty is in a downtrend"]
+    assert m["nifty"] == {"last": 24000.5, "ret_1d": -0.012, "above_200dma": False}
+    n = doc["news"]["items"][0]
+    assert n == {"symbol": "SAMPLEA", "name": "Sample A", "title": "Wins an order", "source": "Wire", "time_ist": "10:05",
+                 "published": "2026-12-12T10:05:00+05:30", "sentiment": "positive"}
+    text = json.dumps(doc)
+    for bad in ("https://", "x.invalid", "ConnectionError", "not for the phone"):
+        assert bad not in text, bad
+
+
+def test_a_screen_is_written_only_for_a_fixed_universe_with_chosen_fields(settings, views):
+    _state(settings)
+    doc = views.write_screen("NIFTY50")
+    assert doc["universe"] == "NIFTY50" and doc["pending"] == 1 and doc["total"] == 2
+    row = doc["rows"][0]
+    assert row["symbol"] == "SAMPLEA" and row["ret_6m"] == 0.31 and row["held"] is True
+    assert "deal_who" not in row and "spark" not in row and "error" not in row
+    path = app_feed.app_dir(settings.state_dir) / app_feed.SCREENS_DIR / "NIFTY50.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["rows"][0]["pe"] is None                             # not-a-number never reaches the phone
+    assert "example.invalid" not in path.read_text(encoding="utf-8")
+    for bad in ("../x", "NIFTY51", "nifty50", "SAMPLEA", ""):
+        with pytest.raises(ValueError):
+            views.write_screen(bad)
+    assert sorted(p.name for p in path.parent.iterdir()) == ["NIFTY50.json"]
+
+
+def test_replays_are_read_from_their_files_and_nothing_is_changed(settings, views):
+    _state(settings)
+    assert views.write_replays()["replays"] == []                     # no replay folder yet
+    root = settings.state_dir / "replay" / "crash-2020"
+    root.mkdir(parents=True)
+    eq = [{"date": f"2020-{1 + i // 28:02d}-{1 + i % 28:02d}", "you": 100000 + 100 * i, "agent": 100000 - 50 * i,
+           "nifty": 100000 + (300 * i if i < 150 else 45000 - 200 * (i - 150))} for i in range(300)]
+    trial = {"slug": "crash-2020", "name": "Crash of 2020 https://x.invalid", "start": "2020-01-01", "clock": "2020-11-20",
+             "universe": "NIFTY50", "ended": "2020-11-20", "cash": 100000, "equity": eq,
+             "scorecard": {"you": {"final": 129900, "return": 0.299, "cagr": 0.34, "max_drawdown": -0.02, "trades": 14,
+                                   "charges": 310.5, "hit_rate": 0.6, "best": {"symbol": "X", "pnl": 1}},
+                           "claude": [{"note": "graded"}]},
+             "claude": [{"text": "private chat"}]}
+    (root / "trial.json").write_text(json.dumps(trial), encoding="utf-8")
+    (root / "you.json").write_text(json.dumps({"positions": {"SAMPLEA": {"qty": 12}, "GONE": {"qty": 0}}}), encoding="utf-8")
+    before = {p.name: p.read_bytes() for p in root.iterdir()}
+    (settings.state_dir / "replay" / "broken").mkdir()
+    (settings.state_dir / "replay" / "broken" / "trial.json").write_text("{not json", encoding="utf-8")
+    doc = views.write_replays()
+    assert [r["slug"] for r in doc["replays"]] == ["crash-2020"]      # the broken one is left out
+    r = doc["replays"][0]
+    assert len(r["race"]["dates"]) <= app_views.RACE_POINTS + 1 and r["race"]["dates"][-1] == eq[-1]["date"]
+    assert r["race"]["you"][-1] == eq[-1]["you"] and r["tiles"]["you"]["return"] == pytest.approx(0.299)
+    assert r["tiles"]["nifty"]["worst_fall"] < -0.15 and r["tiles"]["you"]["worst_fall"] == 0
+    assert r["holdings"] == {"you": [{"symbol": "SAMPLEA", "qty": 12.0}], "agent": []}
+    assert r["scorecard"] == {"you": {"final": 129900.0, "return": 0.299, "cagr": 0.34, "max_drawdown": -0.02,
+                                      "charges": 310.5, "trades": 14.0, "hit_rate": 0.6}}
+    text = json.dumps(doc)
+    assert "private chat" not in text and "x.invalid" not in text and "graded" not in text
+    assert {p.name: p.read_bytes() for p in root.iterdir()} == before  # read only
+
+
 def test_stock_file_carries_the_research_the_dashboard_page_shows(settings, views, fake):
     _state(settings)
     doc = views.write_stock("SAMPLEA")
@@ -858,10 +955,13 @@ def test_no_view_and_no_lookup_reaches_the_groww_login(settings, tmp_path, monke
     env.write_text("AUTO_TRADE=false\nGROWW_LIVE_ORDERS=true\nGROWW_API_KEY=FAKEKEY-not-real\nGROWW_API_SECRET=FAKESECRET-not-real\n",
                    encoding="utf-8")
     v = app_views.Views(live, ui.App(live, dotenv=None), clock=lambda: NOW, dotenv=env)
+    v._spawn = lambda fn: fn()   # the mood and news reads too, here and now
     names = v.write_all(NOW)
     v.write_stock("SAMPLEA")
     v.write_stock("ITC")
-    assert names == ["mode", "offers", "ideas", "practice", "system", "companies"]
+    for universe in ("HOLDINGS", "DEALS", "NIFTY50"):
+        v.write_screen(universe)
+    assert names == ["mode", "offers", "ideas", "practice", "system", "companies", "replays"]
     assert hits == [], hits
     assert not [h for h in hosts if "groww" in h.lower()], hosts
     blob = "".join(p.read_text(encoding="utf-8") for p in app_feed.app_dir(live.state_dir).rglob("*.json"))

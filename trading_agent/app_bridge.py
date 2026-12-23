@@ -267,6 +267,7 @@ class _Lookup:
 
     def __init__(self, req: dict[str, Any], symbol: str, created: datetime, deliver: Callable[[dict[str, Any]], None]):
         self.req, self.symbol, self.created, self.deliver = req, symbol, created, deliver
+        self.screen = False   # True: ``symbol`` is a screener universe, not a share
         self._claim = threading.Lock()
         self.done = False
 
@@ -848,7 +849,10 @@ class Bridge:
     # -- look-ups --------------------------------------------------------------------------------------------------
     def _lookup(self, req: dict[str, Any], device: str, args: dict[str, Any], now: datetime,
                 deliver: Callable[[dict[str, Any]], None]) -> dict[str, Any] | _Lookup:
-        symbol = args.get("symbol")
+        screen = args.get("screen")   # a look-up of one screener universe instead of one share: same queue, same limits
+        symbol = screen if screen is not None else args.get("symbol")
+        if screen is not None and screen not in app_feed.SCREEN_UNIVERSES:
+            return _refuse(NOT_A_SHARE)
         if not (isinstance(symbol, str) and symbol.isascii() and _SYMBOL.fullmatch(symbol)):
             return _refuse(NOT_A_SHARE)
         with self._lock:
@@ -858,6 +862,7 @@ class Bridge:
             if len(times) >= LOOKUPS_PER_WINDOW:
                 return _refuse(TOO_MANY_LOOKUPS)
         job = _Lookup(req, symbol, now, deliver)
+        job.screen = screen is not None
         with self._cv:
             if self._closing or len(self._jobs) >= QUEUE_MAX:
                 return _refuse(BUSY)
@@ -886,8 +891,13 @@ class Bridge:
         if job.done:
             return
         try:
-            self.views.write_stock(job.symbol)
-            body: dict[str, Any] = {"ok": True, "symbol": job.symbol}
+            body: dict[str, Any]
+            if job.screen:
+                self.views.write_screen(job.symbol)
+                body = {"ok": True, "screen": job.symbol}
+            else:
+                self.views.write_stock(job.symbol)
+                body = {"ok": True, "symbol": job.symbol}
         except ValueError:
             body = _refuse(NOT_A_SHARE)
         except _FAILURES as e:  # noqa: BLE001
