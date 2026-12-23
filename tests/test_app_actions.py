@@ -93,6 +93,8 @@ def test_each_kind_writes_one_request_with_the_device_name(act, tmp_path):
     ("pair", {"pubkey": "MFkw"}, {"pubkey": "MFkw"}),
     ("lookup", {"symbol": "tcs"}, {"symbol": "TCS"}),
     ("lookup", {"symbol": "M&M.NS"}, {"symbol": "M&M.NS"}),
+    ("lookup", {"screen": "NIFTY50"}, {"screen": "NIFTY50"}),   # one fixed screener universe instead of one share
+    ("lookup", {"screen": "HOLDINGS"}, {"screen": "HOLDINGS"}),
 ])
 def test_every_kind_accepts_its_own_fields(act, kind, body, args):
     status, resp, _ = act.post(f"/v1/{kind}", body, act.secret)
@@ -110,7 +112,10 @@ def test_the_request_time_is_the_servers_not_the_phones(act, tmp_path):
 
 @pytest.mark.parametrize("path,body", [("/v1/stop", {"cancel_gtt": "yes"}), ("/v1/review", {}), ("/v1/review", {"offer": 5}),
     ("/v1/approve", {"offer": "a1b2c3d4e5f6"}), ("/v1/reject", {"offer": "a1b2c3d4e5f6", "extra": 1}), ("/v1/pair", {"pubkey": ""}),
-    ("/v1/lookup", {"symbol": "a b"}), ("/v1/lookup", {"symbol": "../x"})])
+    ("/v1/lookup", {"symbol": "a b"}), ("/v1/lookup", {"symbol": "../x"}),
+    ("/v1/lookup", {"screen": "TCS"}), ("/v1/lookup", {"screen": "nifty50"}), ("/v1/lookup", {"screen": "../mode"}),
+    ("/v1/lookup", {"screen": ["NIFTY50"]}), ("/v1/lookup", {"screen": "NIFTY50", "symbol": "TCS"}),
+    ("/v1/review", {"screen": "NIFTY50"})])
 def test_bad_bodies_are_400_and_write_nothing(act, tmp_path, path, body):
     assert act.post(path, body, act.secret)[0] == 400
     assert rq.read_pending(tmp_path, datetime.now(timezone.utc)) == []

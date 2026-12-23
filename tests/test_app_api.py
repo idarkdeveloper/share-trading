@@ -424,6 +424,23 @@ def test_an_unreadable_or_odd_view_file_is_503(api, content):
     assert api.get("/v1/mode", api.secret)[:2] == (503, {"error": "no data yet"})
 
 
+
+def test_the_screener_serves_only_a_fixed_universe_and_says_when_one_is_not_stored(api):
+    folder = app_feed.app_dir(api.state) / app_feed.SCREENS_DIR
+    assert api.get("/v1/screener?universe=NIFTY50", api.secret)[:2] == (404, {"error": "not stored", "lookup": True})
+    folder.mkdir(parents=True)
+    (folder / "NIFTY50.json").write_text(json.dumps({"as_of": "2026-12-12T09:00:00+05:30", "universe": "NIFTY50", "pending": 0,
+                                                     "rows": [{"symbol": "SAMPLEA"}]}), encoding="utf-8")
+    status, body, _ = api.get("/v1/screener?universe=NIFTY50", api.secret)
+    assert status == 200 and body["rows"] == [{"symbol": "SAMPLEA"}]
+    (folder / "SECRET.json").write_text(json.dumps({"as_of": "x", "leak": "LEAK"}), encoding="utf-8")
+    for bad in ("/v1/screener", "/v1/screener?universe=SECRET", "/v1/screener?universe=../mode", "/v1/screener?universe=nifty50",
+                "/v1/screener?universe=NIFTY50&x=1", "/v1/screener?universe=NIFTY50&universe=NIFTY100"):
+        status, body, _ = api.get(bad, api.secret)
+        assert status == 400 and "LEAK" not in json.dumps(body), bad
+    assert api.get("/v1/screener?universe=NIFTY50", "wrong-secret")[0] == 401
+
+
 def test_a_view_that_is_a_link_is_503_and_never_followed(api, tmp_path):
     secret_file = tmp_path / "outside.json"
     secret_file.write_text(json.dumps({"as_of": _as_of(), "leak": "LEAK"}))

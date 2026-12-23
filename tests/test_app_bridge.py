@@ -197,6 +197,10 @@ class FakeViews:
         self._note("offers")
         return {"on": True}
 
+    def write_screen(self, universe: str, now: Any = None) -> dict[str, Any]:
+        self._note("screen", universe)
+        return {"universe": universe}
+
     def write_stock(self, symbol: str, now: Any = None) -> dict[str, Any]:
         self._note("stock", symbol)
         self.entered_stock.set()
@@ -823,6 +827,19 @@ def test_lookup_writes_the_stock_file(b):
     r = b.handle(req("lookup", {"symbol": "SAMPLEA"}))
     assert r["ok"] is True and r["symbol"] == "SAMPLEA" and r["kind"] == "lookup"
     assert (app_feed.app_dir(b.state_dir) / "stocks" / "SAMPLEA.json").exists() and b.views_fake.calls.count(("stock", "SAMPLEA")) == 1
+
+
+def test_a_screen_lookup_asks_for_one_fixed_universe_and_shares_the_lookup_limit(b):
+    r = b.handle(req("lookup", {"screen": "NIFTY50"}))
+    assert r["ok"] is True and r["screen"] == "NIFTY50" and "symbol" not in r
+    assert b.views_fake.calls.count(("screen", "NIFTY50")) == 1 and b.views_fake.count("stock") == 0
+    for bad in ("SAMPLEA", "nifty50", "../x", "", 5, ["NIFTY50"], {"a": 1}):
+        assert refused(b.handle(req("lookup", {"screen": bad})), NOT_A_SHARE), bad
+        assert refused(b.handle(req("lookup", {"screen": bad, "symbol": "SAMPLEA"})), NOT_A_SHARE), bad   # never falls back
+    assert b.views_fake.count("screen") == 1 and b.views_fake.count("stock") == 0
+    for _ in range(app_bridge.LOOKUPS_PER_WINDOW - 1):
+        assert b.handle(req("lookup", {"screen": "HOLDINGS"}))["ok"] is True
+    assert refused(b.handle(req("lookup", {"screen": "HOLDINGS"})), "Too many look-ups. Try again in a few minutes.")
 
 
 @pytest.mark.parametrize("symbol", ["sample", "A B", "../x", "X" * 21, "", 5, None, "É", ".A", "A/B", "A\n", ["A"]])
@@ -2823,6 +2840,7 @@ env.write_text(f"AUTO_TRADE=false\nGROWW_LIVE_ORDERS={'true' if live else 'false
 bridge = app_bridge.build(settings, dotenv=env)
 assert "trading_agent.groww" in sys.modules and "trading_agent.runner" in sys.modules, "the stop path is not loaded at build"
 start = set(sys.modules)
+bridge.views._spawn = lambda fn: fn()          # the background reads run here and now, so what they import is seen
 app_auth.add_device(settings.state_dir, "pixel")
 pub = base64.b64encode(ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
     serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode()
@@ -2832,6 +2850,7 @@ put("pair", {"pubkey": pub})
 bridge.tick(); bridge.drain(60)
 assert app_auth.confirm_key(settings.state_dir, "pixel", app_keys.fingerprint(pub), app_keys.fingerprint) == "confirmed"
 for kind, args in (("review", {"offer": "a1b2c3d4e5f6"}), ("reject", {"offer": "a1b2c3d4e5f6"}), ("lookup", {"symbol": "ITC"}),
+                   ("lookup", {"screen": "NIFTY50"}), ("lookup", {"screen": "HOLDINGS"}), ("lookup", {"screen": "DEALS"}),
                    ("approve", {"offer": "a1b2c3d4e5f6", "code": "c", "at": "2026-12-14T09:00:00Z", "sig": "s"}),
                    ("stop", {"cancel_gtt": True})):
     put(kind, args)
