@@ -62,6 +62,7 @@ class ActionClient {
     http.Client? client,
     this.pollEvery = const Duration(milliseconds: 500),
     this.giveUpAfter = const Duration(seconds: 15),
+    this.answerWithin = const Duration(seconds: 10),
   }) : _c = client ?? http.Client();
 
   final Uri actionsServer;
@@ -69,6 +70,9 @@ class ActionClient {
   final Future<String?> Function() secret;
   final Duration pollEvery;
   final Duration giveUpAfter;
+
+  /// The longest wait for the reply to the POST: once for its headers and once for its body.
+  final Duration answerWithin;
   final http.Client _c;
 
   Future<ActionResult> send(String kind, Map<String, Object?> body) async {
@@ -87,15 +91,22 @@ class ActionClient {
       ..headers['Authorization'] = 'Bearer $token'
       ..headers['Content-Type'] = 'application/json'
       ..body = jsonEncode(body);
-    final http.Response res;
+    final http.StreamedResponse head;
     try {
-      res = await http.Response.fromStream(
-        await _c.send(req).timeout(const Duration(seconds: 10)),
-      );
+      head = await _c.send(req).timeout(answerWithin);
     } on SocketException {
       return const CannotReach('Cannot reach the server');
     } on Exception {
       return const NoAnswer(''); // sent, or maybe sent: the answer was lost
+    }
+    final http.Response res;
+    try {
+      // its own limit: a body that stalls after the headers would otherwise be waited for without end
+      res = await http.Response.fromStream(head).timeout(answerWithin);
+    } on Exception {
+      return const NoAnswer(
+        '',
+      ); // the server had the request, whatever broke while it answered
     }
 
     final json = _object(res.body);
@@ -104,7 +115,15 @@ class ActionClient {
       case 202:
         final id = json?['request'];
         if (id is! String || !_idRe.hasMatch(id)) return const NoAnswer('');
-        return _wait(id);
+        // the polls count only the pauses between them, so reads that crawl are cut off here
+        var over = false;
+        return _wait(id, () => over).timeout(
+          giveUpAfter + answerWithin,
+          onTimeout: () {
+            over = true;
+            return NoAnswer(id);
+          },
+        );
       case 401:
         return const Unpaired();
       case 429:
@@ -122,9 +141,9 @@ class ActionClient {
     }
   }
 
-  Future<ActionResult> _wait(String id) async {
+  Future<ActionResult> _wait(String id, bool Function() over) async {
     var waited = Duration.zero;
-    while (waited <= giveUpAfter) {
+    while (waited <= giveUpAfter && !over()) {
       final r = await api.get('/v1/requests/$id');
       switch (r) {
         case Ok(:final value):

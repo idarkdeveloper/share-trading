@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -423,6 +425,62 @@ void main() {
       },
     );
 
+    testWidgets('a short absence leaves no time behind to lock on much later', (
+      t,
+    ) async {
+      var now = DateTime.utc(2026, 12, 14, 8);
+      final auth = FakeAuthenticator(result: false),
+          store = MemoryLeftAtStore();
+      await t.pumpWidget(gate(auth, () => now, store));
+      await away(t, (d) => now = now.add(d), const Duration(minutes: 1));
+      expect(find.text('inside'), findsOneWidget);
+      expect(store.value, isNull);
+      now = now.add(
+        const Duration(hours: 3),
+      ); // used all that time, then the notification shade is pulled down
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await t.pump();
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(auth.asked, 0);
+      expect(find.text('inside'), findsOneWidget);
+      // a real absence still locks
+      await away(t, (d) => now = now.add(d), const Duration(minutes: 6));
+      expect(find.text('Locked'), findsOneWidget);
+    });
+
+    testWidgets(
+      'leaving again while the return is checked keeps the time, so it still locks',
+      (t) async {
+        var now = DateTime.utc(2026, 12, 14, 8);
+        final store = SlowStore();
+        await t.pumpWidget(
+          gate(FakeAuthenticator(result: false), () => now, store),
+        );
+        await t.pumpAndSettle();
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await t.pump();
+        final left = store.value;
+        expect(left, isNotNull);
+        store.gate = Completer<void>();
+        t.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        ); // back, and the read is slow
+        await t.pump();
+        t.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.paused,
+        ); // gone again before it answers
+        store.gate!.complete();
+        store.gate = null;
+        await t.pump();
+        expect(store.value, left);
+        now = now.add(const Duration(minutes: 6));
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await t.pumpAndSettle();
+        expect(find.text('Locked'), findsOneWidget);
+      },
+    );
+
     testWidgets('a clock that went backwards locks', (t) async {
       final now = DateTime.utc(2026, 12, 14, 8);
       final store = MemoryLeftAtStore()..value = DateTime.utc(2026, 12, 14, 9);
@@ -461,4 +519,15 @@ void main() {
   test('prefs are mocked', () {
     SharedPreferences.setMockInitialValues({});
   });
+}
+
+/// Its reads can be held back.
+class SlowStore extends MemoryLeftAtStore {
+  Completer<void>? gate;
+  @override
+  Future<DateTime?> read() async {
+    final v = value;
+    await gate?.future;
+    return v;
+  }
 }

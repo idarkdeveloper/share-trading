@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -155,5 +156,67 @@ void main() {
     );
     expect(await c.send('stop', {}), isA<ac.CannotReach>());
     expect(f.posts, 0);
+  });
+
+  group('a reply that does not come to an end', () {
+    ac.ActionClient client(http.Client c) => ac.ActionClient(
+      actionsServer: Uri.parse('http://100.101.102.103:8789'),
+      api: ApiClient(
+        api: Uri.parse('http://100.101.102.103:8788'),
+        actions: Uri.parse('http://100.101.102.103:8789'),
+        secret: () async => _secret,
+        client: c,
+      ),
+      secret: () async => _secret,
+      client: c,
+      pollEvery: const Duration(milliseconds: 5),
+      giveUpAfter: const Duration(milliseconds: 60),
+      answerWithin: const Duration(milliseconds: 80),
+    );
+
+    test('a body that stalls after its headers is no answer, for Stop and Approve alike', () async {
+      for (final kind in ['stop', 'approve']) {
+        final body = StreamController<List<int>>()..add(utf8.encode('{"requ'));
+        addTearDown(body.close);
+        var posts = 0;
+        final c = client(
+          MockClient.streaming((r, _) async {
+            posts++;
+            return http.StreamedResponse(body.stream, 202);
+          }),
+        );
+        final r = await c.send(kind, {}).timeout(const Duration(seconds: 5));
+        expect(r, isA<ac.NoAnswer>(), reason: kind);
+        expect(posts, 1); // never sent again
+      }
+    });
+
+    test('a connection lost while the body comes in is no answer, not "cannot reach"', () async {
+      final c = client(
+        MockClient.streaming(
+          (r, _) async => http.StreamedResponse(
+            Stream<List<int>>.error(const SocketException('reset')),
+            202,
+          ),
+        ),
+      );
+      expect(await c.send('approve', {}), isA<ac.NoAnswer>());
+    });
+
+    test(
+      'reads for the result that stall are cut off, and the request id is kept',
+      () async {
+        final never = Completer<http.Response>();
+        final c = client(
+          MockClient(
+            (r) async => r.method == 'POST'
+                ? _j(202, {'request': _id})
+                : await never.future,
+          ),
+        );
+        final r = await c.send('stop', {}).timeout(const Duration(seconds: 5));
+        expect((r as ac.NoAnswer).requestId, _id);
+      },
+    );
   });
 }

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:app/theme/glass.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:app/data/services.dart';
 import 'package:app/home/holdings_page.dart';
@@ -367,6 +368,39 @@ void main() {
       expect(find.text('Top 3 holdings'), findsOneWidget);
       expect(find.text('Behaves like'), findsOneWidget);
       expect(find.textContaining('Sector and company-size'), findsOneWidget);
+    });
+
+    testWidgets('Put in versus now: the same holdings on both sides', (
+      t,
+    ) async {
+      await open(
+        t,
+        r: [
+          _h('AAA', value: 3000, pct: 0.01), // 10 at 90 each: 900 in
+          _h('BBB', value: 1000, pct: 0.01),
+          {
+            ..._h('NOPRICE', value: null),
+            'qty': 1000,
+            'avg_price': 90,
+          }, // 90,000 in, and in neither side
+        ],
+      );
+      await view(t, 'Allocation');
+      final card = find
+          .ancestor(
+            of: find.text('Put in versus now'),
+            matching: find.byType(Glass),
+          )
+          .first;
+      Finder inCard(String s) =>
+          find.descendant(of: card, matching: find.textContaining(s));
+      expect(inCard('50'), findsNWidgets(2)); // half each of what went in
+      expect(inCard('75'), findsOneWidget);
+      expect(inCard('25'), findsOneWidget);
+      expect(
+        inCard('Holdings with no price now are in neither'),
+        findsOneWidget,
+      );
     });
 
     testWidgets(

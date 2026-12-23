@@ -95,6 +95,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   bool _locked = false;
   bool _checking = true; // covered until the first check has decided
   bool _stopOpen = false; // the Stop panel on the locked screen
+  bool _away = false; // in the background right now
   bool _covered = false; // covered while the app is in the background
   late final LeftAtStore _store = widget.store ?? PrefsLeftAtStore();
 
@@ -120,10 +121,12 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
         () => _covered = true,
       ); // the app-switcher picture shows the cover, not the figures
     }
+    if (s == AppLifecycleState.paused) _away = true;
     if (s == AppLifecycleState.paused && !_locked && !_checking) {
       _store.write(_now()); // never moved forward while locked: the time away only grows until a good unlock
     }
     if (s == AppLifecycleState.resumed) {
+      _away = false;
       setState(() => _checking = true);
       _checkAway();
     }
@@ -150,12 +153,14 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       await _lock();
       return;
     }
-    if (mounted) {
-      setState(() {
-        _checking = false;
-        _covered = false;
-      });
-    }
+    // left again while this was read: that absence is still running, so its time stays and the return checks it
+    if (!mounted || _away) return;
+    setState(() {
+      _checking = false;
+      _covered = false;
+    });
+    // this absence is over: kept, its time would lock the app after any brief loss of focus much later
+    if (left != null) await _store.write(null);
   }
 
   Future<void> _lock() async {

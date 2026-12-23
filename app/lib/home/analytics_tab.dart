@@ -726,10 +726,14 @@ class _AllocationSection extends StatelessWidget {
     // the longest bar is the biggest holding; each bar's figure is still its true share of the whole
     final biggest = weightOf(byWeight.first, summary)!;
     final effective = effectiveHoldings(holdings, summary);
-    final investedTotal = holdings.fold<double>(
-      0,
-      (a, h) => a + (investedOf(h) ?? 0),
-    );
+    // both shares are of the same holdings, those with a price and a cost, or they could not be compared
+    var investedTotal = 0.0, nowTotal = 0.0;
+    for (final h in holdings) {
+      final v = numAt(h, 'value'), i = investedOf(h);
+      if (v == null || i == null) continue;
+      investedTotal += i;
+      nowTotal += v;
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -751,11 +755,12 @@ class _AllocationSection extends StatelessWidget {
               ),
           ],
         ),
-        if (investedTotal > 0)
+        if (investedTotal > 0 && nowTotal > 0)
           _Card(
             title: 'Put in versus now',
             icon: Icons.swap_horiz_rounded,
-            note: 'Each holding\'s share of what you invested, then its share of today\'s value. A rise means it has grown faster than the rest.',
+            note:
+                'Each holding\'s share of what you invested, then its share of today\'s value. A rise means it has grown faster than the rest.${unpricedWords(holdings) == null ? '' : ' Holdings with no price now are in neither.'}',
             children: [
               for (final h in top.take(5))
                 _line(
@@ -764,7 +769,7 @@ class _AllocationSection extends StatelessWidget {
                       ? 'Not available'
                       : _putInVersusNow(
                           investedOf(h)! / investedTotal,
-                          weightOf(h, summary)!,
+                          numAt(h, 'value')! / nowTotal,
                         ),
                 ),
             ],
