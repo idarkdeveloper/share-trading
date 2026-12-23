@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: planned 2026-12-22, after Part 1 was built and merged (PR #108). Tasks 1 to 4 are built (the client, the engine boundary test, the fixtures, the models) and Tasks 5 to 8 are built (Dismiss and Restore, the paper order of a card, the hand-offs, position size and trade cost: see "Found while building (Tasks 5 to 8)"); Task 9 (the pictures, the folder, the roadmap) is not started, and the owner has not looked at the pages. The calls below are mine; the owner can change any of them before or during the build.
+Status: planned 2026-12-22, after Part 1 was built and merged (PR #108). Tasks 1 to 4 are built (the client, the engine boundary test, the fixtures, the models) and Tasks 5 to 8 are built (Dismiss and Restore, the paper order of a card, the hand-offs, position size and trade cost: see "Found while building (Tasks 5 to 8)"); Task 9 (the pictures, the folder, the roadmap) is built (see "Found while building (Task 9)"). Part 2 is built, not approved: the owner has not looked at the pages (`docs/design/rebuild/stage9b-2/`). The calls below are mine; the owner can change any of them before or during the build.
 
 **Goal:** the second of stage 9b's four parts (`2026-12-22-rebuild-9b-practice-side.md`): the things on today's dashboard that sit between research and the practice order. After it, the old page has nothing in this area that the new shell lacks.
 
@@ -53,6 +53,15 @@ Status: planned 2026-12-22, after Part 1 was built and merged (PR #108). Tasks 1
 - **"Position size" on the look-up card fills the box and moves the focus to "Work out size"; it does not ask.** On the Live address with real orders on, a size read can build the Groww connection, so the read stays one explicit press.
 - **In the offline sample (`--demo`) the Live state says `page: "demo"`,** so a Live-view size there reads "Sized on the Live account: which account that is could not be read." Correct by the model's rule (it claims nothing it cannot read), but worth the owner's eye; the real Live address says `page: "live"`.
 - Looked at in a real browser (the offline sample, 1280 and 390 px, dark theme): the cards with Dismiss, a dismiss and its restore, the Dismissed list opening, both tools with a result and with a refused input, the look-up card's links and Position size, the drawer's links and last line, "Use in paper order" filling the form with the PRACTICE chip showing, a refresh filling nothing, a bad link, the paper buttons, the dialog and a filled paper buy, the practice size. Nothing scrolled sideways and no control was under 44 px. Not looked at: "the list changed", "Not known", the stopped state, the filter question, 1024 and 768 px, the light theme (the harness covers the first four).
+
+## Found while building (Task 9, 2026-12-23)
+
+- **`node tools/next_check.js --stage9b2`** drives fifteen states at 1440, 1024, 768 and 390 px from the fixtures (60 pages) and, with `--shots`, writes 48 pictures (4.4 MB) to `docs/design/rebuild/stage9b-2/`. Its README lists each picture, what is checked, what was not seen in a browser and the oddities. `tests/test_next_stage9b2_folder.py` holds the folder and the tool together; `tests/test_next_shots_guard.py` has the new folder in every byte-for-byte comparison and a real narrowed run of its own.
+- **Every send is one the state was meant to make.** A POST is answered only at an address of the client's own `RESEARCH_POSTS` (Live side) or `PRACTICE_POSTS` (under `/demo`) and only when the state has an answer for it; path and body are compared. In the whole run: one dismiss, one restore, one practice order.
+- **The hand-off links were followed in the browser** ("Use in paper order", the drawer's "Practice sell", the address itself): Portfolio in Practice with the badge, the form filled once, the cursor in the box, the parameters gone from the address, the drawer closed, nothing sent; a refresh fills nothing.
+- **No page defect was found** at 1024 and 768 px or in the states not looked at before ("the list changed", the stopped state). There is no light theme to look at: the new shell is dark only (`color-scheme: dark`).
+- **The stage 6 browser check had gone stale** when Tasks 5 to 8 changed AI research: `--stage6` failed with 254 lines, all from five of its own assumptions (the page has four sections, no control beyond the look-up's, no link, the old "Dismiss and restore stay on the current dashboard" line, every drawer link leaves the site). Those five now allow exactly what Part 2 added, by selector; nothing else in that mode changed and it passes again. The stage 6 pictures were not remade.
+- **Not driven in a browser:** "Not known", "Not changed: the list had moved", the filter question from a card, a paper sell confirmed, a dismiss in the Practice view, a size on the real Groww account, a real dashboard. The Node harness covers the first five.
 
 ## Calls made
 
@@ -124,11 +133,11 @@ Status: planned 2026-12-22, after Part 1 was built and merged (PR #108). Tasks 1
 
 - [x] The two tools (P5, P6); "Position size" on the look-up card fills the tool; "Use in paper order" on a result.
 
-### Task 9: Pictures, the folder and the roadmap
+### Task 9: Pictures, the folder and the roadmap (built 2026-12-23)
 
 **Files:** `tools/next_check.js` (`--stage9b2`), `tests/test_next_shots_guard.py`, new folder test, `docs/design/rebuild/stage9b-2/`, the roadmap.
 
-- [ ] Each state at 1440, 1024, 768 and 390: a card with Dismiss; the dismissed list; "the list changed"; a card with Paper buy and its dialog; the filled form after a hand-off; size (result, will not size); cost. README with "Known limits"; nothing approved.
+- [x] Each state at 1440, 1024, 768 and 390: a card with Dismiss; the dismissed list; "the list changed"; a card with Paper buy and its dialog; the filled form after a hand-off; size (result, will not size); cost. README with "Known limits"; nothing approved. (Built 2026-12-23; "after a restore" and the stopped state are pictured at 1440 and 390 only.)
 - [ ] The owner looks at the pages before the roadmap says more than "Built".
 
 ## What Part 2 does not do
