@@ -156,7 +156,7 @@ def test_research_stock_fixture_shapes_are_the_engines_shapes(tmp_path):
     assert fx["lookup_band"]["filters_note"].startswith("filter data unavailable")
     st = fx["stock"]
     assert set(st) == {"ticker", "exchange", "name", "fund", "price", "week52", "fundamentals", "fetched_at", "error", "errors"} and isinstance(st["fetched_at"], float)
-    assert set(st["price"]) == {"last", "open", "prev_close", "day_low", "day_high", "volume", "change", "change_pct"}
+    assert set(st["price"]) == {"last", "open", "prev_close", "day_low", "day_high", "volume", "change", "change_pct", "at"}
     assert {"market_cap_text", "pe", "industry_pe", "pb", "eps", "roe", "dividend_yield", "debt_to_equity", "book_value", "face_value"} <= set(st["fundamentals"])
     assert set(fx["candles"]["6M"]) == set(build_candles("SAMPLE-A", "6M", [], None)) - {"error"} and all(set(b) == {"time", "open", "high", "low", "close", "volume"} for b in fx["candles"]["6M"]["bars"])
     assert fx["candles_empty"]["error"] == "price history unavailable" and fx["candles_empty"]["bars"] == []
