@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/services.dart';
@@ -5,6 +7,7 @@ import '../data/json_read.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/mode_badge.dart';
 import '../stop/stop_sheet.dart';
 import 'floating_dock.dart';
 import 'home_header.dart';
@@ -20,19 +23,58 @@ class AppShell extends StatefulWidget {
     required this.onPairAgain,
     this.onSearch,
     this.initialIndex = 0,
+    this.rereadEvery = const Duration(minutes: 1),
   });
   final List<Widget> pages; // Home, Ideas, Practice, More
   final VoidCallback onPairAgain;
   final VoidCallback? onSearch;
   final int initialIndex;
 
+  /// How often the mode and the offers are read again while the app is open.
+  final Duration rereadEvery;
+
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late int _i = widget.initialIndex;
   bool _started = false;
+  Timer? _reread;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _startReading();
+  }
+
+  @override
+  void dispose() {
+    _reread?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// The mode says whether orders can be placed and the offers what waits: neither may quietly grow old on the screen.
+  void _startReading() {
+    _reread?.cancel();
+    _reread = Timer.periodic(widget.rereadEvery, (_) {
+      if (!mounted) return;
+      final sv = ServicesScope.of(context);
+      sv.mode.refresh();
+      sv.offers.refresh();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.paused) _reread?.cancel();
+    if (s == AppLifecycleState.resumed && mounted) {
+      ServicesScope.of(context).refreshAll();
+      _startReading();
+    }
+  }
 
   @override
   void didUpdateWidget(AppShell old) {
@@ -70,6 +112,7 @@ class _AppShellState extends State<AppShell> {
               );
             }
             final m = sv.mode.state.data;
+            final doubt = modeDoubt(sv.mode.state, sv.now());
             return Stack(
               children: [
                 SafeArea(
@@ -81,11 +124,13 @@ class _AppShellState extends State<AppShell> {
                           badge: strAt(m, 'badge') ?? 'unknown',
                           modeText: strAt(m, 'text') ?? 'Mode not known',
                           portfolio: sv.portfolio.state,
+                          doubt: doubt,
                           onSearch: widget.onSearch,
                           onStop: () => showStopSheet(context),
                         )
                       else
                         TopBar(
+                          doubt: doubt,
                           badge: strAt(m, 'badge') ?? 'unknown',
                           modeText: strAt(m, 'text') ?? 'Mode not known',
                           onSearch: widget.onSearch,

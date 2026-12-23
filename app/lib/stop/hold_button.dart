@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/tokens.dart';
@@ -22,18 +24,18 @@ class HoldButton extends StatefulWidget {
 
 class _HoldButtonState extends State<HoldButton>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: widget.hold)
-        ..addStatusListener((s) {
-          if (s == AnimationStatus.completed && !_fired) {
-            _fired = true;
-            widget.onHeld();
-          }
-        });
+  // the filling bar only: with animations off Android runs it 20 times faster, so it must never decide when to fire
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: widget.hold,
+    animationBehavior: AnimationBehavior.preserve,
+  );
+  Timer? _timer; // decides: real time, whatever the animation settings
   bool _fired = false;
 
   @override
   void dispose() {
+    _timer?.cancel();
     _c.dispose();
     super.dispose();
   }
@@ -42,9 +44,16 @@ class _HoldButtonState extends State<HoldButton>
     if (!widget.enabled) return;
     _fired = false;
     _c.forward(from: 0);
+    _timer?.cancel();
+    _timer = Timer(widget.hold, () {
+      if (_fired || !mounted || !widget.enabled) return;
+      _fired = true;
+      widget.onHeld();
+    });
   }
 
   void _up() {
+    _timer?.cancel();
     if (!_fired) _c.reset();
   }
 

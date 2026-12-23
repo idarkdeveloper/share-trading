@@ -24,6 +24,7 @@ class PairingController extends ChangeNotifier {
     this.pollEvery = const Duration(seconds: 1),
     this.pollFor = const Duration(seconds: 15),
     Future<void> Function(Duration)? sleep,
+    this.onCode,
   }) : _sleep = sleep ?? Future<void>.delayed;
 
   final PairLink link;
@@ -33,6 +34,9 @@ class PairingController extends ChangeNotifier {
   final Duration pollEvery;
   final Duration pollFor;
   final Future<void> Function(Duration) _sleep;
+
+  /// Saves the connection and the code before the code is shown.
+  final Future<void> Function(PairLink link, String fingerprint)? onCode;
 
   PairPhase phase = PairPhase.ask;
   String? fingerprint; // computed here, never taken from the server
@@ -128,6 +132,7 @@ class PairingController extends ChangeNotifier {
             fingerprint = null;
             return _go(PairPhase.mismatch, why: mismatchWarning);
           }
+          await onCode?.call(link, fingerprint!);
           return _go(PairPhase.showCode);
         case NotReady():
           await _sleep(pollEvery);

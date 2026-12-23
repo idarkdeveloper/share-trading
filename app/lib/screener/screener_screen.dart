@@ -187,6 +187,7 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
       RefusedByServer(:final sentence) => sentence,
       ServerBusy() => 'The server is busy; try again in a moment.',
       CannotReach(:final why) => why,
+      UnknownOutcome(:final sentence) => sentence,
       NoAnswer() => 'The server has not answered yet.',
       Unpaired() => 'This phone is no longer paired.',
     };

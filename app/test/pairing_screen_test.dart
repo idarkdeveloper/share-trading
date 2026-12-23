@@ -4,8 +4,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:app/app.dart';
 import 'package:app/data/api_client.dart';
+import 'package:app/data/cache.dart';
+import 'package:app/data/connection_store.dart';
 import 'package:app/data/secret_store.dart';
+import 'package:app/more/settings.dart';
 import 'package:app/pairing/pair_link.dart';
 import 'package:app/pairing/pairing_controller.dart';
 import 'package:app/pairing/pairing_screen.dart';
@@ -253,6 +258,82 @@ void main() {
       expect(c.phase, PairPhase.failed);
       expect(c.failure, contains('app-device add'));
       expect(await s.read(), isNull);
+    },
+  );
+
+  test(
+    'the code is saved before it is shown, and forgotten with the pairing',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final s = MemorySecretStore(),
+          k = FakeDeviceKey(),
+          conn = ConnectionStore();
+      late PairingController c;
+      PairPhase? whenSaved;
+      c = PairingController(
+        link: parsePairLink(_link)!,
+        secrets: s,
+        key: k,
+        api: _api(s, Server()),
+        sleep: (_) async {},
+        onCode: (link, code) async {
+          whenSaved = c.phase;
+          await conn.saveCode(code);
+        },
+      );
+      await c.pair();
+      expect(whenSaved, PairPhase.working);
+      expect(c.phase, PairPhase.showCode);
+      expect(await conn.code(), FakeDeviceKey.fingerprint);
+      expect(await conn.codeWaiting(), isTrue);
+      await conn.clear();
+      expect(await conn.code(), isNull);
+      expect(await conn.codeWaiting(), isFalse);
+    },
+  );
+
+  testWidgets(
+    'closed by Android while the code shows: the app opens on the code again, and More keeps it',
+    (t) async {
+      setScreen(t, const Size(390, 3000));
+      SharedPreferences.setMockInitialValues({});
+      final conn = ConnectionStore();
+      await conn.save((
+        api: Uri.parse('http://100.101.102.103:8788'),
+        actions: Uri.parse('http://100.101.102.103:8789'),
+        name: 'pixel',
+      ));
+      await conn.saveCode('af59 77fa c67a f50a');
+      Widget app() => ShareTradeApp(
+        key: UniqueKey(),
+        platform: Platform(
+          secrets: MemorySecretStore(_secret),
+          key: FakeDeviceKey(),
+          cache: MemoryCache(),
+          connection: conn,
+          settings: AppSettings(),
+          authenticator: FakeAuthenticator(),
+          dictation: FakeDictation(null),
+        ),
+      );
+      await t.pumpWidget(app());
+      await t.pumpAndSettle();
+      expect(
+        find.text('app-device confirm pixel af59 77fa c67a f50a'),
+        findsOneWidget,
+      );
+      await t.tap(find.text('Continue'));
+      await t.pumpAndSettle();
+      expect(await conn.codeWaiting(), isFalse);
+      await t.pumpWidget(app()); // opened once more: straight in
+      await t.pumpAndSettle();
+      expect(find.text('Continue'), findsNothing);
+      await t.tap(find.bySemanticsLabel('More'));
+      await t.pumpAndSettle();
+      expect(
+        find.text('app-device confirm pixel af59 77fa c67a f50a'),
+        findsOneWidget,
+      );
     },
   );
 }

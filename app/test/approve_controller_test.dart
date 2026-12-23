@@ -2,7 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:app/approve/approve_controller.dart';
+import 'package:app/approve/order_outcome.dart';
 import 'package:app/approve/pending_store.dart';
+import 'package:app/more/app_lock.dart' show approvalsUnderWay;
 import 'package:app/data/services.dart';
 
 import 'fakes.dart';
@@ -28,7 +30,7 @@ Map<String, dynamic> _offer({
   'created_at': '2026-12-14T07:50:00+00:00',
   'expires_at': expires ?? '2026-12-14T08:30:00+00:00',
   'headline': 'Sample reason',
-  'filled': false,
+  'filled': 0,
 };
 
 Map<String, dynamic> _review({
@@ -335,4 +337,195 @@ void main() {
       expect(r.c.message, 'Approving is not available in this mode.');
     },
   );
+
+  const serverUnknown =
+      'Not known whether the order reached Groww. Check the Groww app now. It will not be sent again.';
+
+  test('an answer that says "unknown" is never a success, keeps its sentence and the sent mark', () async {
+    final r = await rig(
+      approveResult: {
+        'ok': false,
+        'kind': 'approve',
+        'unknown': serverUnknown,
+        'offer': _offer(status: 'unknown', mode: 'live'),
+      },
+    );
+    await r.c.load();
+    await r.c.approve();
+    expect(r.c.state, ApproveState.unknown);
+    expect(r.c.message, serverUnknown);
+    expect(await r.pending.sentRequestFor(_id), isNotNull);
+    await Future<void>.delayed(
+      const Duration(milliseconds: 60),
+    ); // the automatic checks: the list still says pending
+    expect(r.c.state, ApproveState.unknown);
+    expect(r.c.message, serverUnknown);
+    await r.c.approve();
+    await r.c.load(); // opened again: it looks, and never reviews or sends
+    expect(r.posts('approve'), 1);
+    expect(r.posts('review'), 1);
+    expect(await r.pending.sentRequestFor(_id), isNotNull);
+  });
+
+  test('an answer with neither yes nor no is unknown, not placed', () async {
+    final r = await rig(approveResult: {'ok': false, 'kind': 'approve'});
+    await r.c.load();
+    await r.c.approve();
+    expect(r.c.state, ApproveState.unknown);
+    expect(await r.pending.sentRequestFor(_id), isNotNull);
+  });
+
+  test('filled, part filled, cancelled and still open are told apart, always with real or practice', () {
+    Map<String, dynamic> o(
+      String status,
+      Object? filled, {
+      String mode = 'live',
+    }) => {
+      ..._offer(status: status, mode: mode, qty: 10),
+      'filled': filled,
+      'fill_price': 101.5,
+    };
+    expect(orderWordsFor(o('done', 10)).title, 'Real order filled');
+    expect(
+      orderWordsFor(o('done', 10, mode: 'dry')).title,
+      'Practice order filled',
+    );
+    expect(
+      orderWordsFor(o('done', 10)).detail,
+      contains('All 10 shares at ₹101.50'),
+    );
+    expect(orderWordsFor(o('done', 3)).title, 'Real order part filled');
+    expect(orderWordsFor(o('done', 3)).detail, contains('3 of 10 shares'));
+    expect(orderWordsFor(o('done', 0)).title, 'Real order cancelled');
+    expect(orderWordsFor(o('done', 0)).detail, contains('Nothing filled'));
+    expect(
+      orderWordsFor(o('placed', 0)).title,
+      'Real order placed, not filled yet',
+    );
+    expect(
+      orderWordsFor(o('placed', 4)).title,
+      'Real order part filled so far',
+    );
+    // not a number: the server did not say, and that is what it says
+    for (final v in [true, null, 'x']) {
+      expect(
+        orderWordsFor(o('done', v)).detail,
+        contains('did not say'),
+        reason: '$v',
+      );
+    }
+    expect(modeWords(null), contains('did not say'));
+  });
+
+  test('checkStatus reads placed and unknown, and an older list never takes back the answer', () async {
+    final r = await rig(
+      approveResult: {
+        'ok': true,
+        'kind': 'approve',
+        'offer': {..._offer(status: 'placed', mode: 'live'), 'filled': 0},
+      },
+    );
+    await r.c.load();
+    await r.c.approve();
+    expect(r.c.state, ApproveState.placed);
+    expect(
+      await r.pending.sentRequestFor(_id),
+      isNotNull,
+    ); // still open: opening it again must look, not review
+    await r.c.checkStatus(); // the list still has the row from before: pending
+    expect(r.c.state, ApproveState.placed);
+    r.srv.routes['/v1/offers'] = (
+      200,
+      {
+        ...sampleOffers(),
+        'recent': [
+          {..._offer(status: 'done', mode: 'live'), 'filled': 2},
+        ],
+      },
+    );
+    await r.c.checkStatus();
+    expect(orderWordsFor(r.c.order).title, 'Real order filled');
+    expect(await r.pending.sentRequestFor(_id), isNull);
+
+    final u = await rig(
+      pending: MemoryPendingStore()..data[_id] = 'sent',
+      open: [_offer(status: 'unknown', mode: 'live')],
+    );
+    await u.c.load();
+    expect(u.c.state, ApproveState.unknown);
+    expect(u.c.message, contains('Check the Groww app now'));
+  });
+
+  test('an offer newer than the list this phone has is found by reading the list again first', () async {
+    final r = await rig(open: []);
+    r.srv.routes['/v1/offers'] = (200, sampleOffers(open: [_offer()]));
+    await r.c.load();
+    expect(r.c.state, ApproveState.ready);
+  });
+
+  test('not in the list: nothing is signed, it can be reviewed again, and the match is still demanded', () async {
+    final r = await rig(open: []);
+    await r.c.load();
+    expect(r.c.state, ApproveState.cannotApprove);
+    expect(r.c.message, notListedSentence);
+    expect(r.c.canReviewAgain, isTrue);
+    await r.c.approve();
+    expect(r.key.signed, isEmpty);
+    r.srv.routes['/v1/offers'] = (
+      200,
+      sampleOffers(open: [_offer(qty: 3)]),
+    ); // listed now, but not what would be signed
+    await r.c.load();
+    expect(r.c.message, mismatchSentence);
+    r.srv.routes['/v1/offers'] = (200, sampleOffers(open: [_offer()]));
+    await r.c.load();
+    expect(r.c.state, ApproveState.ready);
+  });
+
+  test(
+    'a wrong phone clock says to check the clock and signs nothing',
+    () async {
+      for (final (off, word) in [(12, 'ahead of'), (-12, 'behind')]) {
+        final r = await rig();
+        r.srv.routes['/v1/offers'] = (
+          200,
+          {
+            ...sampleOffers(open: [_offer()]),
+            // the phone reads sampleNow; the server's own file time and age put the server [off] minutes away from it
+            'as_of': istStamp(Duration(minutes: off + 1)),
+            'age_s': 60,
+          },
+        );
+        await r.c.load();
+        expect(r.c.state, ApproveState.cannotApprove, reason: '$off');
+        expect(r.c.message, contains('12 minutes $word'));
+        expect(r.c.message, contains('Check the clock'));
+        await r.c.approve();
+        expect(r.key.signed, isEmpty);
+        expect(r.posts('approve'), 0);
+      }
+    },
+  );
+
+  test('an approval the server could not verify adds the clock hint', () async {
+    final r = await rig(
+      approveResult: {
+        'ok': false,
+        'refused': 'The approval could not be verified.',
+      },
+    );
+    await r.c.load();
+    await r.c.approve();
+    expect(r.c.state, ApproveState.refused);
+    expect(r.c.hint, contains('check the clock'));
+  });
+
+  test('an approval under way is counted only while it runs', () async {
+    final r = await rig();
+    await r.c.load();
+    final f = r.c.approve();
+    expect(approvalsUnderWay.value, 1);
+    await f;
+    expect(approvalsUnderWay.value, 0);
+  });
 }

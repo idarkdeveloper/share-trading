@@ -24,6 +24,7 @@ import 'search/dictation.dart';
 import 'search/search_screen.dart';
 import 'shell/app_shell.dart';
 import 'stock/stock_screen.dart';
+import 'stop/stop_sheet.dart';
 import 'theme/glass.dart';
 import 'theme/tokens.dart';
 
@@ -70,6 +71,8 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
   bool _ready = false;
   bool _demo = false; // sample data only: no server, no secret, nothing saved
   int _tab = 0;
+  String? _code; // this phone's code for the server
+  bool _codeWaiting = false; // it was on the screen when the app was closed
   final _shellKey = GlobalKey();
 
   Platform get p => widget.platform;
@@ -97,6 +100,8 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
     if (c != null && secret != null && secret.isNotEmpty) {
       _conn = c;
       _sv = _build(c);
+      _code = await p.connection.code();
+      _codeWaiting = _code != null && await p.connection.codeWaiting();
     }
     if (mounted) setState(() => _ready = true);
   }
@@ -151,9 +156,25 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
     );
   });
 
+  Connection _connOf(PairLink link) =>
+      (api: link.api, actions: link.server, name: link.name);
+
+  /// Before the code is on the screen, so closing the app then loses nothing.
+  Future<void> _saveCode(PairLink link, String fingerprint) async {
+    await p.connection.save(_connOf(link));
+    await p.connection.saveCode(fingerprint);
+    _code = fingerprint;
+  }
+
+  Future<void> _codeSeen() async {
+    await p.connection.codeSeen();
+    if (mounted) setState(() => _codeWaiting = false);
+  }
+
   Future<void> _paired(PairLink link) async {
-    final c = (api: link.api, actions: link.server, name: link.name);
+    final c = _connOf(link);
     await p.connection.save(c);
+    await p.connection.codeSeen();
     setState(() {
       _conn = c;
       _sv = _build(c);
@@ -171,6 +192,8 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
     setState(() {
       _sv = null;
       _conn = null;
+      _code = null;
+      _codeWaiting = false;
       _demo = false;
     });
   }
@@ -194,6 +217,7 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
             serverHost: _conn!.api.host,
             onUnpair: _unpair,
             onOpenStock: _openStock,
+            phoneCode: _demo ? null : _code,
           ),
         ],
       ),
@@ -216,6 +240,9 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
           final gate = AppLockGate(
             lockMinutes: p.settings.lockMinutes,
             authenticator: p.authenticator,
+            stop: _sv == null
+                ? null
+                : (close) => StopSheet(onClose: close, brief: true),
             child: child!,
           );
           final sv = _sv;
@@ -231,12 +258,24 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
                     secrets: p.secrets,
                     key_: p.key,
                     onPaired: _paired,
+                    onCode: _saveCode,
                     onTryDemo: _startDemo,
                     apiFor: (l) => ApiClient(
                       api: l.api,
                       actions: l.server,
                       secret: p.secrets.read,
                     ),
+                  ),
+                ),
+              )
+            : _codeWaiting
+            ? AppGround(
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: CodeAgainScreen(
+                    name: _conn!.name,
+                    fingerprint: _code!,
+                    onContinue: _codeSeen,
                   ),
                 ),
               )

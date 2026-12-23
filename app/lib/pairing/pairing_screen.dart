@@ -19,7 +19,11 @@ class PairingScreen extends StatefulWidget {
     required this.onPaired,
     this.scan,
     this.onTryDemo,
+    this.onCode,
   });
+
+  /// Saves the connection and the code before the code is shown (see PairingController.onCode).
+  final Future<void> Function(PairLink link, String fingerprint)? onCode;
   final SecretStore secrets;
   final DeviceKey key_;
   final ApiClient Function(PairLink link) apiFor;
@@ -60,6 +64,7 @@ class _PairingScreenState extends State<PairingScreen> {
         secrets: widget.secrets,
         key: widget.key_,
         api: widget.apiFor(link),
+        onCode: widget.onCode,
       )..addListener(() => setState(() {}));
     });
   }
@@ -161,31 +166,7 @@ class _PairingScreenState extends State<PairingScreen> {
         ];
       case PairPhase.showCode:
         return [
-          _title('Type this code on the server'),
-          const SizedBox(height: 12),
-          Semantics(
-            label: 'Code ${c.fingerprint}',
-            child: ExcludeSemantics(
-              child: Text(
-                c.fingerprint!,
-                style: const TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w700,
-                  color: Tokens.text,
-                  letterSpacing: 1.5,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          SelectableText(
-            c.confirmCommand,
-            style: const TextStyle(fontSize: 14, color: Tokens.text),
-          ),
-          const SizedBox(height: 12),
-          _body(
-            'Type the code shown HERE, never one copied from the server. Until you do, this phone can look and stop but cannot approve.',
-          ),
+          PhoneCode(name: c.link.name, fingerprint: c.fingerprint!),
           const SizedBox(height: 16),
           _button('Continue', () => widget.onPaired(c.link)),
         ];
@@ -238,6 +219,92 @@ class _PairingScreenState extends State<PairingScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: _content(),
+        ),
+      ),
+    ),
+  );
+}
+
+/// This phone's code and the command to type on the server.
+class PhoneCode extends StatelessWidget {
+  const PhoneCode({super.key, required this.name, required this.fingerprint});
+  final String name, fingerprint;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        'Type this code on the server',
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+          color: Tokens.text,
+        ),
+      ),
+      const SizedBox(height: 12),
+      Semantics(
+        label: 'Code $fingerprint',
+        child: ExcludeSemantics(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              fingerprint,
+              style: const TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w700,
+                color: Tokens.text,
+                letterSpacing: 1.5,
+              ),
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+      SelectableText(
+        'app-device confirm $name $fingerprint',
+        style: const TextStyle(fontSize: 14, color: Tokens.text),
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'Type the code shown HERE, never one copied from the server. Until you do, this phone can look and stop but cannot approve.',
+        style: TextStyle(fontSize: 14, color: Tokens.muted, height: 1.4),
+      ),
+    ],
+  );
+}
+
+/// The code again, after Android closed the app while it was showing.
+class CodeAgainScreen extends StatelessWidget {
+  const CodeAgainScreen({
+    super.key,
+    required this.name,
+    required this.fingerprint,
+    required this.onContinue,
+  });
+  final String name, fingerprint;
+  final VoidCallback onContinue;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Glass(
+        dense: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            PhoneCode(name: name, fingerprint: fingerprint),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: Tokens.minTouch + 4,
+              child: FilledButton(
+                onPressed: onContinue,
+                child: const Text('Continue'),
+              ),
+            ),
+          ],
         ),
       ),
     ),

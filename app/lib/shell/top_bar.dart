@@ -12,9 +12,11 @@ class TopBar extends StatelessWidget {
     required this.modeText,
     this.onSearch,
     this.onStop,
+    this.doubt,
   });
   final String badge;
   final String modeText;
+  final String? doubt;
   final VoidCallback? onSearch;
   final VoidCallback? onStop;
 
@@ -27,7 +29,7 @@ class TopBar extends StatelessWidget {
         Expanded(
           child: Align(
             alignment: Alignment.centerLeft,
-            child: ModeBadge(badge: badge, text: modeText),
+            child: ModeBadge(badge: badge, text: modeText, doubt: doubt),
           ),
         ),
         if (onSearch != null)

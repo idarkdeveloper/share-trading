@@ -6,6 +6,7 @@ import 'package:app/data/services.dart';
 import 'package:app/more/app_lock.dart';
 import 'package:app/more/more_screen.dart';
 import 'package:app/more/unpair.dart';
+import 'package:app/stop/stop_sheet.dart';
 import 'package:app/theme/glass.dart';
 
 import 'fakes.dart';
@@ -153,6 +154,53 @@ void main() {
     expect(find.text('This app'), findsOneWidget);
   });
 
+  testWidgets('"not stopped" is said only when the server has just said so', (
+    t,
+  ) async {
+    const calm = 'Trading is not stopped.';
+    Map<String, (int, Object)> routes(Object mode, [int code = 200]) =>
+        standardRoutes()
+          ..['/v1/system'] = (200, sampleSystem())
+          ..['/v1/mode'] = (code, mode);
+
+    await _open(t, server: FakeServer(routes(sampleMode())));
+    expect(find.text(calm), findsOneWidget);
+
+    for (final (why, r) in [
+      (
+        'stopped by the mode, whatever the health page says',
+        routes(sampleMode(badge: 'stopped', text: 'Stopped.')),
+      ),
+      (
+        'mode not known',
+        routes(sampleMode(badge: 'unknown', text: 'Mode not known')),
+      ),
+      ('no answer', routes({'error': 'no data yet'}, 503)),
+      (
+        'an old file',
+        routes({
+          ...sampleMode(),
+          'as_of': istStamp(const Duration(hours: 5)),
+          'age_s': 18000,
+        }),
+      ),
+    ]) {
+      await t.pumpWidget(const SizedBox());
+      await _open(t, server: FakeServer(r));
+      expect(find.text(calm), findsNothing, reason: why);
+      expect(
+        find.text(why.startsWith('stopped') ? 'STOPPED' : 'NOT KNOWN'),
+        findsOneWidget,
+        reason: why,
+      );
+    }
+    // health says stopped while the mode does not: stopped wins
+    await t.pumpWidget(const SizedBox());
+    await _open(t, system: sampleSystem(halted: true));
+    expect(find.text(calm), findsNothing);
+    expect(find.text('STOPPED'), findsOneWidget);
+  });
+
   group('lock after idle', () {
     Future<void> away(
       WidgetTester t,
@@ -171,8 +219,13 @@ void main() {
       DateTime Function() now,
       LeftAtStore s, {
       int minutes = 5,
+      AppServices? services,
     }) => wrap(
+      services: services,
       AppLockGate(
+        stop: services == null
+            ? null
+            : (close) => StopSheet(onClose: close, brief: true),
         lockMinutes: minutes,
         authenticator: a,
         now: now,
@@ -293,6 +346,80 @@ void main() {
         await t.pump();
         now = now.add(const Duration(minutes: 1));
         expect(store.value, first); // not moved forward by a pause while locked
+      },
+    );
+
+    testWidgets(
+      'an approval under way is not locked over, but a long absence still locks',
+      (t) async {
+        var now = DateTime.utc(2026, 12, 14, 8);
+        final auth = FakeAuthenticator(result: false);
+        addTearDown(() => approvalsUnderWay.value = 0);
+        await t.pumpWidget(
+          gate(auth, () => now, MemoryLeftAtStore(), minutes: 1),
+        );
+        approvalsUnderWay.value = 1; // Android's fingerprint window is up
+        await away(t, (d) => now = now.add(d), const Duration(seconds: 90));
+        expect(find.text('inside'), findsOneWidget);
+        expect(auth.asked, 0);
+        await away(t, (d) => now = now.add(d), const Duration(minutes: 3));
+        expect(find.text('Locked'), findsOneWidget);
+        approvalsUnderWay.value = 0;
+      },
+    );
+
+    testWidgets('without an approval the same 90 seconds locks', (t) async {
+      var now = DateTime.utc(2026, 12, 14, 8);
+      await t.pumpWidget(
+        gate(
+          FakeAuthenticator(result: false),
+          () => now,
+          MemoryLeftAtStore(),
+          minutes: 1,
+        ),
+      );
+      await away(t, (d) => now = now.add(d), const Duration(seconds: 90));
+      expect(find.text('Locked'), findsOneWidget);
+    });
+
+    testWidgets(
+      'trading can be stopped from the locked screen, which stays locked and names no order',
+      (t) async {
+        setScreen(t, const Size(390, 900));
+        var now = DateTime.utc(2026, 12, 14, 8);
+        final srv = FakeServer(standardRoutes())
+          ..result = {
+            'ok': true,
+            'summary': 'Trading HALTED.\nOpen orders that could not be cancelled: 1.\nNOT cancelled: BUY 2 SAMPLEA',
+          };
+        await t.pumpWidget(
+          gate(
+            FakeAuthenticator(result: false),
+            () => now,
+            MemoryLeftAtStore(),
+            services: srv.services(),
+          ),
+        );
+        await away(t, (d) => now = now.add(d), const Duration(minutes: 6));
+        await t.tap(find.text('Stop'));
+        await t.pumpAndSettle();
+        final g = await t.startGesture(
+          t.getCenter(find.text('Hold for 2 seconds to stop')),
+        );
+        await t.pump(const Duration(milliseconds: 2100));
+        await g.up();
+        await t.pumpAndSettle();
+        expect(srv.posts.single.$1, '/v1/stop');
+        expect(
+          find.textContaining('something was left undone'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('SAMPLEA'), findsNothing);
+        expect(find.text('inside'), findsNothing);
+        await t.ensureVisible(find.text('Close'));
+        await t.tap(find.text('Close'));
+        await t.pumpAndSettle();
+        expect(find.text('Locked'), findsOneWidget);
       },
     );
 

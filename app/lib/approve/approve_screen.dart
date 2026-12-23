@@ -106,6 +106,29 @@ class _ApproveScreenState extends State<ApproveScreen> {
   }
 }
 
+/// The worst price an approval can lead to: the highest for a buy, the lowest for a sell. The server's own figure when the
+/// review carries it (`limit_bound`); else worked out from its usual limits (the price may move 1% from the offer, and a
+/// real order's limit is 0.5% beyond the price at that moment).
+({double price, bool exact})? priceBound(
+  Json? offer,
+  Json? review, {
+  required bool buy,
+  required bool dry,
+}) {
+  final exact = numAt(review, 'limit_bound');
+  if (exact != null && exact > 0) return (price: exact.toDouble(), exact: true);
+  final ref = numAt(offer, 'ref_price');
+  if (ref == null || ref <= 0) return null;
+  final sign = buy ? 1 : -1;
+  final p = ref * (1 + sign * 0.01) * (dry ? 1 : 1 + sign * 0.005);
+  // to the paisa, away from the good side: a bound must never look better than it is
+  final paise = p * 100;
+  return (
+    price: (buy ? (paise - 1e-6).ceil() : (paise + 1e-6).floor()) / 100,
+    exact: false,
+  );
+}
+
 class _Body extends StatelessWidget {
   const _Body({required this.c, required this.onReject});
   final ApproveController c;
@@ -134,6 +157,7 @@ class _Body extends StatelessWidget {
     final expired = c.state == ApproveState.expired;
     final checks = rowsAt(r, 'checks');
     final dry = c.dry;
+    final bound = priceBound(l, r, buy: buy, dry: dry);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -187,14 +211,32 @@ class _Body extends StatelessWidget {
               _row('Side', side.toUpperCase()),
               _row('Share', symbol),
               _row('Quantity', qty == null ? notAvailable : '${qty.round()}'),
-              _row('Limit', formatInr(numAt(l, 'ref_price'))),
+              _row('Price in the offer', formatInr(numAt(l, 'ref_price'))),
               _row(
                 'Price now',
                 '${formatInr(numAt(r, 'price'))}  (${formatIst(c.reviewedAt, DateTime.now())})',
               ),
+              if (bound != null)
+                _row(
+                  buy ? 'Highest possible price' : 'Lowest possible price',
+                  bound.exact
+                      ? formatInr(bound.price)
+                      : 'about ${formatInr(bound.price)}',
+                ),
               _row('Order value', formatInr(est)),
               _row('Cash after', formatInr(cashAfter)),
               _row('Budget left after', formatInr(budgetAfter)),
+              const SizedBox(height: 6),
+              Text(
+                dry
+                    ? 'The offer\'s price is not a limit. A practice order fills at the price when you approve, which must be within 1% of the offer.'
+                    : 'The offer\'s price is not the limit sent. The server sets the limit when you approve: a little ${buy ? 'above' : 'below'} the price at that moment, which must be within 1% of the offer.${bound == null || bound.exact ? '' : ' The figure above uses the usual 0.5% margin; the server\'s own setting decides.'}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Tokens.muted,
+                  height: 1.4,
+                ),
+              ),
             ],
           ),
         ),
@@ -294,6 +336,18 @@ class _Body extends StatelessWidget {
               ),
             ),
           ),
+        if (c.canReviewAgain)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: SizedBox(
+              height: Tokens.minTouch + 4,
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: c.load,
+                child: const Text('Review again'),
+              ),
+            ),
+          ),
         const SizedBox(height: 16),
         Row(
           children: [
@@ -323,7 +377,11 @@ class _Body extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          dry ? 'Asks for your fingerprint. Goes to the practice account.' : 'Asks for your fingerprint. Sent to Groww as a day limit order, cancelled if unfilled after 2 minutes.',
+          dry
+              ? 'Asks for your fingerprint. Goes to the practice account.'
+              : buy
+              ? 'Asks for your fingerprint. Sent to Groww as a day limit order, cancelled if unfilled after 2 minutes.'
+              : 'Asks for your fingerprint. Sent to Groww as a day limit order. An unfilled sell is not cancelled: it stays open until the market closes.',
           style: const TextStyle(fontSize: 12, color: Tokens.muted),
         ),
         const SizedBox(height: 32),
@@ -337,7 +395,7 @@ class _Body extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
-          width: 120,
+          width: 130,
           child: Text(
             label,
             style: const TextStyle(fontSize: 12, color: Tokens.muted),

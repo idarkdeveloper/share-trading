@@ -22,9 +22,13 @@ class HomeHeader extends StatelessWidget {
     this.onSearch,
     this.onStop,
     this.now,
+    this.doubt,
   });
   final String badge;
   final String modeText;
+
+  /// Why the mode shown may not be the mode now (see modeDoubt).
+  final String? doubt;
   final ViewState portfolio;
   final VoidCallback? onSearch;
   final VoidCallback? onStop;
@@ -61,7 +65,8 @@ class HomeHeader extends StatelessWidget {
                 // the words are the server's, shown unchanged; the phone never works the mode out
                 Semantics(
                   container: true,
-                  label: stopped ? 'STOPPED. $modeText' : modeText,
+                  label:
+                      '${stopped ? 'STOPPED. $modeText' : modeText}${doubt == null ? '' : '. $doubt'}',
                   child: ExcludeSemantics(
                     child: Wrap(
                       crossAxisAlignment: WrapCrossAlignment.center,
@@ -143,6 +148,7 @@ class HomeHeader extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (doubt != null) ModeDoubtLine(doubt!),
                 if (stopped)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),

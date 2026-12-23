@@ -23,6 +23,12 @@ class RefusedByServer extends ActionResult {
   final String sentence;
 }
 
+/// The bridge answered that it does not know whether the order went out. Neither a success nor a refusal.
+class UnknownOutcome extends ActionResult {
+  const UnknownOutcome(this.sentence);
+  final String sentence;
+}
+
 /// The request may have been sent but no answer came in time. Never shown as failed or as done.
 class NoAnswer extends ActionResult {
   const NoAnswer(this.requestId);
@@ -126,6 +132,10 @@ class ActionClient {
           final why = value['refused'];
           if (value['ok'] == false && why is String && why.isNotEmpty) {
             return RefusedByServer(why);
+          }
+          final unknown = value['unknown'];
+          if (value['ok'] != true && unknown is String && unknown.isNotEmpty) {
+            return UnknownOutcome(unknown);
           }
           return Done(value);
         case Unpaired():

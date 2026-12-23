@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/json_read.dart';
 import '../data/services.dart';
+import '../pairing/pairing_screen.dart' show PhoneCode;
 import '../replay/replay_screen.dart';
 import '../shell/app_shell.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/mode_badge.dart';
 import '../widgets/status_pill.dart';
 import '../widgets/store_view.dart';
 import '../watchlist/watchlist_screen.dart';
@@ -22,7 +24,11 @@ class MoreScreen extends StatelessWidget {
     required this.serverHost,
     required this.onUnpair,
     this.onOpenStock,
+    this.phoneCode,
   });
+
+  /// This phone's own code, for `app-device confirm` on the server; null when it has no key.
+  final String? phoneCode;
 
   /// Opens a share's page from the watchlist; null leaves its rows inert.
   final void Function(String symbol)? onOpenStock;
@@ -36,9 +42,9 @@ class MoreScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final sv = ServicesScope.of(context);
     return RefreshIndicator(
-      onRefresh: () => sv.system.refresh(),
+      onRefresh: () => Future.wait([sv.system.refresh(), sv.mode.refresh()]),
       child: ListenableBuilder(
-        listenable: Listenable.merge([sv.system, sv.settings]),
+        listenable: Listenable.merge([sv.system, sv.settings, sv.mode]),
         builder: (context, _) {
           final s = sv.system.state, d = s.data, health = mapAt(d, 'health');
           final sources = rowsAt(health, 'sources').toList()
@@ -48,7 +54,6 @@ class MoreScreen extends StatelessWidget {
               ),
             );
           final logins = mapAt(mapAt(health, 'groww'), 'logins');
-          final halt = mapAt(health, 'halt');
           return ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
@@ -57,20 +62,11 @@ class MoreScreen extends StatelessWidget {
               screenTitle('More'),
               freshnessChip(s),
               const SizedBox(height: 8),
+              _killSwitch(sv),
+              const SizedBox(height: 12),
               if (d == null)
                 EmptyState(emptyText(s), icon: Icons.more_horiz_rounded)
               else ...[
-                _card(
-                  'Kill switch',
-                  halt == null
-                      ? 'Trading is not stopped.'
-                      : (strAt(halt, 'text') ??
-                            'Trading is stopped. Only the server can undo this.'),
-                  pill: halt == null
-                      ? null
-                      : const StatusPill('STOPPED', color: Tokens.loss),
-                ),
-                const SizedBox(height: 12),
                 _card(
                   'Groww logins today',
                   logins == null
@@ -84,6 +80,12 @@ class MoreScreen extends StatelessWidget {
               ],
               const SizedBox(height: 12),
               _tools(context),
+              if (phoneCode != null) ...[
+                const SizedBox(height: 12),
+                Glass(
+                  child: PhoneCode(name: deviceName, fingerprint: phoneCode!),
+                ),
+              ],
               const SizedBox(height: 12),
               _settings(context, sv),
               const SizedBox(height: dockClearance),
@@ -92,6 +94,29 @@ class MoreScreen extends StatelessWidget {
         },
       ),
     );
+  }
+
+  /// "Not stopped" is said only when the server said so just now, in the mode it decides orders by. Anything that says
+  /// stopped wins, however old, and anything else is "not known".
+  Widget _killSwitch(AppServices sv) {
+    final m = sv.mode.state, badge = strAt(m.data, 'badge');
+    final halt = mapAt(mapAt(sv.system.state.data, 'health'), 'halt');
+    if (badge == 'stopped' || halt != null) {
+      final doubt = modeDoubt(m, sv.now());
+      return _card(
+        'Kill switch',
+        '${strAt(halt, 'text') ?? (badge == 'stopped' ? strAt(m.data, 'text') : null) ?? 'Trading is stopped. Only the server can undo this.'}${doubt == null ? '' : '\n$doubt.'}',
+        pill: const StatusPill('STOPPED', color: Tokens.loss),
+      );
+    }
+    final known = badge != null && badge != 'unknown';
+    return known && m.confirmedAt(sv.now())
+        ? _card('Kill switch', 'Trading is not stopped.')
+        : _card(
+            'Kill switch',
+            'Not known: the server has not said just now whether trading is stopped. Pull down to ask again.',
+            pill: const StatusPill('NOT KNOWN', color: Tokens.warning),
+          );
   }
 
   /// The watchlist and the replays, each a page of its own.

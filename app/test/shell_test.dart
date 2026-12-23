@@ -171,4 +171,82 @@ void main() {
     await t.tap(find.byTooltip('Search'));
     expect(tapped, 1);
   });
+
+  testWidgets(
+    'a mode the server has not just confirmed is marked, on Home and on the other tabs',
+    (t) async {
+      final server = FakeServer(
+        standardRoutes(
+          mode: sampleMode(
+            badge: 'approve',
+            text: 'Real orders: you approve each',
+          ),
+        ),
+      );
+      await t.pumpWidget(_shell(server.services()));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Not confirmed'), findsNothing);
+      server.routes['/v1/mode'] = (503, {'error': 'no data yet'});
+      await t.pump(
+        const Duration(minutes: 1),
+      ); // read again by itself; this read fails
+      await t.pumpAndSettle();
+      expect(find.text('Real orders: you approve each'), findsOneWidget);
+      expect(find.textContaining('Not confirmed: last known'), findsOneWidget);
+      await t.tap(find.bySemanticsLabel('More'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Not confirmed: last known'), findsOneWidget);
+      server.routes['/v1/mode'] = (
+        200,
+        {
+          ...sampleMode(badge: 'approve', text: 'x'),
+          'as_of': istStamp(const Duration(hours: 3)),
+          'age_s': 10800,
+        },
+      );
+      await t.pump(const Duration(minutes: 1));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Old: from'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'mode and offers are read every minute while open, not while away, and everything on return',
+    (t) async {
+      final server = FakeServer(standardRoutes());
+      await t.pumpWidget(_shell(server.services()));
+      await t.pumpAndSettle();
+      int hits(String p) => server.hits[p] ?? 0;
+      final m = hits('/v1/mode'),
+          o = hits('/v1/offers'),
+          p = hits('/v1/portfolio');
+      await t.pump(const Duration(minutes: 1));
+      await t.pumpAndSettle();
+      expect(
+        (hits('/v1/mode'), hits('/v1/offers'), hits('/v1/portfolio')),
+        (m + 1, o + 1, p),
+      );
+      for (final s in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        t.binding.handleAppLifecycleStateChanged(s);
+      }
+      await t.pump(const Duration(minutes: 5));
+      expect(hits('/v1/mode'), m + 1);
+      for (final s in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        t.binding.handleAppLifecycleStateChanged(s);
+      }
+      await t.pumpAndSettle();
+      expect(
+        (hits('/v1/mode'), hits('/v1/offers'), hits('/v1/portfolio')),
+        (m + 2, o + 2, p + 1),
+      );
+    },
+  );
 }

@@ -49,6 +49,7 @@ class AppServices {
       mode: mode,
       checkEvery: stopCheckEvery,
       checkFor: stopCheckFor,
+      now: _now,
     );
   }
 
@@ -116,6 +117,7 @@ class AppServices {
       : 0;
 
   Future<void> loadAll() => Future.wait(all.map((s) => s.load()));
+  Future<void> refreshAll() => Future.wait(all.map((s) => s.refresh()));
   Future<void> refreshHome() =>
       Future.wait([mode, portfolio, offers, ideas].map((s) => s.refresh()));
 }

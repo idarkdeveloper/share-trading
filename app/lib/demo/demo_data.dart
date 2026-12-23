@@ -368,7 +368,8 @@ Map<String, dynamic> _offerNow(DateTime n, String status) => {
   'created_at': n.toUtc().toIso8601String(),
   'expires_at': n.toUtc().add(const Duration(minutes: 25)).toIso8601String(),
   'headline': 'Steady results and a fair price (sample reason)',
-  'filled': status == 'done',
+  'filled': status == 'done' ? 2 : 0,
+  'fill_price': status == 'done' ? 100.5 : null,
 };
 
 Map<String, dynamic> _rec(

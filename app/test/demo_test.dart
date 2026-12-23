@@ -140,7 +140,7 @@ void main() {
       );
       await t.tap(find.text('Place practice order'));
       await t.pumpAndSettle();
-      expect(find.text('Order placed'), findsOneWidget);
+      expect(find.text('Practice order filled'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );

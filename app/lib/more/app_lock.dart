@@ -2,7 +2,15 @@ import 'package:biometric_signature/biometric_signature.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../stop/stop_sheet.dart';
 import '../theme/tokens.dart';
+
+/// How many approvals are being signed or sent right now. Android's own fingerprint window sends the app to the background
+/// for a moment; without this the lock could close over an order that has just been signed.
+final approvalsUnderWay = ValueNotifier<int>(0);
+
+/// The longest absence an approval under way excuses. Longer than this locks whatever is going on.
+const approvalGrace = Duration(minutes: 2);
 
 abstract class Authenticator {
   /// False when the phone has neither a fingerprint nor a screen lock: then there is nothing to ask for.
@@ -68,7 +76,11 @@ class AppLockGate extends StatefulWidget {
     required this.authenticator,
     this.now,
     this.store,
+    this.stop,
   });
+
+  /// The Stop panel for the locked screen, given what closes it; null when no server is paired.
+  final Widget Function(VoidCallback close)? stop;
   final Widget child;
   final int lockMinutes;
   final Authenticator authenticator;
@@ -82,6 +94,7 @@ class AppLockGate extends StatefulWidget {
 class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   bool _locked = false;
   bool _checking = true; // covered until the first check has decided
+  bool _stopOpen = false; // the Stop panel on the locked screen
   bool _covered = false; // covered while the app is in the background
   late final LeftAtStore _store = widget.store ?? PrefsLeftAtStore();
 
@@ -125,8 +138,14 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       return;
     }
     final away = left == null ? null : _now().difference(left);
+    final approving =
+        approvalsUnderWay.value > 0 &&
+        away != null &&
+        !away.isNegative &&
+        away < approvalGrace;
     // a time in the future (the clock went back) counts as away too
     if (away != null &&
+        !approving &&
         (away.isNegative || away >= Duration(minutes: widget.lockMinutes))) {
       await _lock();
       return;
@@ -155,6 +174,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           _locked = false;
+          _stopOpen = false;
           _checking = false;
           _covered = false;
         });
@@ -176,6 +196,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           _locked = false;
+          _stopOpen = false;
           _checking = false;
           _covered = false;
         });
@@ -201,6 +222,12 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
               child: Center(
                 child: !_locked
                     ? const SizedBox.shrink()
+                    : _stopOpen && widget.stop != null
+                    ? SafeArea(
+                        child: widget.stop!(
+                          () => setState(() => _stopOpen = false),
+                        ),
+                      )
                     : Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -219,6 +246,13 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
                             onPressed: _ask,
                             child: const Text('Unlock'),
                           ),
+                          // stopping needs no fingerprint anywhere in the app, so the lock must not take it away
+                          if (widget.stop != null) ...[
+                            const SizedBox(height: 28),
+                            StopChip(
+                              onTap: () => setState(() => _stopOpen = true),
+                            ),
+                          ],
                         ],
                       ),
               ),

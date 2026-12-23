@@ -7,8 +7,10 @@ import 'package:app/more/more_screen.dart';
 import 'package:app/practice/practice_screen.dart';
 import 'package:app/shell/app_shell.dart';
 import 'package:app/stock/stock_screen.dart';
+import 'package:app/stop/hold_button.dart';
 import 'package:app/stop/stop_controller.dart';
 import 'package:app/stop/stop_sheet.dart';
+import 'package:app/theme/tokens.dart';
 
 import 'fakes.dart';
 import 'helpers.dart';
@@ -100,9 +102,10 @@ void main() {
       final g = await t.startGesture(
         t.getCenter(find.text('Hold for 2 seconds to stop')),
       );
-      await t.pump(const Duration(seconds: 6));
-      await g.up();
+      await t.pump(const Duration(seconds: 2)); // the hold is complete: sent
       unawaitedStop(sv); // a second request while the first is in flight
+      await t.pump(const Duration(seconds: 4));
+      await g.up();
       await t.pumpAndSettle();
       expect(srv.posts.length, 1);
     },
@@ -218,6 +221,163 @@ void main() {
       [for (final b in t.widgetList<TextButton>(plain)) (b.child as Text).data],
       ['Close'],
     );
+  });
+
+  testWidgets('after a lost answer the saved copy never says "Stopped"', (
+    t,
+  ) async {
+    final srv = FakeServer(
+      standardRoutes(
+        mode: sampleMode(badge: 'stopped', text: _stoppedSentence),
+      ),
+    )..neverAnswer = true;
+    final (_, sv) = await _open(t, server: srv);
+    await sv.mode.load(); // the phone has "stopped" from an earlier stop
+    srv.routes['/v1/mode'] = (
+      503,
+      {'error': 'no data yet'},
+    ); // and now the server cannot say
+    await _hold(t, const Duration(milliseconds: 2500));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(sv.mode.state.data?['badge'], 'stopped');
+    expect(sv.stop.state, StopState.unknown);
+    expect(find.textContaining('Could not confirm'), findsOneWidget);
+  });
+
+  testWidgets('an old file from the server does not confirm a stop either', (
+    t,
+  ) async {
+    final srv = FakeServer(
+      standardRoutes(
+        mode: {
+          ...sampleMode(badge: 'stopped', text: _stoppedSentence),
+          'as_of': istStamp(const Duration(hours: 20)),
+          'age_s': 72000,
+        },
+      ),
+    )..neverAnswer = true;
+    final (_, sv) = await _open(t, server: srv);
+    await _hold(t, const Duration(milliseconds: 2500));
+    await t.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(sv.stop.state, StopState.unknown);
+  });
+
+  testWidgets(
+    'swiped away after a stop, the sheet starts clean with its hold button',
+    (t) async {
+      final (srv, sv) = await _open(t);
+      await _hold(t, const Duration(milliseconds: 2500));
+      await t.pumpAndSettle();
+      expect(sv.stop.state, StopState.stopped);
+      expect(find.text('Hold for 2 seconds to stop again'), findsOneWidget);
+      await t.tapAt(
+        const Offset(10, 10),
+      ); // outside the sheet: closed without the Close button
+      await t.pumpAndSettle();
+      expect(find.byType(StopSheet), findsNothing);
+      expect(sv.stop.state, StopState.idle);
+      await t.tap(find.text('open'));
+      await t.pumpAndSettle();
+      await _hold(t, const Duration(milliseconds: 2500));
+      await t.pumpAndSettle();
+      expect(srv.posts.length, 2);
+    },
+  );
+
+  testWidgets(
+    'something not cancelled is never green, and a long report scrolls',
+    (t) async {
+      final srv = FakeServer(standardRoutes())
+        ..result = {
+          'ok': true,
+          'summary': [
+            'Trading HALTED (since 14:00, by phone:pixel).',
+            'Open orders that could not be cancelled: 1.',
+            'NOT cancelled: BUY 2 SAMPLEA',
+            'Cancelled order: BUY 1 SAMPLEB',
+            for (var i = 0; i < 30; i++)
+              'GTT NOT cancelled: SAMPLE$i qty 1 trigger 90',
+          ].join('\n'),
+        };
+      await _open(t, server: srv);
+      await _hold(t, const Duration(milliseconds: 2500));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      Color colour(String s) => t.widget<Text>(find.text(s)).style!.color!;
+      expect(colour('NOT cancelled: BUY 2 SAMPLEA'), Tokens.warning);
+      expect(
+        colour('Open orders that could not be cancelled: 1.'),
+        Tokens.warning,
+      );
+      expect(find.textContaining('not everything is done'), findsOneWidget);
+      for (final w in t.widgetList<Text>(find.byType(Text))) {
+        expect(w.style?.color, isNot(Tokens.profit), reason: w.data);
+      }
+      await t.scrollUntilVisible(
+        find.text('Close'),
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byType(StopSheet),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      expect(find.byType(StopSheet), findsNothing);
+    },
+  );
+
+  test('the lines the server writes every time are not trouble', () {
+    for (final l in [
+      'Open orders that could not be cancelled: 0.',
+      'Cancelled order: BUY 1 SAMPLEB',
+      'No open orders at Groww.',
+      'Token: cached Groww token deleted.',
+      'GTT stop-losses left active (1): SAMPLEA',
+    ]) {
+      expect(stopLineIsTrouble(l), isFalse, reason: l);
+    }
+    for (final l in [
+      'Open orders that could not be cancelled: 0. Orders not confirmed (outcome not known): 1.',
+      'Open orders that could not be cancelled: unknown (Groww could not be reached), check the Groww app.',
+      'NOT CONFIRMED: BUY 1 X: outcome not known; CHECK THE GROWW APP',
+      'Token: could not delete the cached token.',
+      'Trading is stopped, but cancelling open orders at Groww may not have finished.',
+    ]) {
+      expect(stopLineIsTrouble(l), isTrue, reason: l);
+    }
+  });
+
+  testWidgets('with animations off the hold still takes the full two seconds', (
+    t,
+  ) async {
+    t.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    var fired = 0;
+    await t.pumpWidget(
+      wrap(
+        Center(
+          child: HoldButton(
+            hold: const Duration(seconds: 2),
+            label: 'hold',
+            onHeld: () => fired++,
+          ),
+        ),
+      ),
+    );
+    final g = await t.startGesture(t.getCenter(find.text('hold')));
+    for (var i = 0; i < 19; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+      expect(fired, 0, reason: '${(i + 1) * 100} ms');
+    }
+    await t.pump(const Duration(milliseconds: 150));
+    expect(fired, 1);
+    await g.up();
+    await t.pump(const Duration(seconds: 3));
+    expect(fired, 1);
   });
 
   group('the Stop control is on every screen', () {
