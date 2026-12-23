@@ -19,6 +19,7 @@ from datetime import datetime, time as dtime, tzinfo
 from pathlib import Path
 from typing import Any, Callable
 
+from .app_feed import BRIEF_FILE
 from .config import parse_hhmm
 from .digest import DIGEST_STATE_FILE, KINDS, DigestContext, build_data, make_context, read_digest_state
 from .digest_render import render
@@ -124,6 +125,63 @@ def _external(delivered: Any, notifier: Any = None) -> bool:
     if "email" in channels:
         return "email" in got
     return bool(got - {"console", "telegram"})
+
+
+BRIEF_KEEP = 8   # rows of each list kept for the phone
+
+
+def _email_extras(kind: str, data: dict[str, Any]) -> dict[str, Any]:
+    """The parts of the email's own data the phone shows beside the summary. They are made by rules, not written by a
+    model: the morning's market mood, screen ideas and holdings to watch; the evening's tagged news on your holdings.
+    A section the email could not build is left out."""
+    def part(key: str) -> dict[str, Any]:
+        v = data.get(key)
+        return v if isinstance(v, dict) and "unavailable" not in v else {}
+
+    def rows(v: Any, keys: tuple[str, ...]) -> list[dict[str, Any]]:
+        return [{k: r.get(k) for k in keys} for r in (v if isinstance(v, list) else [])[:BRIEF_KEEP] if isinstance(r, dict)]
+    if kind == "morning":
+        mood, ideas, watch = part("mood"), part("buy_ideas"), part("watch")
+        out: dict[str, Any] = {}
+        if mood:
+            out["mood"] = {k: mood.get(k) for k in ("regime", "score", "trend", "summary", "guidance", "no_new_buys")}
+        if ideas:
+            out["screen"] = {"universe": ideas.get("universe"), "wait": bool(ideas.get("wait")), "sizing": ideas.get("sizing"),
+                             "ideas": rows(ideas.get("ideas"), ("symbol", "name", "price", "qty", "stop", "ret_6m_pct",
+                                                                "ret_12_1_pct", "rank"))}
+        if watch:
+            out["watch"] = rows(watch.get("items"), ("symbol", "name", "reasons", "loss_pct", "stop"))
+        return out
+    news = part("news")
+    return {"news": rows(news.get("items"), ("symbol", "name", "title", "source", "sentiment", "when"))} if news else {}
+
+
+def save_brief(state_dir: Any, kind: str, day: str, email: dict[str, Any], now: datetime | None = None) -> None:
+    """Keep what the phone app shows from the email that was just sent: its written summary with who wrote it (already
+    checked against the data when it was written), and the rule-made parts of its data (``_email_extras``), under the
+    email's kind so the morning's and the evening's sit side by side. An email with no summary leaves the earlier
+    summary in place: its day says how old it is. This must never get in the way of a send, so it never raises."""
+    try:
+        path = Path(state_dir) / BRIEF_FILE
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            doc = {}
+        doc = doc if isinstance(doc, dict) else {}
+        before = json.dumps(doc, sort_keys=True)
+        summary = email.get("summary")
+        if isinstance(summary, str) and summary.strip():
+            doc.update({"kind": kind, "day": day, "writer": str(email.get("writer") or "none"),
+                        "summary": summary.strip()[:2000],
+                        "saved_at": (now or datetime.now(IST)).astimezone(IST).isoformat(timespec="seconds")})
+        data = email.get("data")
+        extras = _email_extras(kind, data) if isinstance(data, dict) else {}
+        if extras:
+            doc[f"{kind}_data"] = {"day": day, **extras}
+        if doc and json.dumps(doc, sort_keys=True) != before:
+            atomic_write(path, json.dumps(doc, indent=2, default=str))
+    except Exception as e:  # noqa: BLE001 - the email has gone out; a brief that could not be kept is only logged
+        log.warning("the %s digest's summary could not be kept for the phone (%s)", kind, type(e).__name__)
 
 
 _FILE_LOCK = threading.Lock()  # digest_state.json read-modify-write inside this process
@@ -376,6 +434,7 @@ class DigestScheduler:
             log.warning("%s digest not sent: %s (%s)", kind, outcome, detail)
         else:
             log.info("%s digest sent: %s", kind, result["email"]["subject"])
+            save_brief(self.settings.state_dir, kind, day, result["email"])
         self.last = {"kind": kind, "day": day, "outcome": outcome, "detail": detail,
                      "subject": (result.get("email") or {}).get("subject"),
                      "writer": (result.get("email") or {}).get("writer")}

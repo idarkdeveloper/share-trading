@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
-from . import app_requests
+from . import app_feed, app_requests
 from .app_auth import Authenticator
 from .app_http import DEADLINE_S, MAX_CONNECTIONS, MAX_PER_ADDRESS, DeadlineMixin, LimitedServer
 
@@ -71,6 +71,8 @@ def _text(value: Any, limit: int) -> str | None:
 
 def _args(kind: str, body: Any) -> dict[str, Any] | None:
     """The request's args, or None when the body is not exactly this kind's fields with valid values."""
+    if kind == "lookup" and isinstance(body, dict) and set(body) == {"screen"}:   # one screener universe, not one share
+        return {"screen": body["screen"]} if body["screen"] in app_feed.SCREEN_UNIVERSES else None
     if not isinstance(body, dict) or set(body) != _FIELDS[kind]:
         return None
     if kind == "stop":

@@ -564,6 +564,74 @@ def test_once_per_day_per_kind_across_restarts(s):
     assert run(sc2, at(9, 5, day=13))["started"] == "morning"       # next day, again
 
 
+def test_the_sent_emails_summary_is_kept_for_the_phone(s):
+    from trading_agent.app_feed import BRIEF_FILE
+
+    def written(kind, cancel=None):
+        return {**email(kind), "writer": "claude", "summary": f"  The {kind} summary.  "}
+    sc, n = sched(s, build_fn=written)
+    assert run(sc, at(9, 5))["started"] == "morning" and len(n.sent) == 1
+    kept = json.loads((s.state_dir / BRIEF_FILE).read_text(encoding="utf-8"))
+    assert {k: kept[k] for k in ("kind", "day", "writer", "summary")} == {
+        "kind": "morning", "day": "2026-10-12", "writer": "claude", "summary": "The morning summary."}
+    assert run(sc, at(15, 50))["started"] == "evening"                # the evening email replaces it
+    assert json.loads((s.state_dir / BRIEF_FILE).read_text(encoding="utf-8"))["kind"] == "evening"
+
+
+def test_the_emails_rule_made_parts_are_kept_by_kind_side_by_side(s):
+    from trading_agent.app_feed import BRIEF_FILE
+
+    def with_data(kind, cancel=None):
+        data = ({"mood": {"regime": "risk_on", "score": 2, "summary": "Calm.", "extra": "dropped"},
+                 "buy_ideas": {"universe": "NIFTY500", "wait": False, "sizing": "1% at risk",
+                               "ideas": [{"symbol": f"S{i}", "price": 10.0 + i, "qty": 1, "stop": 9.0, "rank": i, "notional": 5}
+                                         for i in range(12)]},
+                 "watch": {"unavailable": "no holdings source"}}
+                if kind == "morning" else
+                {"news": {"items": [{"symbol": "AAA", "title": "T", "sentiment": "negative", "source": "W", "link": "https://x"}]}})
+        return {**email(kind), "data": data}
+    sc, n = sched(s, build_fn=with_data)
+    assert run(sc, at(9, 5))["started"] == "morning"
+    kept = json.loads((s.state_dir / BRIEF_FILE).read_text(encoding="utf-8"))
+    m = kept["morning_data"]
+    assert m["day"] == "2026-10-12" and m["mood"] == {"regime": "risk_on", "score": 2, "trend": None, "summary": "Calm.",
+                                                      "guidance": None, "no_new_buys": None}
+    assert len(m["screen"]["ideas"]) == 8 and "notional" not in m["screen"]["ideas"][0]   # the first eight, chosen fields
+    assert "watch" not in m and "summary" not in kept                 # a part the email could not build; no written summary
+    assert run(sc, at(15, 50))["started"] == "evening"
+    kept = json.loads((s.state_dir / BRIEF_FILE).read_text(encoding="utf-8"))
+    assert kept["evening_data"]["news"] == [{"symbol": "AAA", "name": None, "title": "T", "source": "W",
+                                             "sentiment": "negative", "when": None}]
+    assert kept["morning_data"]["mood"]["regime"] == "risk_on"        # the morning's is still there
+
+
+def test_an_email_without_a_summary_keeps_no_brief_and_one_that_failed_keeps_none(s):
+    from trading_agent.app_feed import BRIEF_FILE
+    sc, n = sched(s)                                                  # the plain test email: writer none, no summary
+    assert run(sc, at(9, 5))["started"] == "morning" and len(n.sent) == 1
+    assert not (s.state_dir / BRIEF_FILE).exists()
+
+    class Down(Fake):
+        def send(self, *a, **k):
+            raise ConnectionError("smtp down")
+    sc2, _ = sched(s, Down(), build_fn=lambda kind, cancel=None: {**email(kind), "writer": "claude", "summary": "Not sent."})
+    run(sc2, at(15, 50))
+    assert sc2.last["outcome"] != "sent" and not (s.state_dir / BRIEF_FILE).exists()
+
+
+def test_a_brief_that_cannot_be_kept_never_stops_the_send(s, monkeypatch):
+    from trading_agent import digest_schedule
+
+    def boom(*a, **k):
+        raise OSError("disk full")
+    real = digest_schedule.atomic_write
+    monkeypatch.setattr(digest_schedule, "atomic_write",
+                        lambda path, text: boom() if str(path).endswith("digest_brief.json") else real(path, text))
+    sc, n = sched(s, build_fn=lambda kind, cancel=None: {**email(kind), "writer": "claude", "summary": "Words."})
+    assert run(sc, at(9, 5))["started"] == "morning"
+    assert sc.last["outcome"] == "sent" and len(n.sent) == 1 and sent_marks(s) == {"morning": "2026-10-12"}
+
+
 def test_not_on_weekends_holidays_before_the_time_or_when_switched_off(s):
     sc, n = sched(s, holidays=Cal(closed={date(2026, 10, 12)}))
     assert run(sc, at(9, 5))["due"] == []                            # a holiday
