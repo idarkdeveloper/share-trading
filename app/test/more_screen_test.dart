@@ -563,6 +563,65 @@ void main() {
       },
     );
 
+    testWidgets(
+      'locked for an absence that was never stored: it is stored now, and a restart is locked',
+      (t) async {
+        var now = DateTime.utc(2026, 12, 14, 8);
+        final store = SlowStore(), first = Completer<void>();
+        store.gate = first;
+        await t.pumpWidget(
+          gate(FakeAuthenticator(result: false), () => now, store),
+        );
+        t.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.paused,
+        ); // during the first check: nothing is stored
+        now = now.add(const Duration(minutes: 6));
+        store.gate = null;
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await t.pumpAndSettle();
+        first.complete();
+        expect(find.text('Locked'), findsOneWidget);
+        expect(store.value, isNotNull);
+        await t.pumpWidget(
+          const SizedBox(),
+        ); // closed by Android, and opened again
+        await t.pumpWidget(
+          gate(FakeAuthenticator(result: false), () => now, store),
+        );
+        await t.pumpAndSettle();
+        expect(find.text('Locked'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'leaving while an unlock is still being written is an absence',
+      (t) async {
+        var now = DateTime.utc(2026, 12, 14, 8);
+        final store = SlowStore();
+        final auth = FakeAuthenticator(result: false);
+        await t.pumpWidget(gate(auth, () => now, store));
+        await away(t, (d) => now = now.add(d), const Duration(minutes: 6));
+        expect(find.text('Locked'), findsOneWidget);
+        auth.result = true;
+        final writing = store.writeGate = Completer<void>();
+        await t.tap(find.text('Unlock'));
+        await t.pump();
+        t.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.paused,
+        ); // before the store has answered
+        final left = now;
+        writing.complete();
+        store.writeGate = null;
+        await t.pump();
+        expect(store.value, left);
+        auth.result = false;
+        now = now.add(const Duration(minutes: 6));
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await t.pumpAndSettle();
+        expect(find.text('Locked'), findsOneWidget);
+      },
+    );
+
     testWidgets('a clock that went backwards locks', (t) async {
       final now = DateTime.utc(2026, 12, 14, 8);
       final store = MemoryLeftAtStore()..value = DateTime.utc(2026, 12, 14, 9);
@@ -603,9 +662,20 @@ void main() {
   });
 }
 
-/// Its reads can be held back.
+/// Its reads and writes can be held back; writes land in the order they were made, as the phone's own store does.
 class SlowStore extends MemoryLeftAtStore {
-  Completer<void>? gate;
+  Completer<void>? gate, writeGate;
+  Future<void> _last = Future.value();
+  @override
+  Future<void> write(DateTime? t) {
+    final before = _last, held = writeGate?.future;
+    return _last = () async {
+      await before;
+      await held;
+      value = t;
+    }();
+  }
+
   @override
   Future<DateTime?> read() async {
     final v = value;

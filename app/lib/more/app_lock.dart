@@ -128,8 +128,9 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     }
     if (s == AppLifecycleState.paused) {
       _away = true;
-      if (!_locked)
+      if (!_locked) {
         _leftAt ??= _now(); // the earliest one not judged: never moved forward
+      }
     }
     if (s == AppLifecycleState.paused && !_locked && !_checking) {
       _store.write(_now()); // never moved forward while locked: the time away only grows until a good unlock
@@ -158,7 +159,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       return;
     }
     if (_tooLong(left) || _tooLong(_leftAt)) {
-      await _lock();
+      await _lock(since: left == null ? _leftAt : null);
       return;
     }
     setState(() {
@@ -180,31 +181,20 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     return away >= Duration(minutes: widget.lockMinutes);
   }
 
-  Future<void> _lock() async {
+  /// Closes, then stores [since] when nothing is stored for this absence: a restart while locked must start locked.
+  Future<void> _lock({DateTime? since}) async {
     if (!mounted) return;
     setState(
       () => _locked = true,
     ); // closed first; opened only by a good answer
+    if (since != null) await _keep(since);
     bool canAsk;
     try {
       canAsk = await widget.authenticator.available();
     } on Object {
       canAsk = true; // could not tell: stay locked
     }
-    if (!canAsk) {
-      _leftAt = null;
-      await _store.write(null);
-      if (mounted) {
-        setState(() {
-          _locked = false;
-          _stopOpen = false;
-          _checking = false;
-          _covered = false;
-        });
-      }
-      return;
-    }
-    await _ask();
+    canAsk ? await _ask() : await _open();
   }
 
   Future<void> _ask() async {
@@ -214,18 +204,29 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     } on Object {
       ok = false;
     }
-    if (ok) {
-      // unlocked while already in the background again: that is a new absence
+    if (ok) await _open();
+  }
+
+  /// Opens. Everything changes in this one step, before the store is touched: leaving a moment later is then an ordinary
+  /// absence, stored after this. Already in the background again is a new absence, and stays covered.
+  Future<void> _open() async {
+    if (!mounted) return;
+    setState(() {
+      _locked = false;
+      _stopOpen = false;
+      _checking = false;
+      _covered = _away;
       _leftAt = _away ? _now() : null;
-      await _store.write(_leftAt);
-      if (mounted) {
-        setState(() {
-          _locked = false;
-          _stopOpen = false;
-          _checking = false;
-          _covered = false;
-        });
-      }
+    });
+    await _keep(_leftAt);
+  }
+
+  /// A store that fails changes nothing here: an old time left behind can only lock.
+  Future<void> _keep(DateTime? t) async {
+    try {
+      await _store.write(t);
+    } on Object {
+      // see above
     }
   }
 
