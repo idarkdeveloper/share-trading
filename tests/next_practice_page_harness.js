@@ -543,10 +543,17 @@ check("an answer that does not arrive reads Not known: check the practice portfo
 });
 check("a refusal is shown in the engine's own words, unchanged, and the account is read again", async () => {
   for (const [key, d] of [["order_band", {symbol: "SAMPLE-H", size: "500"}], ["order_sell_not_held", {symbol: "SAMPLE-A", side: "sell", mode: "shares", size: "1"}], ["order_no_cash", {symbol: "SAMPLE-A", size: "500"}],
-    ["order_foreign", {symbol: "SAMPLEUS.US", size: "500"}], ["order_topup_at_once", {symbol: "SAMPLE-A", size: "500"}]]) {
+    ["order_topup_at_once", {symbol: "SAMPLE-A", size: "500"}]]) {
     const r = await mk().open(); r.answer(key); fill(r, d); r.click("order:submit"); await settle();
     assert.strictEqual(r.result("pr-order"), "Refused: " + ANSWERS[key].__error.message, key); assert.strictEqual(r.sec("pr-order").querySelector(".pr-result-text").textContent, ANSWERS[key].__error.message, key);
     assert.strictEqual(r.sec("pr-order").querySelector(".pr-result").getAttribute("data-tone"), "loss"); assert.strictEqual(r.sent().length, 1); assert.strictEqual(r.reads(), 2, key);
+  }
+  // (stage 9b, part 4) a US, UK or Japan stock is refused by the form itself, by its ending, so nothing is sent for the engine to refuse: no order, no suggested size
+  for (const symbol of ["SAMPLEUS.US", "SAMPLEUK.L", "7203.T"]) {
+    const f = await mk().open(); fill(f, {symbol, size: "500"}); f.click("order:submit"); await settle();
+    assert.strictEqual(f.problem(), M.VIEW_ONLY, symbol); assert.deepStrictEqual(f.sent(), []); assert.deepStrictEqual(f.dlg.asked, []);
+    f.click("order:size"); await settle();
+    assert.strictEqual(f.problem(), M.VIEW_ONLY); assert.ok(!f.calls.some((c) => /\/size/.test(c.url)), "no size is asked for " + symbol);
   }
   const a = await mk().open(); a.answer("close_not_held"); a.click("pos:SAMPLE-A:close"); await settle(); assert.strictEqual(a.result("pr-positions"), "Refused: no open position in SAMPLE-A");
   const b = await mk().open(); b.answer("stop_at_once"); b.click("pos:SAMPLE-A:stop"); b.choose("se-type", "fixed"); b.type("se-value", "999"); b.click("se:save"); await settle();

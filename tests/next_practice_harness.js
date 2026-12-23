@@ -69,7 +69,7 @@ check("the model is pure: no DOM, no network, no storage, no clock of its own, n
   assert.ok(!/Paper trading only/i.test(MODEL_SRC), "the forbidden words are nowhere in the file, comments included");
   assert.ok(!/\bEnable\b|one.click|\bExecute\b/i.test(CODE));
   assert.deepStrictEqual(Object.keys(M).filter((k) => typeof M[k] === "function").sort(), ["cancelBody", "closeBody", "confirmClose", "confirmCopy", "confirmCopyAgain", "confirmFilter", "confirmOrder",
-    "confirmReset", "confirmResetGroww", "confirmSell", "copyBody", "order", "orderNote", "outcome", "portfolio", "previewBody", "previewOutcome", "sellBody", "sellPreview", "stopBody", "stopSales", "waiting"]);
+    "confirmReset", "confirmResetGroww", "confirmSell", "copyBody", "order", "orderNote", "outcome", "portfolio", "previewBody", "previewOutcome", "sellBody", "sellPreview", "stopBody", "stopSales", "viewOnly", "waiting"]);
 });
 check("the model never changes what it is given", () => {
   const raw = full(), before = JSON.stringify(raw);
@@ -351,7 +351,13 @@ check("order: a US, UK or Japan stock is refused when the look-up answer for tha
   const f = {ticker: "SAMPLEUS.US", view_only: true, price: 10};
   assert.deepStrictEqual(M.order(draft({symbol: "sampleus.us"}), {lookup: f}), {ok: false, problem: "View only: no orders for US, UK or Japan stocks."});
   assert.strictEqual(M.order(draft({symbol: "SAMPLE-A"}), {lookup: f}).ok, true, "a look-up of another ticker says nothing about this one");
-  for (const v of ["true", 1, null, undefined]) assert.strictEqual(M.order(draft({symbol: "SAMPLEUS.US"}), {lookup: {ticker: "SAMPLEUS.US", view_only: v}}).ok, true, "only a strict true: the engine refuses the rest itself");
+  // (stage 9b, part 4) the ending alone is enough: with no look-up, a failed one or one that says nothing, the code itself says it is foreign
+  for (const v of ["true", 1, null, undefined]) assert.deepStrictEqual(M.order(draft({symbol: "SAMPLEUS.US"}), {lookup: {ticker: "SAMPLEUS.US", view_only: v}}), {ok: false, problem: M.VIEW_ONLY});
+  for (const symbol of ["SAMPLEUS.US", " sampleuk.l ", "7203.T"]) for (const side of ["buy", "sell"]) assert.deepStrictEqual(M.order(draft({symbol, side}), {}), {ok: false, problem: M.VIEW_ONLY}, symbol + " " + side);
+  for (const v of ["true", 1, null, undefined]) assert.strictEqual(M.order(draft({symbol: "SAMPLE-A"}), {lookup: {ticker: "SAMPLE-A", view_only: v}}).ok, true, "for any other code only a strict true from the engine");
+  assert.strictEqual(M.order(draft({symbol: "SAMPLE.BO"}), {}).ok, true, "a BSE code is Indian");
+  assert.strictEqual(M.VIEW_ONLY, require("../trading_agent/ui/next/components/markets.js").VIEW_ONLY, "one sentence, in both places");
+  assert.strictEqual(M.viewOnly("SAMPLEUS.US"), true); assert.strictEqual(M.viewOnly("SAMPLE-A"), false);
   assert.strictEqual(M.order(draft({}), {lookup: ans("lookup")}).ok, true); assert.ok(!("view_only" in ANSWERS.lookup));
   assert.strictEqual(M.outcome("order", null, err("order_foreign")).text, "US, UK and Japan stocks are for viewing only: no orders, practice or real.");
 });

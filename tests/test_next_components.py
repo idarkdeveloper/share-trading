@@ -25,7 +25,7 @@ def test_components_in_node_harness(tz):
 
 def test_components_are_linked_in_order_and_the_stylesheet_never_restyles_glass():
     html = (HERE.parent / "trading_agent/ui/next/index.html").read_text(encoding="utf-8")
-    names = ["format", "icons", "status-badge", "freshness", "metric-card", "mode-banner", "empty-state", "analysis-card", "risk-panel", "data-table", "filter-bar",
+    names = ["format", "markets", "icons", "status-badge", "freshness", "metric-card", "mode-banner", "empty-state", "analysis-card", "risk-panel", "data-table", "filter-bar",
              "confirmation-dialog", "detail-drawer", "toast", "chart-panel", "bar-list", "sparkline", "section"]
     pos = [html.index(f"/next/static/components/{n}.js") for n in names]
     assert pos == sorted(pos) and pos[-1] < html.index("/next/static/app.js")
@@ -87,3 +87,37 @@ def test_the_chart_library_is_the_vendored_one_the_server_really_serves():
     assert "http://" not in html and "https://" not in html
     src = (HERE.parent / "trading_agent/ui/next/components/chart-panel.js").read_text(encoding="utf-8")
     assert "http://" not in src and "https://" not in src
+
+
+def test_the_shells_rule_for_a_foreign_stock_is_the_engines(tmp_path):
+    """components/markets.js copies trading_agent/markets.py: the endings, the names, exchanges and currencies, what a typed code becomes, and the engine's own note."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    from trading_agent import markets as M
+    codes = ["AAPL.US", " aapl.us ", "VOD.L", "7203.T", "SAMPLE-A", "SAMPLE.BO", "SAMPLE.NS", "US", ".US", ".L", ".T", " .t ", "A.B.US", "BRK.B", "X.USA", "", "  ", "M&M", "aapl"]
+    picks = ["US", "UK", "JP", "IN", "us", "", "XX", None]
+    src = (f"const M = require({json.dumps(str(HERE.parent / 'trading_agent/ui/next/components/markets.js'))});"
+           f"const codes = {json.dumps(codes)}, picks = {json.dumps(picks)};"
+           "console.log(JSON.stringify({keys: M.KEYS, info: M.KEYS.map(M.info), note: M.NOTE, of: codes.map(M.of), qualify: codes.map((c) => picks.map((p) => M.qualify(c, p)))}));")
+    got = json.loads(subprocess.run([node, "-e", src], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True).stdout)
+    assert got["keys"] == list(M.MARKETS)
+    assert got["info"] == [{"market": k, "suffix": m["suffix"], "name": m["name"], "exchange": m["exchange"], "currency": m["currency"]} for k, m in M.MARKETS.items()]
+    assert got["note"] == M.VIEW_ONLY_NOTE
+    assert got["of"] == [M.foreign_market(c) for c in codes]
+    assert got["qualify"] == [[M.qualify(c, p) for p in picks] for c in codes]
+
+
+def test_the_rule_for_a_foreign_stock_is_written_once_and_loads_before_the_services():
+    nxt = HERE.parent / "trading_agent/ui/next"
+    html = (nxt / "index.html").read_text(encoding="utf-8")
+    assert html.count('src="/next/static/components/markets.js"') == 1
+    assert html.index("components/markets.js") < html.index("services/service-util.js")
+    src = (nxt / "components/markets.js").read_text(encoding="utf-8")
+    assert src.count("//#region registration") == 1 and 'publish("Markets", Object.freeze({' in src
+    for banned in ("/api/", "/demo", "fetch(", "localStorage", "sessionStorage", "document", "new Date"):
+        assert banned not in src, banned
+    import re
+    for f in nxt.rglob("*.js"):   # no other file decides by an ending of its own (the Screener's model only leaves the ending out of a code it draws under a market's name)
+        if f.name not in ("markets.js", "screener-model.js"):
+            assert not re.search(r"""US\|L\|T|["']\.(?:US|L|T)["']""", f.read_text(encoding="utf-8")), f.name

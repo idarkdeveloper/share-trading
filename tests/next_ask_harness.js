@@ -32,6 +32,11 @@ const OWN_PAGES = new Set(App.DESTINATIONS.map((d) => d.id));
 // an address of this shell and nothing else: "#<one of the eight>" with at most the parameters this part writes
 const ownAddress = (h) => { const a = Address.parse(h); return typeof h === "string" && h.charAt(0) === "#" && OWN_PAGES.has(a.page) && Address.build(a.page, a.params) === h && Object.keys(a.params).every((k) => ["stock", "size", "account", "buy"].includes(k)); };
 
+check("foreign: the model's rule for a US, UK or Japan code is the shell's one rule (components/markets.js), and the file keeps no pattern of its own", () => {
+  const Markets = require("../trading_agent/ui/next/components/markets.js");
+  for (const s of ["SAMPLEUS.US", "SAMPLE.L", "7203.T", "SAMPLE-A", "US", ".US", "SAMPLE.BO", "", null, undefined, 5]) assert.strictEqual(M.isForeign(s), Markets.of(s) !== null, String(s));
+  assert.ok(!/US\|L\|T/.test(require("fs").readFileSync(require("path").join(__dirname, "../trading_agent/ui/next/pages/ask-model.js"), "utf8")));
+});
 check("fixture: invented names only, and every kind of answer the model has to word is there", () => {
   for (const k of ["stock", "stock_one", "stock_checklist", "stock_foreign", "stock_as_typed", "chart", "size", "page_details", "page_chart", "page_size", "page_news", "tabs", "tab_practice_word", "tabs_by_model",
     "health", "portfolio_live", "portfolio_practice", "portfolio_live_open", "portfolio_practice_open", "portfolio_today_live", "portfolio_today_practice", "portfolio_movers_live", "portfolio_cash_live",

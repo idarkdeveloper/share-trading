@@ -33,12 +33,11 @@
   function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }
   function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }
   //#endregion registration
-  var Addr = link("Address", "../state/address.js");
+  var Addr = link("Address", "../state/address.js"), Markets = link("Markets", "../components/markets.js");
 
   var MIN_SEARCH = 2, MAX_SEARCH = 80, MAX_ASK = 300, MAX_SHARES = 8, MAX_ALTERNATIVES = 3, MAX_FACTS = 40, MAX_NEWS = 10;
   // a stock code this file will put in an address or send with a question: the shell's own pattern and the question route's at once (upper case, no underscore, no leading mark)
   var SYMBOL = /^[A-Z0-9][A-Z0-9&.\-]{0,19}$/;
-  var FOREIGN = /\.(?:US|L|T)$/;   // the engine's suffixes for the United States, the United Kingdom and Japan
   var PATHY = /\.\.|[\/\\]/, WEB = /^https?:\/\/[^\s]+$/i;
   var has = Object.prototype.hasOwnProperty;
 
@@ -91,7 +90,7 @@
   function tooLong(n) { return "A question can be " + MAX_ASK + " characters at most. This one is " + n + "."; }
   function exact(v) { return typeof v === "string" && SYMBOL.test(v) ? v : null; }
   function typedSymbol(v) { var t = typeof v === "string" ? v.trim().toUpperCase() : ""; return SYMBOL.test(t) ? t : null; }
-  function isForeign(sym) { return typeof sym === "string" && FOREIGN.test(sym); }
+  function isForeign(sym) { return Markets.of(sym) !== null; }
   function href(page, params) { return Addr && typeof Addr.build === "function" ? Addr.build(page, params) : null; }
   function stockHref(sym) { return href("research", {stock: sym}); }
 

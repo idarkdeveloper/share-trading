@@ -1,0 +1,7021 @@
+{
+ "stock_nse": {
+  "ticker": "SAMPLE-A",
+  "exchange": "NSE",
+  "yahoo_symbol": "SAMPLE-A.NS",
+  "source": "Yahoo Finance",
+  "fetched_at": 1797310800.0,
+  "error": null,
+  "fund": false,
+  "name": "Sample Company A",
+  "price": {
+   "last": 112.5,
+   "open": 108.54,
+   "prev_close": 108.0,
+   "day_low": 106.92,
+   "day_high": 113.62,
+   "volume": 654321,
+   "change": 4.5,
+   "change_pct": 0.041666666666666664
+  },
+  "week52": {
+   "low": 81.0,
+   "high": 129.6
+  },
+  "circuit": {
+   "state": "band",
+   "band": "20%",
+   "lower": 86.4,
+   "upper": 129.6
+  },
+  "fundamentals": {
+   "fund": false,
+   "market_cap_cr": 25000.0,
+   "market_cap_text": "₹25,000 Cr",
+   "roe": 0.2,
+   "pe": 22.5,
+   "eps": 5.0,
+   "pb": 4.5,
+   "dividend_yield": 0.0125,
+   "industry_pe": 24.0,
+   "book_value": 25.0,
+   "debt_to_equity": 0.45,
+   "face_value": 1.0,
+   "week52_low": 81.0,
+   "week52_high": 129.6,
+   "operating_cash_cr": 1100.0,
+   "free_cash_cr": 800.0,
+   "price_to_cash": 22.7,
+   "price_to_free_cash": 31.2,
+   "cash_note": null
+  },
+  "industry_pe_n": 3,
+  "financials": {
+   "quarterly": [
+    {
+     "end": "2025-09-30",
+     "label": "Sep '25",
+     "revenue_cr": 1200.0,
+     "profit_cr": 150.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2025-12-31",
+     "label": "Dec '25",
+     "revenue_cr": 1260.0,
+     "profit_cr": 160.0,
+     "revenue_change": 0.05,
+     "profit_change": 0.06666666666666667
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 1310.0,
+     "profit_cr": 171.0,
+     "revenue_change": 0.03968253968253968,
+     "profit_change": 0.06875
+    },
+    {
+     "end": "2026-06-30",
+     "label": "Jun '26",
+     "revenue_cr": 1290.0,
+     "profit_cr": 149.5,
+     "revenue_change": -0.015267175572519083,
+     "profit_change": -0.12573099415204678
+    },
+    {
+     "end": "2026-09-30",
+     "label": "Sep '26",
+     "revenue_cr": 1405.0,
+     "profit_cr": 182.0,
+     "revenue_change": 0.08914728682170543,
+     "profit_change": 0.21739130434782608
+    }
+   ],
+   "yearly": [
+    {
+     "end": "2023-03-31",
+     "label": "Mar '23",
+     "revenue_cr": 3900.0,
+     "profit_cr": 420.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2024-03-31",
+     "label": "Mar '24",
+     "revenue_cr": 4300.0,
+     "profit_cr": 505.0,
+     "revenue_change": 0.10256410256410256,
+     "profit_change": 0.20238095238095238
+    },
+    {
+     "end": "2025-03-31",
+     "label": "Mar '25",
+     "revenue_cr": 4720.0,
+     "profit_cr": 560.0,
+     "revenue_change": 0.09767441860465116,
+     "profit_change": 0.10891089108910891
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 5030.0,
+     "profit_cr": 631.0,
+     "revenue_change": 0.06567796610169492,
+     "profit_change": 0.12678571428571428
+    }
+   ],
+   "growth": {
+    "revenue": {
+     "y1": 0.06567796610169492,
+     "cagr3": 0.08851510336834245
+    },
+    "profit": {
+     "y1": 0.12678571428571428,
+     "cagr3": 0.145319591287288
+    }
+   }
+  },
+  "about": {
+   "summary": "An invented company. <img src=x onerror=alert(1)> stays text & is shown as written.",
+   "sector": "Sample Sector",
+   "industry": "Sample Industry",
+   "website": "https://company.example.invalid/",
+   "nse_industry": "Sample Industry"
+  },
+  "shareholding": {
+   "state": "ok",
+   "message": null,
+   "quarters": [
+    {
+     "date": "30-SEP-2026",
+     "label": "Sep '26",
+     "promoters": 60.0,
+     "dii": 12.25,
+     "public": 17.25,
+     "fii": 10.5
+    },
+    {
+     "date": "30-JUN-2026",
+     "label": "Jun '26",
+     "promoters": 60.0,
+     "dii": 12.4,
+     "public": 17.5,
+     "fii": 10.1
+    },
+    {
+     "date": "31-MAR-2026",
+     "label": "Mar '26",
+     "promoters": 61.2,
+     "dii": 12.0,
+     "public": 26.8,
+     "fii": null
+    },
+    {
+     "date": "31-DEC-2025",
+     "label": "Dec '25",
+     "promoters": 61.2,
+     "dii": 12.3,
+     "public": 17.5,
+     "fii": 9.0
+    },
+    {
+     "date": "30-SEP-2025",
+     "label": "Sep '25",
+     "promoters": 61.2,
+     "dii": 12.5,
+     "public": 17.5,
+     "fii": 8.8
+    }
+   ]
+  },
+  "technicals": {
+   "available": true,
+   "as_of": "2026-12-14",
+   "close": 109.9,
+   "rsi14": 63.07169341930185,
+   "rsi_zone": "between 30 and 70",
+   "macd": 0.8635429407544564,
+   "macd_signal": 0.8619805795474592,
+   "macd_hist": 0.0015623612069971538,
+   "adx": 18.798613645946705,
+   "plus_di": 21.332935534169508,
+   "minus_di": 12.248381231214967,
+   "adx_reading": "weak or no trend (+DI above −DI)",
+   "ma50": 106.01039999999999,
+   "ma200": 97.08714999999992
+  },
+  "similar": [
+   {
+    "symbol": "SAMPLE-B",
+    "name": "Sample Company B",
+    "price": 100.0,
+    "change_pct": -0.009900990099009901
+   },
+   {
+    "symbol": "SAMPLE-C",
+    "name": "Sample Company C",
+    "price": 400.0,
+    "change_pct": 0.0
+   },
+   {
+    "symbol": "SAMPLE-D",
+    "name": "Sample Company D",
+    "price": 150.0,
+    "change_pct": 0.0273972602739726
+   },
+   {
+    "symbol": "SAMPLE-E",
+    "name": "Sample Company E",
+    "price": 90.0,
+    "change_pct": 0.02040816326530609
+   }
+  ],
+  "errors": {}
+ },
+ "stock_bse": {
+  "ticker": "SAMPLE-A",
+  "exchange": "BSE",
+  "yahoo_symbol": "SAMPLE-A.BO",
+  "source": "Yahoo Finance",
+  "fetched_at": 1797310800.0,
+  "error": null,
+  "fund": false,
+  "name": "Sample Company A",
+  "price": {
+   "last": 112.4,
+   "open": 108.64,
+   "prev_close": 108.1,
+   "day_low": 107.02,
+   "day_high": 113.52,
+   "volume": 654321,
+   "change": 4.300000000000011,
+   "change_pct": 0.03977798334875127
+  },
+  "week52": {
+   "low": 81.07,
+   "high": 129.72
+  },
+  "circuit": {
+   "state": "band",
+   "band": "20%",
+   "lower": 86.5,
+   "upper": 129.7
+  },
+  "fundamentals": {
+   "fund": false,
+   "market_cap_cr": 25000.0,
+   "market_cap_text": "₹25,000 Cr",
+   "roe": 0.2,
+   "pe": 22.5,
+   "eps": 5.0,
+   "pb": 4.5,
+   "dividend_yield": 0.0125,
+   "industry_pe": 24.0,
+   "book_value": 25.0,
+   "debt_to_equity": 0.45,
+   "face_value": 1.0,
+   "week52_low": 81.07,
+   "week52_high": 129.72,
+   "operating_cash_cr": 1100.0,
+   "free_cash_cr": 800.0,
+   "price_to_cash": 22.7,
+   "price_to_free_cash": 31.2,
+   "cash_note": null
+  },
+  "industry_pe_n": 3,
+  "financials": {
+   "quarterly": [
+    {
+     "end": "2025-09-30",
+     "label": "Sep '25",
+     "revenue_cr": 1200.0,
+     "profit_cr": 150.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2025-12-31",
+     "label": "Dec '25",
+     "revenue_cr": 1260.0,
+     "profit_cr": 160.0,
+     "revenue_change": 0.05,
+     "profit_change": 0.06666666666666667
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 1310.0,
+     "profit_cr": 171.0,
+     "revenue_change": 0.03968253968253968,
+     "profit_change": 0.06875
+    },
+    {
+     "end": "2026-06-30",
+     "label": "Jun '26",
+     "revenue_cr": 1290.0,
+     "profit_cr": 149.5,
+     "revenue_change": -0.015267175572519083,
+     "profit_change": -0.12573099415204678
+    },
+    {
+     "end": "2026-09-30",
+     "label": "Sep '26",
+     "revenue_cr": 1405.0,
+     "profit_cr": 182.0,
+     "revenue_change": 0.08914728682170543,
+     "profit_change": 0.21739130434782608
+    }
+   ],
+   "yearly": [
+    {
+     "end": "2023-03-31",
+     "label": "Mar '23",
+     "revenue_cr": 3900.0,
+     "profit_cr": 420.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2024-03-31",
+     "label": "Mar '24",
+     "revenue_cr": 4300.0,
+     "profit_cr": 505.0,
+     "revenue_change": 0.10256410256410256,
+     "profit_change": 0.20238095238095238
+    },
+    {
+     "end": "2025-03-31",
+     "label": "Mar '25",
+     "revenue_cr": 4720.0,
+     "profit_cr": 560.0,
+     "revenue_change": 0.09767441860465116,
+     "profit_change": 0.10891089108910891
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 5030.0,
+     "profit_cr": 631.0,
+     "revenue_change": 0.06567796610169492,
+     "profit_change": 0.12678571428571428
+    }
+   ],
+   "growth": {
+    "revenue": {
+     "y1": 0.06567796610169492,
+     "cagr3": 0.08851510336834245
+    },
+    "profit": {
+     "y1": 0.12678571428571428,
+     "cagr3": 0.145319591287288
+    }
+   }
+  },
+  "about": {
+   "summary": "Sample Company A makes invented goods in one invented town.",
+   "sector": "Sample Sector",
+   "industry": "Sample Industry",
+   "website": "https://company.example.invalid/",
+   "nse_industry": "Sample Industry"
+  },
+  "shareholding": {
+   "state": "ok",
+   "message": null,
+   "quarters": [
+    {
+     "date": "30-SEP-2026",
+     "label": "Sep '26",
+     "promoters": 60.0,
+     "dii": 12.25,
+     "public": 17.25,
+     "fii": 10.5
+    },
+    {
+     "date": "30-JUN-2026",
+     "label": "Jun '26",
+     "promoters": 60.0,
+     "dii": 12.4,
+     "public": 17.5,
+     "fii": 10.1
+    },
+    {
+     "date": "31-MAR-2026",
+     "label": "Mar '26",
+     "promoters": 61.2,
+     "dii": 12.0,
+     "public": 26.8,
+     "fii": null
+    },
+    {
+     "date": "31-DEC-2025",
+     "label": "Dec '25",
+     "promoters": 61.2,
+     "dii": 12.3,
+     "public": 17.5,
+     "fii": 9.0
+    },
+    {
+     "date": "30-SEP-2025",
+     "label": "Sep '25",
+     "promoters": 61.2,
+     "dii": 12.5,
+     "public": 17.5,
+     "fii": 8.8
+    }
+   ]
+  },
+  "technicals": {
+   "available": true,
+   "as_of": "2026-12-14",
+   "close": 109.9,
+   "rsi14": 63.07169341930185,
+   "rsi_zone": "between 30 and 70",
+   "macd": 0.8635429407544564,
+   "macd_signal": 0.8619805795474592,
+   "macd_hist": 0.0015623612069971538,
+   "adx": 18.798613645946705,
+   "plus_di": 21.332935534169508,
+   "minus_di": 12.248381231214967,
+   "adx_reading": "weak or no trend (+DI above −DI)",
+   "ma50": 106.01039999999999,
+   "ma200": 97.08714999999992
+  },
+  "similar": [
+   {
+    "symbol": "SAMPLE-B",
+    "name": "Sample Company B",
+    "price": 100.0,
+    "change_pct": -0.009900990099009901
+   },
+   {
+    "symbol": "SAMPLE-C",
+    "name": "Sample Company C",
+    "price": 400.0,
+    "change_pct": 0.0
+   },
+   {
+    "symbol": "SAMPLE-D",
+    "name": "Sample Company D",
+    "price": 150.0,
+    "change_pct": 0.0273972602739726
+   },
+   {
+    "symbol": "SAMPLE-E",
+    "name": "Sample Company E",
+    "price": 90.0,
+    "change_pct": 0.02040816326530609
+   }
+  ],
+  "errors": {}
+ },
+ "stock_fund": {
+  "ticker": "SAMPLE-F",
+  "exchange": "NSE",
+  "yahoo_symbol": "SAMPLE-F.NS",
+  "source": "Yahoo Finance",
+  "fetched_at": 1797310800.0,
+  "error": null,
+  "fund": true,
+  "name": "Sample Index Fund F",
+  "price": {
+   "last": 250.0,
+   "open": 249.0,
+   "prev_close": 248.0,
+   "day_low": 247.5,
+   "day_high": 251.0,
+   "volume": 12000,
+   "change": 2.0,
+   "change_pct": 0.008064516129032258
+  },
+  "week52": {
+   "low": 200.0,
+   "high": 260.0
+  },
+  "circuit": {
+   "state": "band",
+   "band": "20%",
+   "lower": 198.4,
+   "upper": 297.6
+  },
+  "fundamentals": {
+   "fund": true,
+   "market_cap_cr": null,
+   "market_cap_text": null,
+   "roe": null,
+   "pe": null,
+   "eps": null,
+   "pb": null,
+   "dividend_yield": null,
+   "industry_pe": null,
+   "book_value": null,
+   "debt_to_equity": null,
+   "face_value": 1.0,
+   "week52_low": 200.0,
+   "week52_high": 260.0,
+   "operating_cash_cr": null,
+   "free_cash_cr": null,
+   "price_to_cash": null,
+   "price_to_free_cash": null,
+   "cash_note": null
+  },
+  "industry_pe_n": 0,
+  "financials": {
+   "quarterly": [],
+   "yearly": [],
+   "growth": {
+    "revenue": {
+     "y1": null,
+     "cagr3": null
+    },
+    "profit": {
+     "y1": null,
+     "cagr3": null
+    }
+   }
+  },
+  "about": {
+   "summary": null,
+   "sector": null,
+   "industry": null,
+   "website": null,
+   "nse_industry": null
+  },
+  "shareholding": {
+   "state": "unavailable",
+   "message": "unavailable from NSE right now",
+   "quarters": []
+  },
+  "technicals": {
+   "available": true,
+   "as_of": "2026-12-14",
+   "close": 109.9,
+   "rsi14": 63.07169341930185,
+   "rsi_zone": "between 30 and 70",
+   "macd": 0.8635429407544564,
+   "macd_signal": 0.8619805795474592,
+   "macd_hist": 0.0015623612069971538,
+   "adx": 18.798613645946705,
+   "plus_di": 21.332935534169508,
+   "minus_di": 12.248381231214967,
+   "adx_reading": "weak or no trend (+DI above −DI)",
+   "ma50": 106.01039999999999,
+   "ma200": 97.08714999999992
+  },
+  "similar": [],
+  "errors": {}
+ },
+ "stock_no_holders": {
+  "ticker": "SAMPLE-A",
+  "exchange": "NSE",
+  "yahoo_symbol": "SAMPLE-A.NS",
+  "source": "Yahoo Finance",
+  "fetched_at": 1797310800.0,
+  "error": null,
+  "fund": false,
+  "name": "Sample Company A",
+  "price": {
+   "last": 112.5,
+   "open": 108.54,
+   "prev_close": 108.0,
+   "day_low": 106.92,
+   "day_high": 113.62,
+   "volume": 654321,
+   "change": 4.5,
+   "change_pct": 0.041666666666666664
+  },
+  "week52": {
+   "low": 81.0,
+   "high": 129.6
+  },
+  "circuit": {
+   "state": "band",
+   "band": "20%",
+   "lower": 86.4,
+   "upper": 129.6
+  },
+  "fundamentals": {
+   "fund": false,
+   "market_cap_cr": 25000.0,
+   "market_cap_text": "₹25,000 Cr",
+   "roe": 0.2,
+   "pe": 22.5,
+   "eps": 5.0,
+   "pb": 4.5,
+   "dividend_yield": 0.0125,
+   "industry_pe": 24.0,
+   "book_value": 25.0,
+   "debt_to_equity": 0.45,
+   "face_value": 1.0,
+   "week52_low": 81.0,
+   "week52_high": 129.6,
+   "operating_cash_cr": 1100.0,
+   "free_cash_cr": 800.0,
+   "price_to_cash": 22.7,
+   "price_to_free_cash": 31.2,
+   "cash_note": null
+  },
+  "industry_pe_n": 3,
+  "financials": {
+   "quarterly": [
+    {
+     "end": "2025-09-30",
+     "label": "Sep '25",
+     "revenue_cr": 1200.0,
+     "profit_cr": 150.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2025-12-31",
+     "label": "Dec '25",
+     "revenue_cr": 1260.0,
+     "profit_cr": 160.0,
+     "revenue_change": 0.05,
+     "profit_change": 0.06666666666666667
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 1310.0,
+     "profit_cr": 171.0,
+     "revenue_change": 0.03968253968253968,
+     "profit_change": 0.06875
+    },
+    {
+     "end": "2026-06-30",
+     "label": "Jun '26",
+     "revenue_cr": 1290.0,
+     "profit_cr": 149.5,
+     "revenue_change": -0.015267175572519083,
+     "profit_change": -0.12573099415204678
+    },
+    {
+     "end": "2026-09-30",
+     "label": "Sep '26",
+     "revenue_cr": 1405.0,
+     "profit_cr": 182.0,
+     "revenue_change": 0.08914728682170543,
+     "profit_change": 0.21739130434782608
+    }
+   ],
+   "yearly": [
+    {
+     "end": "2023-03-31",
+     "label": "Mar '23",
+     "revenue_cr": 3900.0,
+     "profit_cr": 420.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2024-03-31",
+     "label": "Mar '24",
+     "revenue_cr": 4300.0,
+     "profit_cr": 505.0,
+     "revenue_change": 0.10256410256410256,
+     "profit_change": 0.20238095238095238
+    },
+    {
+     "end": "2025-03-31",
+     "label": "Mar '25",
+     "revenue_cr": 4720.0,
+     "profit_cr": 560.0,
+     "revenue_change": 0.09767441860465116,
+     "profit_change": 0.10891089108910891
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 5030.0,
+     "profit_cr": 631.0,
+     "revenue_change": 0.06567796610169492,
+     "profit_change": 0.12678571428571428
+    }
+   ],
+   "growth": {
+    "revenue": {
+     "y1": 0.06567796610169492,
+     "cagr3": 0.08851510336834245
+    },
+    "profit": {
+     "y1": 0.12678571428571428,
+     "cagr3": 0.145319591287288
+    }
+   }
+  },
+  "about": {
+   "summary": "Sample Company A makes invented goods in one invented town.",
+   "sector": "Sample Sector",
+   "industry": "Sample Industry",
+   "website": "https://company.example.invalid/",
+   "nse_industry": "Sample Industry"
+  },
+  "shareholding": {
+   "state": "unavailable",
+   "message": "unavailable from NSE right now",
+   "quarters": []
+  },
+  "technicals": {
+   "available": true,
+   "as_of": "2026-12-14",
+   "close": 109.9,
+   "rsi14": 63.07169341930185,
+   "rsi_zone": "between 30 and 70",
+   "macd": 0.8635429407544564,
+   "macd_signal": 0.8619805795474592,
+   "macd_hist": 0.0015623612069971538,
+   "adx": 18.798613645946705,
+   "plus_di": 21.332935534169508,
+   "minus_di": 12.248381231214967,
+   "adx_reading": "weak or no trend (+DI above −DI)",
+   "ma50": 106.01039999999999,
+   "ma200": 97.08714999999992
+  },
+  "similar": [
+   {
+    "symbol": "SAMPLE-B",
+    "name": "Sample Company B",
+    "price": 100.0,
+    "change_pct": -0.009900990099009901
+   },
+   {
+    "symbol": "SAMPLE-C",
+    "name": "Sample Company C",
+    "price": 400.0,
+    "change_pct": 0.0
+   },
+   {
+    "symbol": "SAMPLE-D",
+    "name": "Sample Company D",
+    "price": 150.0,
+    "change_pct": 0.0273972602739726
+   },
+   {
+    "symbol": "SAMPLE-E",
+    "name": "Sample Company E",
+    "price": 90.0,
+    "change_pct": 0.02040816326530609
+   }
+  ],
+  "errors": {
+   "shareholding": "RuntimeError: NSE did not answer (invented)"
+  }
+ },
+ "stock_part_failed": {
+  "ticker": "SAMPLE-A",
+  "exchange": "NSE",
+  "yahoo_symbol": "SAMPLE-A.NS",
+  "source": "Yahoo Finance",
+  "fetched_at": 1797310800.0,
+  "error": null,
+  "fund": false,
+  "name": "Sample Company A",
+  "price": {
+   "last": 112.5,
+   "open": 108.54,
+   "prev_close": 108.0,
+   "day_low": 106.92,
+   "day_high": 113.62,
+   "volume": 654321,
+   "change": 4.5,
+   "change_pct": 0.041666666666666664
+  },
+  "week52": {
+   "low": 81.0,
+   "high": 129.6
+  },
+  "circuit": {
+   "state": "band",
+   "band": "20%",
+   "lower": 86.4,
+   "upper": 129.6
+  },
+  "fundamentals": {
+   "fund": false,
+   "market_cap_cr": 25000.0,
+   "market_cap_text": "₹25,000 Cr",
+   "roe": 0.2,
+   "pe": 22.5,
+   "eps": 5.0,
+   "pb": 4.5,
+   "dividend_yield": 0.0125,
+   "industry_pe": null,
+   "book_value": 25.0,
+   "debt_to_equity": 0.45,
+   "face_value": 1.0,
+   "week52_low": 81.0,
+   "week52_high": 129.6,
+   "operating_cash_cr": 1100.0,
+   "free_cash_cr": 800.0,
+   "price_to_cash": 22.7,
+   "price_to_free_cash": 31.2,
+   "cash_note": null
+  },
+  "industry_pe_n": 0,
+  "financials": {
+   "quarterly": [
+    {
+     "end": "2025-09-30",
+     "label": "Sep '25",
+     "revenue_cr": 1200.0,
+     "profit_cr": 150.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2025-12-31",
+     "label": "Dec '25",
+     "revenue_cr": 1260.0,
+     "profit_cr": 160.0,
+     "revenue_change": 0.05,
+     "profit_change": 0.06666666666666667
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 1310.0,
+     "profit_cr": 171.0,
+     "revenue_change": 0.03968253968253968,
+     "profit_change": 0.06875
+    },
+    {
+     "end": "2026-06-30",
+     "label": "Jun '26",
+     "revenue_cr": 1290.0,
+     "profit_cr": 149.5,
+     "revenue_change": -0.015267175572519083,
+     "profit_change": -0.12573099415204678
+    },
+    {
+     "end": "2026-09-30",
+     "label": "Sep '26",
+     "revenue_cr": 1405.0,
+     "profit_cr": 182.0,
+     "revenue_change": 0.08914728682170543,
+     "profit_change": 0.21739130434782608
+    }
+   ],
+   "yearly": [
+    {
+     "end": "2023-03-31",
+     "label": "Mar '23",
+     "revenue_cr": 3900.0,
+     "profit_cr": 420.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2024-03-31",
+     "label": "Mar '24",
+     "revenue_cr": 4300.0,
+     "profit_cr": 505.0,
+     "revenue_change": 0.10256410256410256,
+     "profit_change": 0.20238095238095238
+    },
+    {
+     "end": "2025-03-31",
+     "label": "Mar '25",
+     "revenue_cr": 4720.0,
+     "profit_cr": 560.0,
+     "revenue_change": 0.09767441860465116,
+     "profit_change": 0.10891089108910891
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 5030.0,
+     "profit_cr": 631.0,
+     "revenue_change": 0.06567796610169492,
+     "profit_change": 0.12678571428571428
+    }
+   ],
+   "growth": {
+    "revenue": {
+     "y1": 0.06567796610169492,
+     "cagr3": 0.08851510336834245
+    },
+    "profit": {
+     "y1": 0.12678571428571428,
+     "cagr3": 0.145319591287288
+    }
+   }
+  },
+  "about": {
+   "summary": "Sample Company A makes invented goods in one invented town.",
+   "sector": "Sample Sector",
+   "industry": "Sample Industry",
+   "website": "https://company.example.invalid/",
+   "nse_industry": null
+  },
+  "shareholding": {
+   "state": "ok",
+   "message": null,
+   "quarters": [
+    {
+     "date": "30-SEP-2026",
+     "label": "Sep '26",
+     "promoters": 60.0,
+     "dii": 12.25,
+     "public": 17.25,
+     "fii": 10.5
+    },
+    {
+     "date": "30-JUN-2026",
+     "label": "Jun '26",
+     "promoters": 60.0,
+     "dii": 12.4,
+     "public": 17.5,
+     "fii": 10.1
+    },
+    {
+     "date": "31-MAR-2026",
+     "label": "Mar '26",
+     "promoters": 61.2,
+     "dii": 12.0,
+     "public": 26.8,
+     "fii": null
+    },
+    {
+     "date": "31-DEC-2025",
+     "label": "Dec '25",
+     "promoters": 61.2,
+     "dii": 12.3,
+     "public": 17.5,
+     "fii": 9.0
+    },
+    {
+     "date": "30-SEP-2025",
+     "label": "Sep '25",
+     "promoters": 61.2,
+     "dii": 12.5,
+     "public": 17.5,
+     "fii": 8.8
+    }
+   ]
+  },
+  "technicals": {
+   "available": false
+  },
+  "similar": [],
+  "errors": {
+   "technicals": "RuntimeError: no price history (invented)",
+   "similar": "RuntimeError: the index list did not load (invented)"
+  }
+ },
+ "stock_loss": {
+  "ticker": "SAMPLE-C",
+  "exchange": "NSE",
+  "yahoo_symbol": "SAMPLE-C.NS",
+  "source": "Yahoo Finance",
+  "fetched_at": 1797310800.0,
+  "error": null,
+  "fund": false,
+  "name": "Sample Company C",
+  "price": {
+   "last": 41.0,
+   "open": 44.22,
+   "prev_close": 44.0,
+   "day_low": 40.59,
+   "day_high": 44.44,
+   "volume": 654321,
+   "change": -3.0,
+   "change_pct": -0.06818181818181818
+  },
+  "week52": {
+   "low": 33.0,
+   "high": 52.8
+  },
+  "circuit": {
+   "state": "band",
+   "band": "5%",
+   "lower": 41.8,
+   "upper": 46.2
+  },
+  "fundamentals": {
+   "fund": false,
+   "market_cap_cr": 400.0,
+   "market_cap_text": "₹400 Cr",
+   "roe": -0.128,
+   "pe": null,
+   "eps": -3.2,
+   "pb": 4.5,
+   "dividend_yield": 0.0125,
+   "industry_pe": 22.5,
+   "book_value": 25.0,
+   "debt_to_equity": 0.45,
+   "face_value": 1.0,
+   "week52_low": 33.0,
+   "week52_high": 52.8,
+   "operating_cash_cr": -20.0,
+   "free_cash_cr": -35.0,
+   "price_to_cash": null,
+   "price_to_free_cash": null,
+   "cash_note": null
+  },
+  "industry_pe_n": 3,
+  "financials": {
+   "quarterly": [
+    {
+     "end": "2025-12-31",
+     "label": "Dec '25",
+     "revenue_cr": 300.0,
+     "profit_cr": 12.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 280.0,
+     "profit_cr": -40.0,
+     "revenue_change": -0.06666666666666667,
+     "profit_change": -4.333333333333333
+    },
+    {
+     "end": "2026-06-30",
+     "label": "Jun '26",
+     "revenue_cr": 0.0,
+     "profit_cr": -22.0,
+     "revenue_change": -1.0,
+     "profit_change": 0.45
+    },
+    {
+     "end": "2026-09-30",
+     "label": "Sep '26",
+     "revenue_cr": 310.0,
+     "profit_cr": 5.0,
+     "revenue_change": null,
+     "profit_change": 1.2272727272727273
+    }
+   ],
+   "yearly": [
+    {
+     "end": "2023-03-31",
+     "label": "Mar '23",
+     "revenue_cr": 1500.0,
+     "profit_cr": 90.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2024-03-31",
+     "label": "Mar '24",
+     "revenue_cr": 1420.0,
+     "profit_cr": 30.0,
+     "revenue_change": -0.05333333333333334,
+     "profit_change": -0.6666666666666666
+    },
+    {
+     "end": "2025-03-31",
+     "label": "Mar '25",
+     "revenue_cr": 1300.0,
+     "profit_cr": -110.0,
+     "revenue_change": -0.08450704225352113,
+     "profit_change": -4.666666666666667
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 1180.0,
+     "profit_cr": -65.0,
+     "revenue_change": -0.09230769230769231,
+     "profit_change": 0.4090909090909091
+    }
+   ],
+   "growth": {
+    "revenue": {
+     "y1": -0.09230769230769231,
+     "cagr3": -0.07686847426510579
+    },
+    "profit": {
+     "y1": 0.4090909090909091,
+     "cagr3": null
+    }
+   }
+  },
+  "about": {
+   "summary": "Sample Company C makes invented goods in one invented town.",
+   "sector": "Sample Sector",
+   "industry": "Sample Industry",
+   "website": "https://company.example.invalid/",
+   "nse_industry": "Sample Industry"
+  },
+  "shareholding": {
+   "state": "ok",
+   "message": null,
+   "quarters": [
+    {
+     "date": "30-SEP-2026",
+     "label": "Sep '26",
+     "promoters": 60.0,
+     "dii": 12.25,
+     "public": 17.25,
+     "fii": 10.5
+    },
+    {
+     "date": "30-JUN-2026",
+     "label": "Jun '26",
+     "promoters": 60.0,
+     "dii": 12.4,
+     "public": 17.5,
+     "fii": 10.1
+    },
+    {
+     "date": "31-MAR-2026",
+     "label": "Mar '26",
+     "promoters": 61.2,
+     "dii": 12.0,
+     "public": 26.8,
+     "fii": null
+    },
+    {
+     "date": "31-DEC-2025",
+     "label": "Dec '25",
+     "promoters": 61.2,
+     "dii": 12.3,
+     "public": 17.5,
+     "fii": 9.0
+    },
+    {
+     "date": "30-SEP-2025",
+     "label": "Sep '25",
+     "promoters": 61.2,
+     "dii": 12.5,
+     "public": 17.5,
+     "fii": 8.8
+    }
+   ]
+  },
+  "technicals": {
+   "available": true,
+   "as_of": "2026-12-14",
+   "close": 41.62,
+   "rsi14": 32.58999214556293,
+   "rsi_zone": "between 30 and 70",
+   "macd": -0.932506271156953,
+   "macd_signal": -0.9423954403081318,
+   "macd_hist": 0.009889169151178878,
+   "adx": 42.01208603937278,
+   "plus_di": 11.322729399096886,
+   "minus_di": 22.93094556830269,
+   "adx_reading": "downtrend, very strong (−DI above +DI)",
+   "ma50": 44.539599999999936,
+   "ma200": 56.56999999999994
+  },
+  "similar": [
+   {
+    "symbol": "SAMPLE-A",
+    "name": "Sample Company A",
+    "price": 112.5,
+    "change_pct": 0.041666666666666664
+   },
+   {
+    "symbol": "SAMPLE-B",
+    "name": "Sample Company B",
+    "price": 100.0,
+    "change_pct": -0.009900990099009901
+   },
+   {
+    "symbol": "SAMPLE-D",
+    "name": "Sample Company D",
+    "price": 150.0,
+    "change_pct": 0.0273972602739726
+   },
+   {
+    "symbol": "SAMPLE-E",
+    "name": "Sample Company E",
+    "price": 90.0,
+    "change_pct": 0.02040816326530609
+   }
+  ],
+  "errors": {}
+ },
+ "stock_unread": {
+  "ticker": "SAMPLE-B",
+  "exchange": "NSE",
+  "yahoo_symbol": "SAMPLE-B.NS",
+  "source": "Yahoo Finance",
+  "fetched_at": 1797310800.0,
+  "error": "RuntimeError: Yahoo did not answer (invented)",
+  "fund": false,
+  "name": null,
+  "price": {
+   "last": null,
+   "open": null,
+   "prev_close": null,
+   "day_low": null,
+   "day_high": null,
+   "volume": null,
+   "change": null,
+   "change_pct": null
+  },
+  "week52": {
+   "low": null,
+   "high": null
+  },
+  "circuit": {
+   "state": "unknown",
+   "band": "20%",
+   "lower": null,
+   "upper": null
+  },
+  "fundamentals": null,
+  "industry_pe_n": 3,
+  "financials": {
+   "quarterly": [],
+   "yearly": [],
+   "growth": {
+    "revenue": {
+     "y1": null,
+     "cagr3": null
+    },
+    "profit": {
+     "y1": null,
+     "cagr3": null
+    }
+   }
+  },
+  "about": {
+   "summary": null,
+   "sector": null,
+   "industry": null,
+   "website": null,
+   "nse_industry": "Sample Industry"
+  },
+  "shareholding": {
+   "state": "ok",
+   "message": null,
+   "quarters": [
+    {
+     "date": "30-SEP-2026",
+     "label": "Sep '26",
+     "promoters": 60.0,
+     "dii": 12.25,
+     "public": 17.25,
+     "fii": 10.5
+    },
+    {
+     "date": "30-JUN-2026",
+     "label": "Jun '26",
+     "promoters": 60.0,
+     "dii": 12.4,
+     "public": 17.5,
+     "fii": 10.1
+    },
+    {
+     "date": "31-MAR-2026",
+     "label": "Mar '26",
+     "promoters": 61.2,
+     "dii": 12.0,
+     "public": 26.8,
+     "fii": null
+    },
+    {
+     "date": "31-DEC-2025",
+     "label": "Dec '25",
+     "promoters": 61.2,
+     "dii": 12.3,
+     "public": 17.5,
+     "fii": 9.0
+    },
+    {
+     "date": "30-SEP-2025",
+     "label": "Sep '25",
+     "promoters": 61.2,
+     "dii": 12.5,
+     "public": 17.5,
+     "fii": 8.8
+    }
+   ]
+  },
+  "technicals": {
+   "available": true,
+   "as_of": "2026-12-14",
+   "close": 109.9,
+   "rsi14": 63.07169341930185,
+   "rsi_zone": "between 30 and 70",
+   "macd": 0.8635429407544564,
+   "macd_signal": 0.8619805795474592,
+   "macd_hist": 0.0015623612069971538,
+   "adx": 18.798613645946705,
+   "plus_di": 21.332935534169508,
+   "minus_di": 12.248381231214967,
+   "adx_reading": "weak or no trend (+DI above −DI)",
+   "ma50": 106.01039999999999,
+   "ma200": 97.08714999999992
+  },
+  "similar": [
+   {
+    "symbol": "SAMPLE-A",
+    "name": "Sample Company A",
+    "price": 112.5,
+    "change_pct": 0.041666666666666664
+   },
+   {
+    "symbol": "SAMPLE-C",
+    "name": "Sample Company C",
+    "price": 400.0,
+    "change_pct": 0.0
+   },
+   {
+    "symbol": "SAMPLE-D",
+    "name": "Sample Company D",
+    "price": 150.0,
+    "change_pct": 0.0273972602739726
+   },
+   {
+    "symbol": "SAMPLE-E",
+    "name": "Sample Company E",
+    "price": 90.0,
+    "change_pct": 0.02040816326530609
+   }
+  ],
+  "errors": {
+   "yahoo": "RuntimeError: Yahoo did not answer (invented)"
+  }
+ },
+ "stock_nothing": {
+  "ticker": "SAMPLE-B",
+  "exchange": "NSE",
+  "yahoo_symbol": "SAMPLE-B.NS",
+  "source": "Yahoo Finance",
+  "fetched_at": 1797310800.0,
+  "error": "RuntimeError: Yahoo did not answer (invented)",
+  "fund": false,
+  "name": null,
+  "price": {
+   "last": null,
+   "open": null,
+   "prev_close": null,
+   "day_low": null,
+   "day_high": null,
+   "volume": null,
+   "change": null,
+   "change_pct": null
+  },
+  "week52": {
+   "low": null,
+   "high": null
+  },
+  "circuit": {
+   "state": "unknown",
+   "band": "20%",
+   "lower": null,
+   "upper": null
+  },
+  "fundamentals": null,
+  "industry_pe_n": 0,
+  "financials": {
+   "quarterly": [],
+   "yearly": [],
+   "growth": {
+    "revenue": {
+     "y1": null,
+     "cagr3": null
+    },
+    "profit": {
+     "y1": null,
+     "cagr3": null
+    }
+   }
+  },
+  "about": {
+   "summary": null,
+   "sector": null,
+   "industry": null,
+   "website": null,
+   "nse_industry": null
+  },
+  "shareholding": {
+   "state": "unavailable",
+   "message": "unavailable from NSE right now",
+   "quarters": []
+  },
+  "technicals": {
+   "available": false
+  },
+  "similar": [],
+  "errors": {
+   "yahoo": "RuntimeError: Yahoo did not answer (invented)"
+  }
+ },
+ "stock_us": {
+  "ticker": "SAMPLEUS.US",
+  "exchange": "NYSE / Nasdaq",
+  "yahoo_symbol": "SAMPLEUS",
+  "source": "Yahoo Finance",
+  "fetched_at": 1797310800.0,
+  "error": null,
+  "fund": false,
+  "foreign": true,
+  "market": "US",
+  "market_name": "United States",
+  "currency": "USD",
+  "view_only": true,
+  "note": "US, UK and Japan stocks are for viewing only: no orders, practice or real.",
+  "name": "Sample US Company",
+  "price": {
+   "last": 212.4,
+   "open": 211.05,
+   "prev_close": 210.0,
+   "day_low": 207.9,
+   "day_high": 214.52,
+   "volume": 654321,
+   "change": 2.4000000000000057,
+   "change_pct": 0.011428571428571456
+  },
+  "financial_currency": "USD",
+  "week52": {
+   "low": 157.5,
+   "high": 252.0
+  },
+  "circuit": {
+   "state": "none_foreign"
+  },
+  "fundamentals": {
+   "fund": false,
+   "market_cap_cr": 305000.0,
+   "market_cap_text": "₹3,05,000 Cr",
+   "roe": 0.2,
+   "pe": 22.5,
+   "eps": 5.0,
+   "pb": 4.5,
+   "dividend_yield": 0.0125,
+   "industry_pe": null,
+   "book_value": 25.0,
+   "debt_to_equity": 0.45,
+   "face_value": null,
+   "week52_low": 157.5,
+   "week52_high": 252.0,
+   "operating_cash_cr": 1100.0,
+   "free_cash_cr": 800.0,
+   "price_to_cash": 277.3,
+   "price_to_free_cash": 381.2,
+   "cash_note": null
+  },
+  "industry_pe_n": 0,
+  "financials": {
+   "quarterly": [
+    {
+     "end": "2025-09-30",
+     "label": "Sep '25",
+     "revenue_cr": 1200.0,
+     "profit_cr": 150.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2025-12-31",
+     "label": "Dec '25",
+     "revenue_cr": 1260.0,
+     "profit_cr": 160.0,
+     "revenue_change": 0.05,
+     "profit_change": 0.06666666666666667
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 1310.0,
+     "profit_cr": 171.0,
+     "revenue_change": 0.03968253968253968,
+     "profit_change": 0.06875
+    },
+    {
+     "end": "2026-06-30",
+     "label": "Jun '26",
+     "revenue_cr": 1290.0,
+     "profit_cr": 149.5,
+     "revenue_change": -0.015267175572519083,
+     "profit_change": -0.12573099415204678
+    },
+    {
+     "end": "2026-09-30",
+     "label": "Sep '26",
+     "revenue_cr": 1405.0,
+     "profit_cr": 182.0,
+     "revenue_change": 0.08914728682170543,
+     "profit_change": 0.21739130434782608
+    }
+   ],
+   "yearly": [
+    {
+     "end": "2023-03-31",
+     "label": "Mar '23",
+     "revenue_cr": 3900.0,
+     "profit_cr": 420.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2024-03-31",
+     "label": "Mar '24",
+     "revenue_cr": 4300.0,
+     "profit_cr": 505.0,
+     "revenue_change": 0.10256410256410256,
+     "profit_change": 0.20238095238095238
+    },
+    {
+     "end": "2025-03-31",
+     "label": "Mar '25",
+     "revenue_cr": 4720.0,
+     "profit_cr": 560.0,
+     "revenue_change": 0.09767441860465116,
+     "profit_change": 0.10891089108910891
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 5030.0,
+     "profit_cr": 631.0,
+     "revenue_change": 0.06567796610169492,
+     "profit_change": 0.12678571428571428
+    }
+   ],
+   "growth": {
+    "revenue": {
+     "y1": 0.06567796610169492,
+     "cagr3": 0.08851510336834245
+    },
+    "profit": {
+     "y1": 0.12678571428571428,
+     "cagr3": 0.145319591287288
+    }
+   }
+  },
+  "about": {
+   "summary": "Sample US Company makes invented goods in one invented town.",
+   "sector": "Sample Sector",
+   "industry": "Sample Industry",
+   "website": "https://company.example.invalid/",
+   "nse_industry": null
+  },
+  "shareholding": {
+   "state": "unavailable",
+   "message": "unavailable from NSE right now",
+   "quarters": []
+  },
+  "technicals": {
+   "available": true,
+   "as_of": "2026-12-14",
+   "close": 206.07,
+   "rsi14": 63.102650448168845,
+   "rsi_zone": "between 30 and 70",
+   "macd": 1.6198479660363887,
+   "macd_signal": 1.6162067623775795,
+   "macd_hist": 0.0036412036588091556,
+   "adx": 18.785322976522913,
+   "plus_di": 21.34870083086384,
+   "minus_di": 12.23283563357203,
+   "adx_reading": "weak or no trend (+DI above −DI)",
+   "ma50": 198.7697999999999,
+   "ma200": 182.03864999999993
+  },
+  "similar": [],
+  "errors": {}
+ },
+ "stock_uk": {
+  "ticker": "SAMPLEUK.L",
+  "exchange": "LSE",
+  "yahoo_symbol": "SAMPLEUK.L",
+  "source": "Yahoo Finance",
+  "fetched_at": 1797310800.0,
+  "error": null,
+  "fund": false,
+  "foreign": true,
+  "market": "UK",
+  "market_name": "United Kingdom",
+  "currency": "GBp",
+  "view_only": true,
+  "note": "US, UK and Japan stocks are for viewing only: no orders, practice or real.",
+  "name": "Sample UK Company",
+  "price": {
+   "last": 72.5,
+   "open": 72.26,
+   "prev_close": 71.9,
+   "day_low": 71.18,
+   "day_high": 73.22,
+   "volume": 654321,
+   "change": 0.5999999999999943,
+   "change_pct": 0.008344923504867792
+  },
+  "financial_currency": "EUR",
+  "week52": {
+   "low": 53.93,
+   "high": 86.28
+  },
+  "circuit": {
+   "state": "none_foreign"
+  },
+  "fundamentals": {
+   "fund": false,
+   "market_cap_cr": 1840.0,
+   "market_cap_text": "₹1,840 Cr",
+   "roe": 0.2,
+   "pe": 22.5,
+   "eps": null,
+   "pb": 4.5,
+   "dividend_yield": 0.0125,
+   "industry_pe": null,
+   "book_value": null,
+   "debt_to_equity": 0.45,
+   "face_value": null,
+   "week52_low": 53.93,
+   "week52_high": 86.28,
+   "operating_cash_cr": null,
+   "free_cash_cr": null,
+   "price_to_cash": null,
+   "price_to_free_cash": null,
+   "cash_note": "Yahoo reports this company's cash flow in EUR, not GBP"
+  },
+  "industry_pe_n": 0,
+  "financials": {
+   "quarterly": [
+    {
+     "end": "2025-09-30",
+     "label": "Sep '25",
+     "revenue_cr": 1200.0,
+     "profit_cr": 150.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2025-12-31",
+     "label": "Dec '25",
+     "revenue_cr": 1260.0,
+     "profit_cr": 160.0,
+     "revenue_change": 0.05,
+     "profit_change": 0.06666666666666667
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 1310.0,
+     "profit_cr": 171.0,
+     "revenue_change": 0.03968253968253968,
+     "profit_change": 0.06875
+    },
+    {
+     "end": "2026-06-30",
+     "label": "Jun '26",
+     "revenue_cr": 1290.0,
+     "profit_cr": 149.5,
+     "revenue_change": -0.015267175572519083,
+     "profit_change": -0.12573099415204678
+    },
+    {
+     "end": "2026-09-30",
+     "label": "Sep '26",
+     "revenue_cr": 1405.0,
+     "profit_cr": 182.0,
+     "revenue_change": 0.08914728682170543,
+     "profit_change": 0.21739130434782608
+    }
+   ],
+   "yearly": [
+    {
+     "end": "2023-03-31",
+     "label": "Mar '23",
+     "revenue_cr": 3900.0,
+     "profit_cr": 420.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2024-03-31",
+     "label": "Mar '24",
+     "revenue_cr": 4300.0,
+     "profit_cr": 505.0,
+     "revenue_change": 0.10256410256410256,
+     "profit_change": 0.20238095238095238
+    },
+    {
+     "end": "2025-03-31",
+     "label": "Mar '25",
+     "revenue_cr": 4720.0,
+     "profit_cr": 560.0,
+     "revenue_change": 0.09767441860465116,
+     "profit_change": 0.10891089108910891
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 5030.0,
+     "profit_cr": 631.0,
+     "revenue_change": 0.06567796610169492,
+     "profit_change": 0.12678571428571428
+    }
+   ],
+   "growth": {
+    "revenue": {
+     "y1": 0.06567796610169492,
+     "cagr3": 0.08851510336834245
+    },
+    "profit": {
+     "y1": 0.12678571428571428,
+     "cagr3": 0.145319591287288
+    }
+   }
+  },
+  "about": {
+   "summary": "Sample UK Company makes invented goods in one invented town.",
+   "sector": "Sample Sector",
+   "industry": "Sample Industry",
+   "website": "https://company.example.invalid/",
+   "nse_industry": null
+  },
+  "shareholding": {
+   "state": "unavailable",
+   "message": "unavailable from NSE right now",
+   "quarters": []
+  },
+  "technicals": {
+   "available": true,
+   "as_of": "2026-12-14",
+   "close": 74.32,
+   "rsi14": 60.20153836614594,
+   "rsi_zone": "between 30 and 70",
+   "macd": 0.38515813651281405,
+   "macd_signal": 0.38559832177938075,
+   "macd_hist": -0.000440185266566695,
+   "adx": 12.67453371573583,
+   "plus_di": 20.244203724903265,
+   "minus_di": 13.14750473835159,
+   "adx_reading": "weak or no trend (+DI above −DI)",
+   "ma50": 72.39040000000003,
+   "ma200": 68.22839999999992
+  },
+  "similar": [],
+  "errors": {}
+ },
+ "stock_jp": {
+  "ticker": "SAMPLEJP.T",
+  "exchange": "TSE",
+  "yahoo_symbol": "SAMPLEJP.T",
+  "source": "Yahoo Finance",
+  "fetched_at": 1797310800.0,
+  "error": null,
+  "fund": false,
+  "foreign": true,
+  "market": "JP",
+  "market_name": "Japan",
+  "currency": "JPY",
+  "view_only": true,
+  "note": "US, UK and Japan stocks are for viewing only: no orders, practice or real.",
+  "name": "Sample Japan Company",
+  "price": {
+   "last": 2850.0,
+   "open": 2915.5,
+   "prev_close": 2901.0,
+   "day_low": 2821.5,
+   "day_high": 2930.01,
+   "volume": 654321,
+   "change": -51.0,
+   "change_pct": -0.017580144777662874
+  },
+  "financial_currency": "JPY",
+  "week52": {
+   "low": 2175.75,
+   "high": 3481.2
+  },
+  "circuit": {
+   "state": "none_foreign"
+  },
+  "fundamentals": {
+   "fund": false,
+   "market_cap_cr": 3600000.0,
+   "market_cap_text": "₹36,00,000 Cr",
+   "roe": 0.2,
+   "pe": 22.5,
+   "eps": 5.0,
+   "pb": 4.5,
+   "dividend_yield": 0.0125,
+   "industry_pe": null,
+   "book_value": 25.0,
+   "debt_to_equity": 0.45,
+   "face_value": null,
+   "week52_low": 2175.75,
+   "week52_high": 3481.2,
+   "operating_cash_cr": 1100.0,
+   "free_cash_cr": 800.0,
+   "price_to_cash": 3272.7,
+   "price_to_free_cash": 4500.0,
+   "cash_note": null
+  },
+  "industry_pe_n": 0,
+  "financials": {
+   "quarterly": [
+    {
+     "end": "2025-09-30",
+     "label": "Sep '25",
+     "revenue_cr": 1200.0,
+     "profit_cr": 150.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2025-12-31",
+     "label": "Dec '25",
+     "revenue_cr": 1260.0,
+     "profit_cr": 160.0,
+     "revenue_change": 0.05,
+     "profit_change": 0.06666666666666667
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 1310.0,
+     "profit_cr": 171.0,
+     "revenue_change": 0.03968253968253968,
+     "profit_change": 0.06875
+    },
+    {
+     "end": "2026-06-30",
+     "label": "Jun '26",
+     "revenue_cr": 1290.0,
+     "profit_cr": 149.5,
+     "revenue_change": -0.015267175572519083,
+     "profit_change": -0.12573099415204678
+    },
+    {
+     "end": "2026-09-30",
+     "label": "Sep '26",
+     "revenue_cr": 1405.0,
+     "profit_cr": 182.0,
+     "revenue_change": 0.08914728682170543,
+     "profit_change": 0.21739130434782608
+    }
+   ],
+   "yearly": [
+    {
+     "end": "2023-03-31",
+     "label": "Mar '23",
+     "revenue_cr": 3900.0,
+     "profit_cr": 420.0,
+     "revenue_change": null,
+     "profit_change": null
+    },
+    {
+     "end": "2024-03-31",
+     "label": "Mar '24",
+     "revenue_cr": 4300.0,
+     "profit_cr": 505.0,
+     "revenue_change": 0.10256410256410256,
+     "profit_change": 0.20238095238095238
+    },
+    {
+     "end": "2025-03-31",
+     "label": "Mar '25",
+     "revenue_cr": 4720.0,
+     "profit_cr": 560.0,
+     "revenue_change": 0.09767441860465116,
+     "profit_change": 0.10891089108910891
+    },
+    {
+     "end": "2026-03-31",
+     "label": "Mar '26",
+     "revenue_cr": 5030.0,
+     "profit_cr": 631.0,
+     "revenue_change": 0.06567796610169492,
+     "profit_change": 0.12678571428571428
+    }
+   ],
+   "growth": {
+    "revenue": {
+     "y1": 0.06567796610169492,
+     "cagr3": 0.08851510336834245
+    },
+    "profit": {
+     "y1": 0.12678571428571428,
+     "cagr3": 0.145319591287288
+    }
+   }
+  },
+  "about": {
+   "summary": "Sample Japan Company makes invented goods in one invented town.",
+   "sector": "Sample Sector",
+   "industry": "Sample Industry",
+   "website": "https://company.example.invalid/",
+   "nse_industry": null
+  },
+  "shareholding": {
+   "state": "unavailable",
+   "message": "unavailable from NSE right now",
+   "quarters": []
+  },
+  "technicals": {
+   "available": true,
+   "as_of": "2026-12-14",
+   "close": 2825.89,
+   "rsi14": 47.66225722852467,
+   "rsi_zone": "between 30 and 70",
+   "macd": -6.835305353649346,
+   "macd_signal": -9.294147414829084,
+   "macd_hist": 2.4588420611797375,
+   "adx": 8.898268716837576,
+   "plus_di": 15.424083632361468,
+   "minus_di": 16.60161841925449,
+   "adx_reading": "weak or no trend (−DI above +DI)",
+   "ma50": 2850.7238000000007,
+   "ma200": null
+  },
+  "similar": [],
+  "errors": {}
+ },
+ "candles_daily": {
+  "ticker": "SAMPLE-A",
+  "range": "1M",
+  "bars": [
+   {
+    "time": "2026-11-14",
+    "open": 103.57,
+    "high": 105.13,
+    "low": 103.05,
+    "close": 104.09,
+    "volume": 102290
+   },
+   {
+    "time": "2026-11-15",
+    "open": 104.46,
+    "high": 106.03,
+    "low": 103.93,
+    "close": 104.98,
+    "volume": 102300
+   },
+   {
+    "time": "2026-11-16",
+    "open": 105.67,
+    "high": 107.26,
+    "low": 105.14,
+    "close": 106.2,
+    "volume": 102310
+   },
+   {
+    "time": "2026-11-17",
+    "open": 106.39,
+    "high": 107.99,
+    "low": 105.85,
+    "close": 106.92,
+    "volume": 102320
+   },
+   {
+    "time": "2026-11-18",
+    "open": 106.16,
+    "high": 107.76,
+    "low": 105.62,
+    "close": 106.69,
+    "volume": 102330
+   },
+   {
+    "time": "2026-11-19",
+    "open": 105.24,
+    "high": 106.83,
+    "low": 104.71,
+    "close": 105.77,
+    "volume": 102340
+   },
+   {
+    "time": "2026-11-20",
+    "open": 104.44,
+    "high": 106.01,
+    "low": 103.91,
+    "close": 104.96,
+    "volume": 102350
+   },
+   {
+    "time": "2026-11-21",
+    "open": 104.45,
+    "high": 106.02,
+    "low": 103.92,
+    "close": 104.97,
+    "volume": 102360
+   },
+   {
+    "time": "2026-11-22",
+    "open": 105.36,
+    "high": 106.95,
+    "low": 104.83,
+    "close": 105.89,
+    "volume": 102370
+   },
+   {
+    "time": "2026-11-23",
+    "open": 106.58,
+    "high": 108.19,
+    "low": 106.05,
+    "close": 107.12,
+    "volume": 102380
+   },
+   {
+    "time": "2026-11-24",
+    "open": 107.29,
+    "high": 108.91,
+    "low": 106.75,
+    "close": 107.83,
+    "volume": 102390
+   },
+   {
+    "time": "2026-11-25",
+    "open": 107.03,
+    "high": 108.65,
+    "low": 106.49,
+    "close": 107.57,
+    "volume": 102400
+   },
+   {
+    "time": "2026-11-26",
+    "open": 106.11,
+    "high": 107.71,
+    "low": 105.57,
+    "close": 106.64,
+    "volume": 102410
+   },
+   {
+    "time": "2026-11-27",
+    "open": 105.31,
+    "high": 106.9,
+    "low": 104.78,
+    "close": 105.84,
+    "volume": 102420
+   },
+   {
+    "time": "2026-11-28",
+    "open": 105.33,
+    "high": 106.92,
+    "low": 104.8,
+    "close": 105.86,
+    "volume": 102430
+   },
+   {
+    "time": "2026-11-29",
+    "open": 106.27,
+    "high": 107.87,
+    "low": 105.73,
+    "close": 106.8,
+    "volume": 102440
+   },
+   {
+    "time": "2026-11-30",
+    "open": 107.5,
+    "high": 109.12,
+    "low": 106.96,
+    "close": 108.04,
+    "volume": 102450
+   },
+   {
+    "time": "2026-12-01",
+    "open": 108.2,
+    "high": 109.83,
+    "low": 107.65,
+    "close": 108.74,
+    "volume": 102460
+   },
+   {
+    "time": "2026-12-02",
+    "open": 107.92,
+    "high": 109.54,
+    "low": 107.38,
+    "close": 108.46,
+    "volume": 102470
+   },
+   {
+    "time": "2026-12-03",
+    "open": 106.98,
+    "high": 108.6,
+    "low": 106.44,
+    "close": 107.52,
+    "volume": 102480
+   },
+   {
+    "time": "2026-12-04",
+    "open": 106.19,
+    "high": 107.79,
+    "low": 105.65,
+    "close": 106.72,
+    "volume": 102490
+   },
+   {
+    "time": "2026-12-05",
+    "open": 106.23,
+    "high": 107.83,
+    "low": 105.69,
+    "close": 106.76,
+    "volume": 102500
+   },
+   {
+    "time": "2026-12-06",
+    "open": 107.18,
+    "high": 108.8,
+    "low": 106.64,
+    "close": 107.72,
+    "volume": 102510
+   },
+   {
+    "time": "2026-12-07",
+    "open": 108.43,
+    "high": 110.06,
+    "low": 107.88,
+    "close": 108.97,
+    "volume": 102520
+   },
+   {
+    "time": "2026-12-08",
+    "open": 109.11,
+    "high": 110.76,
+    "low": 108.56,
+    "close": 109.66,
+    "volume": 102530
+   },
+   {
+    "time": "2026-12-09",
+    "open": 108.81,
+    "high": 110.45,
+    "low": 108.27,
+    "close": 109.36,
+    "volume": 102540
+   },
+   {
+    "time": "2026-12-10",
+    "open": 107.87,
+    "high": 109.49,
+    "low": 107.33,
+    "close": 108.41,
+    "volume": 102550
+   },
+   {
+    "time": "2026-12-11",
+    "open": 107.07,
+    "high": 108.69,
+    "low": 106.53,
+    "close": 107.61,
+    "volume": 102560
+   },
+   {
+    "time": "2026-12-12",
+    "open": 107.13,
+    "high": 108.75,
+    "low": 106.59,
+    "close": 107.67,
+    "volume": 102570
+   },
+   {
+    "time": "2026-12-13",
+    "open": 108.11,
+    "high": 109.74,
+    "low": 107.56,
+    "close": 108.65,
+    "volume": 102580
+   },
+   {
+    "time": "2026-12-14",
+    "open": 109.35,
+    "high": 111.0,
+    "low": 108.8,
+    "close": 109.9,
+    "volume": 102590
+   }
+  ],
+  "position": {
+   "cost": 112.5,
+   "stop": 105.93
+  },
+  "intraday": false,
+  "ema20": [
+   {
+    "time": "2026-11-14",
+    "value": 103.99
+   },
+   {
+    "time": "2026-11-15",
+    "value": 104.08
+   },
+   {
+    "time": "2026-11-16",
+    "value": 104.28
+   },
+   {
+    "time": "2026-11-17",
+    "value": 104.54
+   },
+   {
+    "time": "2026-11-18",
+    "value": 104.74
+   },
+   {
+    "time": "2026-11-19",
+    "value": 104.84
+   },
+   {
+    "time": "2026-11-20",
+    "value": 104.85
+   },
+   {
+    "time": "2026-11-21",
+    "value": 104.86
+   },
+   {
+    "time": "2026-11-22",
+    "value": 104.96
+   },
+   {
+    "time": "2026-11-23",
+    "value": 105.17
+   },
+   {
+    "time": "2026-11-24",
+    "value": 105.42
+   },
+   {
+    "time": "2026-11-25",
+    "value": 105.62
+   },
+   {
+    "time": "2026-11-26",
+    "value": 105.72
+   },
+   {
+    "time": "2026-11-27",
+    "value": 105.73
+   },
+   {
+    "time": "2026-11-28",
+    "value": 105.74
+   },
+   {
+    "time": "2026-11-29",
+    "value": 105.84
+   },
+   {
+    "time": "2026-11-30",
+    "value": 106.05
+   },
+   {
+    "time": "2026-12-01",
+    "value": 106.31
+   },
+   {
+    "time": "2026-12-02",
+    "value": 106.51
+   },
+   {
+    "time": "2026-12-03",
+    "value": 106.61
+   },
+   {
+    "time": "2026-12-04",
+    "value": 106.62
+   },
+   {
+    "time": "2026-12-05",
+    "value": 106.63
+   },
+   {
+    "time": "2026-12-06",
+    "value": 106.74
+   },
+   {
+    "time": "2026-12-07",
+    "value": 106.95
+   },
+   {
+    "time": "2026-12-08",
+    "value": 107.21
+   },
+   {
+    "time": "2026-12-09",
+    "value": 107.41
+   },
+   {
+    "time": "2026-12-10",
+    "value": 107.51
+   },
+   {
+    "time": "2026-12-11",
+    "value": 107.52
+   },
+   {
+    "time": "2026-12-12",
+    "value": 107.53
+   },
+   {
+    "time": "2026-12-13",
+    "value": 107.64
+   },
+   {
+    "time": "2026-12-14",
+    "value": 107.85
+   }
+  ],
+  "ema50": [
+   {
+    "time": "2026-11-14",
+    "value": 102.24
+   },
+   {
+    "time": "2026-11-15",
+    "value": 102.35
+   },
+   {
+    "time": "2026-11-16",
+    "value": 102.5
+   },
+   {
+    "time": "2026-11-17",
+    "value": 102.67
+   },
+   {
+    "time": "2026-11-18",
+    "value": 102.83
+   },
+   {
+    "time": "2026-11-19",
+    "value": 102.94
+   },
+   {
+    "time": "2026-11-20",
+    "value": 103.02
+   },
+   {
+    "time": "2026-11-21",
+    "value": 103.1
+   },
+   {
+    "time": "2026-11-22",
+    "value": 103.21
+   },
+   {
+    "time": "2026-11-23",
+    "value": 103.36
+   },
+   {
+    "time": "2026-11-24",
+    "value": 103.54
+   },
+   {
+    "time": "2026-11-25",
+    "value": 103.7
+   },
+   {
+    "time": "2026-11-26",
+    "value": 103.81
+   },
+   {
+    "time": "2026-11-27",
+    "value": 103.89
+   },
+   {
+    "time": "2026-11-28",
+    "value": 103.97
+   },
+   {
+    "time": "2026-11-29",
+    "value": 104.08
+   },
+   {
+    "time": "2026-11-30",
+    "value": 104.23
+   },
+   {
+    "time": "2026-12-01",
+    "value": 104.41
+   },
+   {
+    "time": "2026-12-02",
+    "value": 104.57
+   },
+   {
+    "time": "2026-12-03",
+    "value": 104.69
+   },
+   {
+    "time": "2026-12-04",
+    "value": 104.77
+   },
+   {
+    "time": "2026-12-05",
+    "value": 104.84
+   },
+   {
+    "time": "2026-12-06",
+    "value": 104.96
+   },
+   {
+    "time": "2026-12-07",
+    "value": 105.11
+   },
+   {
+    "time": "2026-12-08",
+    "value": 105.29
+   },
+   {
+    "time": "2026-12-09",
+    "value": 105.45
+   },
+   {
+    "time": "2026-12-10",
+    "value": 105.57
+   },
+   {
+    "time": "2026-12-11",
+    "value": 105.65
+   },
+   {
+    "time": "2026-12-12",
+    "value": 105.73
+   },
+   {
+    "time": "2026-12-13",
+    "value": 105.84
+   },
+   {
+    "time": "2026-12-14",
+    "value": 106.0
+   }
+  ],
+  "ma200": [
+   {
+    "time": "2026-11-14",
+    "value": 93.66
+   },
+   {
+    "time": "2026-11-15",
+    "value": 93.77
+   },
+   {
+    "time": "2026-11-16",
+    "value": 93.88
+   },
+   {
+    "time": "2026-11-17",
+    "value": 94.0
+   },
+   {
+    "time": "2026-11-18",
+    "value": 94.12
+   },
+   {
+    "time": "2026-11-19",
+    "value": 94.24
+   },
+   {
+    "time": "2026-11-20",
+    "value": 94.35
+   },
+   {
+    "time": "2026-11-21",
+    "value": 94.45
+   },
+   {
+    "time": "2026-11-22",
+    "value": 94.56
+   },
+   {
+    "time": "2026-11-23",
+    "value": 94.67
+   },
+   {
+    "time": "2026-11-24",
+    "value": 94.79
+   },
+   {
+    "time": "2026-11-25",
+    "value": 94.92
+   },
+   {
+    "time": "2026-11-26",
+    "value": 95.03
+   },
+   {
+    "time": "2026-11-27",
+    "value": 95.14
+   },
+   {
+    "time": "2026-11-28",
+    "value": 95.25
+   },
+   {
+    "time": "2026-11-29",
+    "value": 95.35
+   },
+   {
+    "time": "2026-11-30",
+    "value": 95.47
+   },
+   {
+    "time": "2026-12-01",
+    "value": 95.59
+   },
+   {
+    "time": "2026-12-02",
+    "value": 95.72
+   },
+   {
+    "time": "2026-12-03",
+    "value": 95.84
+   },
+   {
+    "time": "2026-12-04",
+    "value": 95.94
+   },
+   {
+    "time": "2026-12-05",
+    "value": 96.05
+   },
+   {
+    "time": "2026-12-06",
+    "value": 96.16
+   },
+   {
+    "time": "2026-12-07",
+    "value": 96.28
+   },
+   {
+    "time": "2026-12-08",
+    "value": 96.4
+   },
+   {
+    "time": "2026-12-09",
+    "value": 96.53
+   },
+   {
+    "time": "2026-12-10",
+    "value": 96.64
+   },
+   {
+    "time": "2026-12-11",
+    "value": 96.75
+   },
+   {
+    "time": "2026-12-12",
+    "value": 96.86
+   },
+   {
+    "time": "2026-12-13",
+    "value": 96.97
+   },
+   {
+    "time": "2026-12-14",
+    "value": 97.09
+   }
+  ],
+  "bb_upper": [
+   {
+    "time": "2026-11-14",
+    "value": 106.12
+   },
+   {
+    "time": "2026-11-15",
+    "value": 106.21
+   },
+   {
+    "time": "2026-11-16",
+    "value": 106.49
+   },
+   {
+    "time": "2026-11-17",
+    "value": 106.91
+   },
+   {
+    "time": "2026-11-18",
+    "value": 107.2
+   },
+   {
+    "time": "2026-11-19",
+    "value": 107.21
+   },
+   {
+    "time": "2026-11-20",
+    "value": 107.07
+   },
+   {
+    "time": "2026-11-21",
+    "value": 107.01
+   },
+   {
+    "time": "2026-11-22",
+    "value": 107.1
+   },
+   {
+    "time": "2026-11-23",
+    "value": 107.39
+   },
+   {
+    "time": "2026-11-24",
+    "value": 107.82
+   },
+   {
+    "time": "2026-11-25",
+    "value": 108.11
+   },
+   {
+    "time": "2026-11-26",
+    "value": 108.11
+   },
+   {
+    "time": "2026-11-27",
+    "value": 107.97
+   },
+   {
+    "time": "2026-11-28",
+    "value": 107.91
+   },
+   {
+    "time": "2026-11-29",
+    "value": 108.01
+   },
+   {
+    "time": "2026-11-30",
+    "value": 108.3
+   },
+   {
+    "time": "2026-12-01",
+    "value": 108.73
+   },
+   {
+    "time": "2026-12-02",
+    "value": 109.02
+   },
+   {
+    "time": "2026-12-03",
+    "value": 109.02
+   },
+   {
+    "time": "2026-12-04",
+    "value": 108.88
+   },
+   {
+    "time": "2026-12-05",
+    "value": 108.82
+   },
+   {
+    "time": "2026-12-06",
+    "value": 108.92
+   },
+   {
+    "time": "2026-12-07",
+    "value": 109.22
+   },
+   {
+    "time": "2026-12-08",
+    "value": 109.65
+   },
+   {
+    "time": "2026-12-09",
+    "value": 109.94
+   },
+   {
+    "time": "2026-12-10",
+    "value": 109.93
+   },
+   {
+    "time": "2026-12-11",
+    "value": 109.79
+   },
+   {
+    "time": "2026-12-12",
+    "value": 109.74
+   },
+   {
+    "time": "2026-12-13",
+    "value": 109.84
+   },
+   {
+    "time": "2026-12-14",
+    "value": 110.15
+   }
+  ],
+  "bb_mid": [
+   {
+    "time": "2026-11-14",
+    "value": 104.11
+   },
+   {
+    "time": "2026-11-15",
+    "value": 104.19
+   },
+   {
+    "time": "2026-11-16",
+    "value": 104.29
+   },
+   {
+    "time": "2026-11-17",
+    "value": 104.43
+   },
+   {
+    "time": "2026-11-18",
+    "value": 104.6
+   },
+   {
+    "time": "2026-11-19",
+    "value": 104.77
+   },
+   {
+    "time": "2026-11-20",
+    "value": 104.9
+   },
+   {
+    "time": "2026-11-21",
+    "value": 104.99
+   },
+   {
+    "time": "2026-11-22",
+    "value": 105.06
+   },
+   {
+    "time": "2026-11-23",
+    "value": 105.16
+   },
+   {
+    "time": "2026-11-24",
+    "value": 105.31
+   },
+   {
+    "time": "2026-11-25",
+    "value": 105.48
+   },
+   {
+    "time": "2026-11-26",
+    "value": 105.65
+   },
+   {
+    "time": "2026-11-27",
+    "value": 105.79
+   },
+   {
+    "time": "2026-11-28",
+    "value": 105.87
+   },
+   {
+    "time": "2026-11-29",
+    "value": 105.95
+   },
+   {
+    "time": "2026-11-30",
+    "value": 106.05
+   },
+   {
+    "time": "2026-12-01",
+    "value": 106.2
+   },
+   {
+    "time": "2026-12-02",
+    "value": 106.37
+   },
+   {
+    "time": "2026-12-03",
+    "value": 106.54
+   },
+   {
+    "time": "2026-12-04",
+    "value": 106.68
+   },
+   {
+    "time": "2026-12-05",
+    "value": 106.76
+   },
+   {
+    "time": "2026-12-06",
+    "value": 106.84
+   },
+   {
+    "time": "2026-12-07",
+    "value": 106.94
+   },
+   {
+    "time": "2026-12-08",
+    "value": 107.09
+   },
+   {
+    "time": "2026-12-09",
+    "value": 107.27
+   },
+   {
+    "time": "2026-12-10",
+    "value": 107.44
+   },
+   {
+    "time": "2026-12-11",
+    "value": 107.58
+   },
+   {
+    "time": "2026-12-12",
+    "value": 107.66
+   },
+   {
+    "time": "2026-12-13",
+    "value": 107.74
+   },
+   {
+    "time": "2026-12-14",
+    "value": 107.84
+   }
+  ],
+  "bb_lower": [
+   {
+    "time": "2026-11-14",
+    "value": 102.11
+   },
+   {
+    "time": "2026-11-15",
+    "value": 102.17
+   },
+   {
+    "time": "2026-11-16",
+    "value": 102.08
+   },
+   {
+    "time": "2026-11-17",
+    "value": 101.95
+   },
+   {
+    "time": "2026-11-18",
+    "value": 102.0
+   },
+   {
+    "time": "2026-11-19",
+    "value": 102.33
+   },
+   {
+    "time": "2026-11-20",
+    "value": 102.73
+   },
+   {
+    "time": "2026-11-21",
+    "value": 102.97
+   },
+   {
+    "time": "2026-11-22",
+    "value": 103.03
+   },
+   {
+    "time": "2026-11-23",
+    "value": 102.94
+   },
+   {
+    "time": "2026-11-24",
+    "value": 102.8
+   },
+   {
+    "time": "2026-11-25",
+    "value": 102.86
+   },
+   {
+    "time": "2026-11-26",
+    "value": 103.2
+   },
+   {
+    "time": "2026-11-27",
+    "value": 103.6
+   },
+   {
+    "time": "2026-11-28",
+    "value": 103.83
+   },
+   {
+    "time": "2026-11-29",
+    "value": 103.89
+   },
+   {
+    "time": "2026-11-30",
+    "value": 103.8
+   },
+   {
+    "time": "2026-12-01",
+    "value": 103.66
+   },
+   {
+    "time": "2026-12-02",
+    "value": 103.73
+   },
+   {
+    "time": "2026-12-03",
+    "value": 104.07
+   },
+   {
+    "time": "2026-12-04",
+    "value": 104.48
+   },
+   {
+    "time": "2026-12-05",
+    "value": 104.71
+   },
+   {
+    "time": "2026-12-06",
+    "value": 104.76
+   },
+   {
+    "time": "2026-12-07",
+    "value": 104.67
+   },
+   {
+    "time": "2026-12-08",
+    "value": 104.53
+   },
+   {
+    "time": "2026-12-09",
+    "value": 104.6
+   },
+   {
+    "time": "2026-12-10",
+    "value": 104.96
+   },
+   {
+    "time": "2026-12-11",
+    "value": 105.36
+   },
+   {
+    "time": "2026-12-12",
+    "value": 105.59
+   },
+   {
+    "time": "2026-12-13",
+    "value": 105.64
+   },
+   {
+    "time": "2026-12-14",
+    "value": 105.54
+   }
+  ],
+  "rsi14": [
+   {
+    "time": "2026-11-14",
+    "value": 53.02
+   },
+   {
+    "time": "2026-11-15",
+    "value": 57.56
+   },
+   {
+    "time": "2026-11-16",
+    "value": 62.86
+   },
+   {
+    "time": "2026-11-17",
+    "value": 65.59
+   },
+   {
+    "time": "2026-11-18",
+    "value": 63.97
+   },
+   {
+    "time": "2026-11-19",
+    "value": 57.83
+   },
+   {
+    "time": "2026-11-20",
+    "value": 53.0
+   },
+   {
+    "time": "2026-11-21",
+    "value": 53.05
+   },
+   {
+    "time": "2026-11-22",
+    "value": 57.7
+   },
+   {
+    "time": "2026-11-23",
+    "value": 62.97
+   },
+   {
+    "time": "2026-11-24",
+    "value": 65.64
+   },
+   {
+    "time": "2026-11-25",
+    "value": 63.83
+   },
+   {
+    "time": "2026-11-26",
+    "value": 57.69
+   },
+   {
+    "time": "2026-11-27",
+    "value": 52.98
+   },
+   {
+    "time": "2026-11-28",
+    "value": 53.08
+   },
+   {
+    "time": "2026-11-29",
+    "value": 57.77
+   },
+   {
+    "time": "2026-11-30",
+    "value": 63.03
+   },
+   {
+    "time": "2026-12-01",
+    "value": 65.63
+   },
+   {
+    "time": "2026-12-02",
+    "value": 63.7
+   },
+   {
+    "time": "2026-12-03",
+    "value": 57.58
+   },
+   {
+    "time": "2026-12-04",
+    "value": 52.92
+   },
+   {
+    "time": "2026-12-05",
+    "value": 53.12
+   },
+   {
+    "time": "2026-12-06",
+    "value": 57.85
+   },
+   {
+    "time": "2026-12-07",
+    "value": 63.07
+   },
+   {
+    "time": "2026-12-08",
+    "value": 65.6
+   },
+   {
+    "time": "2026-12-09",
+    "value": 63.56
+   },
+   {
+    "time": "2026-12-10",
+    "value": 57.46
+   },
+   {
+    "time": "2026-12-11",
+    "value": 52.87
+   },
+   {
+    "time": "2026-12-12",
+    "value": 53.17
+   },
+   {
+    "time": "2026-12-13",
+    "value": 57.92
+   },
+   {
+    "time": "2026-12-14",
+    "value": 63.07
+   }
+  ],
+  "macd": [
+   {
+    "time": "2026-11-14",
+    "value": 0.76
+   },
+   {
+    "time": "2026-11-15",
+    "value": 0.75
+   },
+   {
+    "time": "2026-11-16",
+    "value": 0.83
+   },
+   {
+    "time": "2026-11-17",
+    "value": 0.94
+   },
+   {
+    "time": "2026-11-18",
+    "value": 1.0
+   },
+   {
+    "time": "2026-11-19",
+    "value": 0.96
+   },
+   {
+    "time": "2026-11-20",
+    "value": 0.85
+   },
+   {
+    "time": "2026-11-21",
+    "value": 0.76
+   },
+   {
+    "time": "2026-11-22",
+    "value": 0.75
+   },
+   {
+    "time": "2026-11-23",
+    "value": 0.84
+   },
+   {
+    "time": "2026-11-24",
+    "value": 0.95
+   },
+   {
+    "time": "2026-11-25",
+    "value": 1.01
+   },
+   {
+    "time": "2026-11-26",
+    "value": 0.96
+   },
+   {
+    "time": "2026-11-27",
+    "value": 0.86
+   },
+   {
+    "time": "2026-11-28",
+    "value": 0.77
+   },
+   {
+    "time": "2026-11-29",
+    "value": 0.76
+   },
+   {
+    "time": "2026-11-30",
+    "value": 0.85
+   },
+   {
+    "time": "2026-12-01",
+    "value": 0.96
+   },
+   {
+    "time": "2026-12-02",
+    "value": 1.01
+   },
+   {
+    "time": "2026-12-03",
+    "value": 0.97
+   },
+   {
+    "time": "2026-12-04",
+    "value": 0.86
+   },
+   {
+    "time": "2026-12-05",
+    "value": 0.77
+   },
+   {
+    "time": "2026-12-06",
+    "value": 0.77
+   },
+   {
+    "time": "2026-12-07",
+    "value": 0.85
+   },
+   {
+    "time": "2026-12-08",
+    "value": 0.97
+   },
+   {
+    "time": "2026-12-09",
+    "value": 1.02
+   },
+   {
+    "time": "2026-12-10",
+    "value": 0.98
+   },
+   {
+    "time": "2026-12-11",
+    "value": 0.87
+   },
+   {
+    "time": "2026-12-12",
+    "value": 0.78
+   },
+   {
+    "time": "2026-12-13",
+    "value": 0.77
+   },
+   {
+    "time": "2026-12-14",
+    "value": 0.86
+   }
+  ],
+  "macd_signal": [
+   {
+    "time": "2026-11-14",
+    "value": 0.86
+   },
+   {
+    "time": "2026-11-15",
+    "value": 0.83
+   },
+   {
+    "time": "2026-11-16",
+    "value": 0.83
+   },
+   {
+    "time": "2026-11-17",
+    "value": 0.85
+   },
+   {
+    "time": "2026-11-18",
+    "value": 0.88
+   },
+   {
+    "time": "2026-11-19",
+    "value": 0.9
+   },
+   {
+    "time": "2026-11-20",
+    "value": 0.89
+   },
+   {
+    "time": "2026-11-21",
+    "value": 0.86
+   },
+   {
+    "time": "2026-11-22",
+    "value": 0.84
+   },
+   {
+    "time": "2026-11-23",
+    "value": 0.84
+   },
+   {
+    "time": "2026-11-24",
+    "value": 0.86
+   },
+   {
+    "time": "2026-11-25",
+    "value": 0.89
+   },
+   {
+    "time": "2026-11-26",
+    "value": 0.9
+   },
+   {
+    "time": "2026-11-27",
+    "value": 0.9
+   },
+   {
+    "time": "2026-11-28",
+    "value": 0.87
+   },
+   {
+    "time": "2026-11-29",
+    "value": 0.85
+   },
+   {
+    "time": "2026-11-30",
+    "value": 0.85
+   },
+   {
+    "time": "2026-12-01",
+    "value": 0.87
+   },
+   {
+    "time": "2026-12-02",
+    "value": 0.9
+   },
+   {
+    "time": "2026-12-03",
+    "value": 0.91
+   },
+   {
+    "time": "2026-12-04",
+    "value": 0.9
+   },
+   {
+    "time": "2026-12-05",
+    "value": 0.88
+   },
+   {
+    "time": "2026-12-06",
+    "value": 0.85
+   },
+   {
+    "time": "2026-12-07",
+    "value": 0.85
+   },
+   {
+    "time": "2026-12-08",
+    "value": 0.88
+   },
+   {
+    "time": "2026-12-09",
+    "value": 0.91
+   },
+   {
+    "time": "2026-12-10",
+    "value": 0.92
+   },
+   {
+    "time": "2026-12-11",
+    "value": 0.91
+   },
+   {
+    "time": "2026-12-12",
+    "value": 0.88
+   },
+   {
+    "time": "2026-12-13",
+    "value": 0.86
+   },
+   {
+    "time": "2026-12-14",
+    "value": 0.86
+   }
+  ],
+  "macd_hist": [
+   {
+    "time": "2026-11-14",
+    "value": -0.1
+   },
+   {
+    "time": "2026-11-15",
+    "value": -0.09
+   },
+   {
+    "time": "2026-11-16",
+    "value": -0.01
+   },
+   {
+    "time": "2026-11-17",
+    "value": 0.08
+   },
+   {
+    "time": "2026-11-18",
+    "value": 0.11
+   },
+   {
+    "time": "2026-11-19",
+    "value": 0.06
+   },
+   {
+    "time": "2026-11-20",
+    "value": -0.04
+   },
+   {
+    "time": "2026-11-21",
+    "value": -0.1
+   },
+   {
+    "time": "2026-11-22",
+    "value": -0.09
+   },
+   {
+    "time": "2026-11-23",
+    "value": -0.0
+   },
+   {
+    "time": "2026-11-24",
+    "value": 0.09
+   },
+   {
+    "time": "2026-11-25",
+    "value": 0.12
+   },
+   {
+    "time": "2026-11-26",
+    "value": 0.06
+   },
+   {
+    "time": "2026-11-27",
+    "value": -0.04
+   },
+   {
+    "time": "2026-11-28",
+    "value": -0.1
+   },
+   {
+    "time": "2026-11-29",
+    "value": -0.09
+   },
+   {
+    "time": "2026-11-30",
+    "value": -0.0
+   },
+   {
+    "time": "2026-12-01",
+    "value": 0.09
+   },
+   {
+    "time": "2026-12-02",
+    "value": 0.12
+   },
+   {
+    "time": "2026-12-03",
+    "value": 0.06
+   },
+   {
+    "time": "2026-12-04",
+    "value": -0.04
+   },
+   {
+    "time": "2026-12-05",
+    "value": -0.11
+   },
+   {
+    "time": "2026-12-06",
+    "value": -0.09
+   },
+   {
+    "time": "2026-12-07",
+    "value": 0.0
+   },
+   {
+    "time": "2026-12-08",
+    "value": 0.09
+   },
+   {
+    "time": "2026-12-09",
+    "value": 0.12
+   },
+   {
+    "time": "2026-12-10",
+    "value": 0.06
+   },
+   {
+    "time": "2026-12-11",
+    "value": -0.04
+   },
+   {
+    "time": "2026-12-12",
+    "value": -0.11
+   },
+   {
+    "time": "2026-12-13",
+    "value": -0.09
+   },
+   {
+    "time": "2026-12-14",
+    "value": 0.0
+   }
+  ],
+  "exchange": "NSE"
+ },
+ "candles_daily_bse": {
+  "ticker": "SAMPLE-A",
+  "range": "1M",
+  "bars": [
+   {
+    "time": "2026-11-14",
+    "open": 103.57,
+    "high": 105.13,
+    "low": 103.05,
+    "close": 104.09,
+    "volume": 102290
+   },
+   {
+    "time": "2026-11-15",
+    "open": 104.46,
+    "high": 106.03,
+    "low": 103.93,
+    "close": 104.98,
+    "volume": 102300
+   },
+   {
+    "time": "2026-11-16",
+    "open": 105.67,
+    "high": 107.26,
+    "low": 105.14,
+    "close": 106.2,
+    "volume": 102310
+   },
+   {
+    "time": "2026-11-17",
+    "open": 106.39,
+    "high": 107.99,
+    "low": 105.85,
+    "close": 106.92,
+    "volume": 102320
+   },
+   {
+    "time": "2026-11-18",
+    "open": 106.16,
+    "high": 107.76,
+    "low": 105.62,
+    "close": 106.69,
+    "volume": 102330
+   },
+   {
+    "time": "2026-11-19",
+    "open": 105.24,
+    "high": 106.83,
+    "low": 104.71,
+    "close": 105.77,
+    "volume": 102340
+   },
+   {
+    "time": "2026-11-20",
+    "open": 104.44,
+    "high": 106.01,
+    "low": 103.91,
+    "close": 104.96,
+    "volume": 102350
+   },
+   {
+    "time": "2026-11-21",
+    "open": 104.45,
+    "high": 106.02,
+    "low": 103.92,
+    "close": 104.97,
+    "volume": 102360
+   },
+   {
+    "time": "2026-11-22",
+    "open": 105.36,
+    "high": 106.95,
+    "low": 104.83,
+    "close": 105.89,
+    "volume": 102370
+   },
+   {
+    "time": "2026-11-23",
+    "open": 106.58,
+    "high": 108.19,
+    "low": 106.05,
+    "close": 107.12,
+    "volume": 102380
+   },
+   {
+    "time": "2026-11-24",
+    "open": 107.29,
+    "high": 108.91,
+    "low": 106.75,
+    "close": 107.83,
+    "volume": 102390
+   },
+   {
+    "time": "2026-11-25",
+    "open": 107.03,
+    "high": 108.65,
+    "low": 106.49,
+    "close": 107.57,
+    "volume": 102400
+   },
+   {
+    "time": "2026-11-26",
+    "open": 106.11,
+    "high": 107.71,
+    "low": 105.57,
+    "close": 106.64,
+    "volume": 102410
+   },
+   {
+    "time": "2026-11-27",
+    "open": 105.31,
+    "high": 106.9,
+    "low": 104.78,
+    "close": 105.84,
+    "volume": 102420
+   },
+   {
+    "time": "2026-11-28",
+    "open": 105.33,
+    "high": 106.92,
+    "low": 104.8,
+    "close": 105.86,
+    "volume": 102430
+   },
+   {
+    "time": "2026-11-29",
+    "open": 106.27,
+    "high": 107.87,
+    "low": 105.73,
+    "close": 106.8,
+    "volume": 102440
+   },
+   {
+    "time": "2026-11-30",
+    "open": 107.5,
+    "high": 109.12,
+    "low": 106.96,
+    "close": 108.04,
+    "volume": 102450
+   },
+   {
+    "time": "2026-12-01",
+    "open": 108.2,
+    "high": 109.83,
+    "low": 107.65,
+    "close": 108.74,
+    "volume": 102460
+   },
+   {
+    "time": "2026-12-02",
+    "open": 107.92,
+    "high": 109.54,
+    "low": 107.38,
+    "close": 108.46,
+    "volume": 102470
+   },
+   {
+    "time": "2026-12-03",
+    "open": 106.98,
+    "high": 108.6,
+    "low": 106.44,
+    "close": 107.52,
+    "volume": 102480
+   },
+   {
+    "time": "2026-12-04",
+    "open": 106.19,
+    "high": 107.79,
+    "low": 105.65,
+    "close": 106.72,
+    "volume": 102490
+   },
+   {
+    "time": "2026-12-05",
+    "open": 106.23,
+    "high": 107.83,
+    "low": 105.69,
+    "close": 106.76,
+    "volume": 102500
+   },
+   {
+    "time": "2026-12-06",
+    "open": 107.18,
+    "high": 108.8,
+    "low": 106.64,
+    "close": 107.72,
+    "volume": 102510
+   },
+   {
+    "time": "2026-12-07",
+    "open": 108.43,
+    "high": 110.06,
+    "low": 107.88,
+    "close": 108.97,
+    "volume": 102520
+   },
+   {
+    "time": "2026-12-08",
+    "open": 109.11,
+    "high": 110.76,
+    "low": 108.56,
+    "close": 109.66,
+    "volume": 102530
+   },
+   {
+    "time": "2026-12-09",
+    "open": 108.81,
+    "high": 110.45,
+    "low": 108.27,
+    "close": 109.36,
+    "volume": 102540
+   },
+   {
+    "time": "2026-12-10",
+    "open": 107.87,
+    "high": 109.49,
+    "low": 107.33,
+    "close": 108.41,
+    "volume": 102550
+   },
+   {
+    "time": "2026-12-11",
+    "open": 107.07,
+    "high": 108.69,
+    "low": 106.53,
+    "close": 107.61,
+    "volume": 102560
+   },
+   {
+    "time": "2026-12-12",
+    "open": 107.13,
+    "high": 108.75,
+    "low": 106.59,
+    "close": 107.67,
+    "volume": 102570
+   },
+   {
+    "time": "2026-12-13",
+    "open": 108.11,
+    "high": 109.74,
+    "low": 107.56,
+    "close": 108.65,
+    "volume": 102580
+   },
+   {
+    "time": "2026-12-14",
+    "open": 109.35,
+    "high": 111.0,
+    "low": 108.8,
+    "close": 109.9,
+    "volume": 102590
+   }
+  ],
+  "position": {
+   "cost": 112.5,
+   "stop": 105.93
+  },
+  "intraday": false,
+  "ema20": [
+   {
+    "time": "2026-11-14",
+    "value": 103.99
+   },
+   {
+    "time": "2026-11-15",
+    "value": 104.08
+   },
+   {
+    "time": "2026-11-16",
+    "value": 104.28
+   },
+   {
+    "time": "2026-11-17",
+    "value": 104.54
+   },
+   {
+    "time": "2026-11-18",
+    "value": 104.74
+   },
+   {
+    "time": "2026-11-19",
+    "value": 104.84
+   },
+   {
+    "time": "2026-11-20",
+    "value": 104.85
+   },
+   {
+    "time": "2026-11-21",
+    "value": 104.86
+   },
+   {
+    "time": "2026-11-22",
+    "value": 104.96
+   },
+   {
+    "time": "2026-11-23",
+    "value": 105.17
+   },
+   {
+    "time": "2026-11-24",
+    "value": 105.42
+   },
+   {
+    "time": "2026-11-25",
+    "value": 105.62
+   },
+   {
+    "time": "2026-11-26",
+    "value": 105.72
+   },
+   {
+    "time": "2026-11-27",
+    "value": 105.73
+   },
+   {
+    "time": "2026-11-28",
+    "value": 105.74
+   },
+   {
+    "time": "2026-11-29",
+    "value": 105.84
+   },
+   {
+    "time": "2026-11-30",
+    "value": 106.05
+   },
+   {
+    "time": "2026-12-01",
+    "value": 106.31
+   },
+   {
+    "time": "2026-12-02",
+    "value": 106.51
+   },
+   {
+    "time": "2026-12-03",
+    "value": 106.61
+   },
+   {
+    "time": "2026-12-04",
+    "value": 106.62
+   },
+   {
+    "time": "2026-12-05",
+    "value": 106.63
+   },
+   {
+    "time": "2026-12-06",
+    "value": 106.74
+   },
+   {
+    "time": "2026-12-07",
+    "value": 106.95
+   },
+   {
+    "time": "2026-12-08",
+    "value": 107.21
+   },
+   {
+    "time": "2026-12-09",
+    "value": 107.41
+   },
+   {
+    "time": "2026-12-10",
+    "value": 107.51
+   },
+   {
+    "time": "2026-12-11",
+    "value": 107.52
+   },
+   {
+    "time": "2026-12-12",
+    "value": 107.53
+   },
+   {
+    "time": "2026-12-13",
+    "value": 107.64
+   },
+   {
+    "time": "2026-12-14",
+    "value": 107.85
+   }
+  ],
+  "ema50": [
+   {
+    "time": "2026-11-14",
+    "value": 102.24
+   },
+   {
+    "time": "2026-11-15",
+    "value": 102.35
+   },
+   {
+    "time": "2026-11-16",
+    "value": 102.5
+   },
+   {
+    "time": "2026-11-17",
+    "value": 102.67
+   },
+   {
+    "time": "2026-11-18",
+    "value": 102.83
+   },
+   {
+    "time": "2026-11-19",
+    "value": 102.94
+   },
+   {
+    "time": "2026-11-20",
+    "value": 103.02
+   },
+   {
+    "time": "2026-11-21",
+    "value": 103.1
+   },
+   {
+    "time": "2026-11-22",
+    "value": 103.21
+   },
+   {
+    "time": "2026-11-23",
+    "value": 103.36
+   },
+   {
+    "time": "2026-11-24",
+    "value": 103.54
+   },
+   {
+    "time": "2026-11-25",
+    "value": 103.7
+   },
+   {
+    "time": "2026-11-26",
+    "value": 103.81
+   },
+   {
+    "time": "2026-11-27",
+    "value": 103.89
+   },
+   {
+    "time": "2026-11-28",
+    "value": 103.97
+   },
+   {
+    "time": "2026-11-29",
+    "value": 104.08
+   },
+   {
+    "time": "2026-11-30",
+    "value": 104.23
+   },
+   {
+    "time": "2026-12-01",
+    "value": 104.41
+   },
+   {
+    "time": "2026-12-02",
+    "value": 104.57
+   },
+   {
+    "time": "2026-12-03",
+    "value": 104.69
+   },
+   {
+    "time": "2026-12-04",
+    "value": 104.77
+   },
+   {
+    "time": "2026-12-05",
+    "value": 104.84
+   },
+   {
+    "time": "2026-12-06",
+    "value": 104.96
+   },
+   {
+    "time": "2026-12-07",
+    "value": 105.11
+   },
+   {
+    "time": "2026-12-08",
+    "value": 105.29
+   },
+   {
+    "time": "2026-12-09",
+    "value": 105.45
+   },
+   {
+    "time": "2026-12-10",
+    "value": 105.57
+   },
+   {
+    "time": "2026-12-11",
+    "value": 105.65
+   },
+   {
+    "time": "2026-12-12",
+    "value": 105.73
+   },
+   {
+    "time": "2026-12-13",
+    "value": 105.84
+   },
+   {
+    "time": "2026-12-14",
+    "value": 106.0
+   }
+  ],
+  "ma200": [
+   {
+    "time": "2026-11-14",
+    "value": 93.66
+   },
+   {
+    "time": "2026-11-15",
+    "value": 93.77
+   },
+   {
+    "time": "2026-11-16",
+    "value": 93.88
+   },
+   {
+    "time": "2026-11-17",
+    "value": 94.0
+   },
+   {
+    "time": "2026-11-18",
+    "value": 94.12
+   },
+   {
+    "time": "2026-11-19",
+    "value": 94.24
+   },
+   {
+    "time": "2026-11-20",
+    "value": 94.35
+   },
+   {
+    "time": "2026-11-21",
+    "value": 94.45
+   },
+   {
+    "time": "2026-11-22",
+    "value": 94.56
+   },
+   {
+    "time": "2026-11-23",
+    "value": 94.67
+   },
+   {
+    "time": "2026-11-24",
+    "value": 94.79
+   },
+   {
+    "time": "2026-11-25",
+    "value": 94.92
+   },
+   {
+    "time": "2026-11-26",
+    "value": 95.03
+   },
+   {
+    "time": "2026-11-27",
+    "value": 95.14
+   },
+   {
+    "time": "2026-11-28",
+    "value": 95.25
+   },
+   {
+    "time": "2026-11-29",
+    "value": 95.35
+   },
+   {
+    "time": "2026-11-30",
+    "value": 95.47
+   },
+   {
+    "time": "2026-12-01",
+    "value": 95.59
+   },
+   {
+    "time": "2026-12-02",
+    "value": 95.72
+   },
+   {
+    "time": "2026-12-03",
+    "value": 95.84
+   },
+   {
+    "time": "2026-12-04",
+    "value": 95.94
+   },
+   {
+    "time": "2026-12-05",
+    "value": 96.05
+   },
+   {
+    "time": "2026-12-06",
+    "value": 96.16
+   },
+   {
+    "time": "2026-12-07",
+    "value": 96.28
+   },
+   {
+    "time": "2026-12-08",
+    "value": 96.4
+   },
+   {
+    "time": "2026-12-09",
+    "value": 96.53
+   },
+   {
+    "time": "2026-12-10",
+    "value": 96.64
+   },
+   {
+    "time": "2026-12-11",
+    "value": 96.75
+   },
+   {
+    "time": "2026-12-12",
+    "value": 96.86
+   },
+   {
+    "time": "2026-12-13",
+    "value": 96.97
+   },
+   {
+    "time": "2026-12-14",
+    "value": 97.09
+   }
+  ],
+  "bb_upper": [
+   {
+    "time": "2026-11-14",
+    "value": 106.12
+   },
+   {
+    "time": "2026-11-15",
+    "value": 106.21
+   },
+   {
+    "time": "2026-11-16",
+    "value": 106.49
+   },
+   {
+    "time": "2026-11-17",
+    "value": 106.91
+   },
+   {
+    "time": "2026-11-18",
+    "value": 107.2
+   },
+   {
+    "time": "2026-11-19",
+    "value": 107.21
+   },
+   {
+    "time": "2026-11-20",
+    "value": 107.07
+   },
+   {
+    "time": "2026-11-21",
+    "value": 107.01
+   },
+   {
+    "time": "2026-11-22",
+    "value": 107.1
+   },
+   {
+    "time": "2026-11-23",
+    "value": 107.39
+   },
+   {
+    "time": "2026-11-24",
+    "value": 107.82
+   },
+   {
+    "time": "2026-11-25",
+    "value": 108.11
+   },
+   {
+    "time": "2026-11-26",
+    "value": 108.11
+   },
+   {
+    "time": "2026-11-27",
+    "value": 107.97
+   },
+   {
+    "time": "2026-11-28",
+    "value": 107.91
+   },
+   {
+    "time": "2026-11-29",
+    "value": 108.01
+   },
+   {
+    "time": "2026-11-30",
+    "value": 108.3
+   },
+   {
+    "time": "2026-12-01",
+    "value": 108.73
+   },
+   {
+    "time": "2026-12-02",
+    "value": 109.02
+   },
+   {
+    "time": "2026-12-03",
+    "value": 109.02
+   },
+   {
+    "time": "2026-12-04",
+    "value": 108.88
+   },
+   {
+    "time": "2026-12-05",
+    "value": 108.82
+   },
+   {
+    "time": "2026-12-06",
+    "value": 108.92
+   },
+   {
+    "time": "2026-12-07",
+    "value": 109.22
+   },
+   {
+    "time": "2026-12-08",
+    "value": 109.65
+   },
+   {
+    "time": "2026-12-09",
+    "value": 109.94
+   },
+   {
+    "time": "2026-12-10",
+    "value": 109.93
+   },
+   {
+    "time": "2026-12-11",
+    "value": 109.79
+   },
+   {
+    "time": "2026-12-12",
+    "value": 109.74
+   },
+   {
+    "time": "2026-12-13",
+    "value": 109.84
+   },
+   {
+    "time": "2026-12-14",
+    "value": 110.15
+   }
+  ],
+  "bb_mid": [
+   {
+    "time": "2026-11-14",
+    "value": 104.11
+   },
+   {
+    "time": "2026-11-15",
+    "value": 104.19
+   },
+   {
+    "time": "2026-11-16",
+    "value": 104.29
+   },
+   {
+    "time": "2026-11-17",
+    "value": 104.43
+   },
+   {
+    "time": "2026-11-18",
+    "value": 104.6
+   },
+   {
+    "time": "2026-11-19",
+    "value": 104.77
+   },
+   {
+    "time": "2026-11-20",
+    "value": 104.9
+   },
+   {
+    "time": "2026-11-21",
+    "value": 104.99
+   },
+   {
+    "time": "2026-11-22",
+    "value": 105.06
+   },
+   {
+    "time": "2026-11-23",
+    "value": 105.16
+   },
+   {
+    "time": "2026-11-24",
+    "value": 105.31
+   },
+   {
+    "time": "2026-11-25",
+    "value": 105.48
+   },
+   {
+    "time": "2026-11-26",
+    "value": 105.65
+   },
+   {
+    "time": "2026-11-27",
+    "value": 105.79
+   },
+   {
+    "time": "2026-11-28",
+    "value": 105.87
+   },
+   {
+    "time": "2026-11-29",
+    "value": 105.95
+   },
+   {
+    "time": "2026-11-30",
+    "value": 106.05
+   },
+   {
+    "time": "2026-12-01",
+    "value": 106.2
+   },
+   {
+    "time": "2026-12-02",
+    "value": 106.37
+   },
+   {
+    "time": "2026-12-03",
+    "value": 106.54
+   },
+   {
+    "time": "2026-12-04",
+    "value": 106.68
+   },
+   {
+    "time": "2026-12-05",
+    "value": 106.76
+   },
+   {
+    "time": "2026-12-06",
+    "value": 106.84
+   },
+   {
+    "time": "2026-12-07",
+    "value": 106.94
+   },
+   {
+    "time": "2026-12-08",
+    "value": 107.09
+   },
+   {
+    "time": "2026-12-09",
+    "value": 107.27
+   },
+   {
+    "time": "2026-12-10",
+    "value": 107.44
+   },
+   {
+    "time": "2026-12-11",
+    "value": 107.58
+   },
+   {
+    "time": "2026-12-12",
+    "value": 107.66
+   },
+   {
+    "time": "2026-12-13",
+    "value": 107.74
+   },
+   {
+    "time": "2026-12-14",
+    "value": 107.84
+   }
+  ],
+  "bb_lower": [
+   {
+    "time": "2026-11-14",
+    "value": 102.11
+   },
+   {
+    "time": "2026-11-15",
+    "value": 102.17
+   },
+   {
+    "time": "2026-11-16",
+    "value": 102.08
+   },
+   {
+    "time": "2026-11-17",
+    "value": 101.95
+   },
+   {
+    "time": "2026-11-18",
+    "value": 102.0
+   },
+   {
+    "time": "2026-11-19",
+    "value": 102.33
+   },
+   {
+    "time": "2026-11-20",
+    "value": 102.73
+   },
+   {
+    "time": "2026-11-21",
+    "value": 102.97
+   },
+   {
+    "time": "2026-11-22",
+    "value": 103.03
+   },
+   {
+    "time": "2026-11-23",
+    "value": 102.94
+   },
+   {
+    "time": "2026-11-24",
+    "value": 102.8
+   },
+   {
+    "time": "2026-11-25",
+    "value": 102.86
+   },
+   {
+    "time": "2026-11-26",
+    "value": 103.2
+   },
+   {
+    "time": "2026-11-27",
+    "value": 103.6
+   },
+   {
+    "time": "2026-11-28",
+    "value": 103.83
+   },
+   {
+    "time": "2026-11-29",
+    "value": 103.89
+   },
+   {
+    "time": "2026-11-30",
+    "value": 103.8
+   },
+   {
+    "time": "2026-12-01",
+    "value": 103.66
+   },
+   {
+    "time": "2026-12-02",
+    "value": 103.73
+   },
+   {
+    "time": "2026-12-03",
+    "value": 104.07
+   },
+   {
+    "time": "2026-12-04",
+    "value": 104.48
+   },
+   {
+    "time": "2026-12-05",
+    "value": 104.71
+   },
+   {
+    "time": "2026-12-06",
+    "value": 104.76
+   },
+   {
+    "time": "2026-12-07",
+    "value": 104.67
+   },
+   {
+    "time": "2026-12-08",
+    "value": 104.53
+   },
+   {
+    "time": "2026-12-09",
+    "value": 104.6
+   },
+   {
+    "time": "2026-12-10",
+    "value": 104.96
+   },
+   {
+    "time": "2026-12-11",
+    "value": 105.36
+   },
+   {
+    "time": "2026-12-12",
+    "value": 105.59
+   },
+   {
+    "time": "2026-12-13",
+    "value": 105.64
+   },
+   {
+    "time": "2026-12-14",
+    "value": 105.54
+   }
+  ],
+  "rsi14": [
+   {
+    "time": "2026-11-14",
+    "value": 53.02
+   },
+   {
+    "time": "2026-11-15",
+    "value": 57.56
+   },
+   {
+    "time": "2026-11-16",
+    "value": 62.86
+   },
+   {
+    "time": "2026-11-17",
+    "value": 65.59
+   },
+   {
+    "time": "2026-11-18",
+    "value": 63.97
+   },
+   {
+    "time": "2026-11-19",
+    "value": 57.83
+   },
+   {
+    "time": "2026-11-20",
+    "value": 53.0
+   },
+   {
+    "time": "2026-11-21",
+    "value": 53.05
+   },
+   {
+    "time": "2026-11-22",
+    "value": 57.7
+   },
+   {
+    "time": "2026-11-23",
+    "value": 62.97
+   },
+   {
+    "time": "2026-11-24",
+    "value": 65.64
+   },
+   {
+    "time": "2026-11-25",
+    "value": 63.83
+   },
+   {
+    "time": "2026-11-26",
+    "value": 57.69
+   },
+   {
+    "time": "2026-11-27",
+    "value": 52.98
+   },
+   {
+    "time": "2026-11-28",
+    "value": 53.08
+   },
+   {
+    "time": "2026-11-29",
+    "value": 57.77
+   },
+   {
+    "time": "2026-11-30",
+    "value": 63.03
+   },
+   {
+    "time": "2026-12-01",
+    "value": 65.63
+   },
+   {
+    "time": "2026-12-02",
+    "value": 63.7
+   },
+   {
+    "time": "2026-12-03",
+    "value": 57.58
+   },
+   {
+    "time": "2026-12-04",
+    "value": 52.92
+   },
+   {
+    "time": "2026-12-05",
+    "value": 53.12
+   },
+   {
+    "time": "2026-12-06",
+    "value": 57.85
+   },
+   {
+    "time": "2026-12-07",
+    "value": 63.07
+   },
+   {
+    "time": "2026-12-08",
+    "value": 65.6
+   },
+   {
+    "time": "2026-12-09",
+    "value": 63.56
+   },
+   {
+    "time": "2026-12-10",
+    "value": 57.46
+   },
+   {
+    "time": "2026-12-11",
+    "value": 52.87
+   },
+   {
+    "time": "2026-12-12",
+    "value": 53.17
+   },
+   {
+    "time": "2026-12-13",
+    "value": 57.92
+   },
+   {
+    "time": "2026-12-14",
+    "value": 63.07
+   }
+  ],
+  "macd": [
+   {
+    "time": "2026-11-14",
+    "value": 0.76
+   },
+   {
+    "time": "2026-11-15",
+    "value": 0.75
+   },
+   {
+    "time": "2026-11-16",
+    "value": 0.83
+   },
+   {
+    "time": "2026-11-17",
+    "value": 0.94
+   },
+   {
+    "time": "2026-11-18",
+    "value": 1.0
+   },
+   {
+    "time": "2026-11-19",
+    "value": 0.96
+   },
+   {
+    "time": "2026-11-20",
+    "value": 0.85
+   },
+   {
+    "time": "2026-11-21",
+    "value": 0.76
+   },
+   {
+    "time": "2026-11-22",
+    "value": 0.75
+   },
+   {
+    "time": "2026-11-23",
+    "value": 0.84
+   },
+   {
+    "time": "2026-11-24",
+    "value": 0.95
+   },
+   {
+    "time": "2026-11-25",
+    "value": 1.01
+   },
+   {
+    "time": "2026-11-26",
+    "value": 0.96
+   },
+   {
+    "time": "2026-11-27",
+    "value": 0.86
+   },
+   {
+    "time": "2026-11-28",
+    "value": 0.77
+   },
+   {
+    "time": "2026-11-29",
+    "value": 0.76
+   },
+   {
+    "time": "2026-11-30",
+    "value": 0.85
+   },
+   {
+    "time": "2026-12-01",
+    "value": 0.96
+   },
+   {
+    "time": "2026-12-02",
+    "value": 1.01
+   },
+   {
+    "time": "2026-12-03",
+    "value": 0.97
+   },
+   {
+    "time": "2026-12-04",
+    "value": 0.86
+   },
+   {
+    "time": "2026-12-05",
+    "value": 0.77
+   },
+   {
+    "time": "2026-12-06",
+    "value": 0.77
+   },
+   {
+    "time": "2026-12-07",
+    "value": 0.85
+   },
+   {
+    "time": "2026-12-08",
+    "value": 0.97
+   },
+   {
+    "time": "2026-12-09",
+    "value": 1.02
+   },
+   {
+    "time": "2026-12-10",
+    "value": 0.98
+   },
+   {
+    "time": "2026-12-11",
+    "value": 0.87
+   },
+   {
+    "time": "2026-12-12",
+    "value": 0.78
+   },
+   {
+    "time": "2026-12-13",
+    "value": 0.77
+   },
+   {
+    "time": "2026-12-14",
+    "value": 0.86
+   }
+  ],
+  "macd_signal": [
+   {
+    "time": "2026-11-14",
+    "value": 0.86
+   },
+   {
+    "time": "2026-11-15",
+    "value": 0.83
+   },
+   {
+    "time": "2026-11-16",
+    "value": 0.83
+   },
+   {
+    "time": "2026-11-17",
+    "value": 0.85
+   },
+   {
+    "time": "2026-11-18",
+    "value": 0.88
+   },
+   {
+    "time": "2026-11-19",
+    "value": 0.9
+   },
+   {
+    "time": "2026-11-20",
+    "value": 0.89
+   },
+   {
+    "time": "2026-11-21",
+    "value": 0.86
+   },
+   {
+    "time": "2026-11-22",
+    "value": 0.84
+   },
+   {
+    "time": "2026-11-23",
+    "value": 0.84
+   },
+   {
+    "time": "2026-11-24",
+    "value": 0.86
+   },
+   {
+    "time": "2026-11-25",
+    "value": 0.89
+   },
+   {
+    "time": "2026-11-26",
+    "value": 0.9
+   },
+   {
+    "time": "2026-11-27",
+    "value": 0.9
+   },
+   {
+    "time": "2026-11-28",
+    "value": 0.87
+   },
+   {
+    "time": "2026-11-29",
+    "value": 0.85
+   },
+   {
+    "time": "2026-11-30",
+    "value": 0.85
+   },
+   {
+    "time": "2026-12-01",
+    "value": 0.87
+   },
+   {
+    "time": "2026-12-02",
+    "value": 0.9
+   },
+   {
+    "time": "2026-12-03",
+    "value": 0.91
+   },
+   {
+    "time": "2026-12-04",
+    "value": 0.9
+   },
+   {
+    "time": "2026-12-05",
+    "value": 0.88
+   },
+   {
+    "time": "2026-12-06",
+    "value": 0.85
+   },
+   {
+    "time": "2026-12-07",
+    "value": 0.85
+   },
+   {
+    "time": "2026-12-08",
+    "value": 0.88
+   },
+   {
+    "time": "2026-12-09",
+    "value": 0.91
+   },
+   {
+    "time": "2026-12-10",
+    "value": 0.92
+   },
+   {
+    "time": "2026-12-11",
+    "value": 0.91
+   },
+   {
+    "time": "2026-12-12",
+    "value": 0.88
+   },
+   {
+    "time": "2026-12-13",
+    "value": 0.86
+   },
+   {
+    "time": "2026-12-14",
+    "value": 0.86
+   }
+  ],
+  "macd_hist": [
+   {
+    "time": "2026-11-14",
+    "value": -0.1
+   },
+   {
+    "time": "2026-11-15",
+    "value": -0.09
+   },
+   {
+    "time": "2026-11-16",
+    "value": -0.01
+   },
+   {
+    "time": "2026-11-17",
+    "value": 0.08
+   },
+   {
+    "time": "2026-11-18",
+    "value": 0.11
+   },
+   {
+    "time": "2026-11-19",
+    "value": 0.06
+   },
+   {
+    "time": "2026-11-20",
+    "value": -0.04
+   },
+   {
+    "time": "2026-11-21",
+    "value": -0.1
+   },
+   {
+    "time": "2026-11-22",
+    "value": -0.09
+   },
+   {
+    "time": "2026-11-23",
+    "value": -0.0
+   },
+   {
+    "time": "2026-11-24",
+    "value": 0.09
+   },
+   {
+    "time": "2026-11-25",
+    "value": 0.12
+   },
+   {
+    "time": "2026-11-26",
+    "value": 0.06
+   },
+   {
+    "time": "2026-11-27",
+    "value": -0.04
+   },
+   {
+    "time": "2026-11-28",
+    "value": -0.1
+   },
+   {
+    "time": "2026-11-29",
+    "value": -0.09
+   },
+   {
+    "time": "2026-11-30",
+    "value": -0.0
+   },
+   {
+    "time": "2026-12-01",
+    "value": 0.09
+   },
+   {
+    "time": "2026-12-02",
+    "value": 0.12
+   },
+   {
+    "time": "2026-12-03",
+    "value": 0.06
+   },
+   {
+    "time": "2026-12-04",
+    "value": -0.04
+   },
+   {
+    "time": "2026-12-05",
+    "value": -0.11
+   },
+   {
+    "time": "2026-12-06",
+    "value": -0.09
+   },
+   {
+    "time": "2026-12-07",
+    "value": 0.0
+   },
+   {
+    "time": "2026-12-08",
+    "value": 0.09
+   },
+   {
+    "time": "2026-12-09",
+    "value": 0.12
+   },
+   {
+    "time": "2026-12-10",
+    "value": 0.06
+   },
+   {
+    "time": "2026-12-11",
+    "value": -0.04
+   },
+   {
+    "time": "2026-12-12",
+    "value": -0.11
+   },
+   {
+    "time": "2026-12-13",
+    "value": -0.09
+   },
+   {
+    "time": "2026-12-14",
+    "value": 0.0
+   }
+  ],
+  "exchange": "BSE"
+ },
+ "candles_day": {
+  "ticker": "SAMPLE-A",
+  "range": "1D",
+  "bars": [
+   {
+    "time": 1797326100,
+    "open": 110.9,
+    "high": 111.3,
+    "low": 110.7,
+    "close": 111.0,
+    "volume": 500
+   },
+   {
+    "time": 1797326400,
+    "open": 111.19,
+    "high": 111.59,
+    "low": 110.99,
+    "close": 111.29,
+    "volume": 501
+   },
+   {
+    "time": 1797326700,
+    "open": 111.3,
+    "high": 111.7,
+    "low": 111.1,
+    "close": 111.4,
+    "volume": 502
+   },
+   {
+    "time": 1797327000,
+    "open": 111.17,
+    "high": 111.57,
+    "low": 110.97,
+    "close": 111.27,
+    "volume": 503
+   },
+   {
+    "time": 1797327300,
+    "open": 110.88,
+    "high": 111.28,
+    "low": 110.68,
+    "close": 110.98,
+    "volume": 504
+   },
+   {
+    "time": 1797327600,
+    "open": 110.6,
+    "high": 111.0,
+    "low": 110.4,
+    "close": 110.7,
+    "volume": 505
+   },
+   {
+    "time": 1797327900,
+    "open": 110.5,
+    "high": 110.9,
+    "low": 110.3,
+    "close": 110.6,
+    "volume": 506
+   },
+   {
+    "time": 1797328200,
+    "open": 110.65,
+    "high": 111.05,
+    "low": 110.45,
+    "close": 110.75,
+    "volume": 507
+   },
+   {
+    "time": 1797328500,
+    "open": 110.95,
+    "high": 111.35,
+    "low": 110.75,
+    "close": 111.05,
+    "volume": 508
+   },
+   {
+    "time": 1797328800,
+    "open": 111.22,
+    "high": 111.62,
+    "low": 111.02,
+    "close": 111.32,
+    "volume": 509
+   },
+   {
+    "time": 1797329100,
+    "open": 111.3,
+    "high": 111.7,
+    "low": 111.1,
+    "close": 111.4,
+    "volume": 510
+   },
+   {
+    "time": 1797329400,
+    "open": 111.13,
+    "high": 111.53,
+    "low": 110.93,
+    "close": 111.23,
+    "volume": 511
+   },
+   {
+    "time": 1797329700,
+    "open": 110.83,
+    "high": 111.23,
+    "low": 110.63,
+    "close": 110.93,
+    "volume": 512
+   }
+  ],
+  "position": {
+   "cost": 112.5,
+   "stop": 105.93
+  },
+  "intraday": true,
+  "interval": "5m",
+  "prev_close": 109.93,
+  "session": "2026-12-15",
+  "ema20": [],
+  "ema50": [],
+  "ma200": [],
+  "bb_upper": [],
+  "bb_mid": [],
+  "bb_lower": [],
+  "rsi14": [],
+  "macd": [],
+  "macd_signal": [],
+  "macd_hist": [],
+  "exchange": "NSE"
+ },
+ "candles_week": {
+  "ticker": "SAMPLE-A",
+  "range": "1W",
+  "bars": [
+   {
+    "time": 1797239700,
+    "open": 109.9,
+    "high": 110.3,
+    "low": 109.7,
+    "close": 110.0,
+    "volume": 500
+   },
+   {
+    "time": 1797241500,
+    "open": 110.19,
+    "high": 110.59,
+    "low": 109.99,
+    "close": 110.29,
+    "volume": 501
+   },
+   {
+    "time": 1797243300,
+    "open": 110.3,
+    "high": 110.7,
+    "low": 110.1,
+    "close": 110.4,
+    "volume": 502
+   },
+   {
+    "time": 1797245100,
+    "open": 110.17,
+    "high": 110.57,
+    "low": 109.97,
+    "close": 110.27,
+    "volume": 503
+   },
+   {
+    "time": 1797246900,
+    "open": 109.88,
+    "high": 110.28,
+    "low": 109.68,
+    "close": 109.98,
+    "volume": 504
+   },
+   {
+    "time": 1797248700,
+    "open": 109.6,
+    "high": 110.0,
+    "low": 109.4,
+    "close": 109.7,
+    "volume": 505
+   },
+   {
+    "time": 1797250500,
+    "open": 109.5,
+    "high": 109.9,
+    "low": 109.3,
+    "close": 109.6,
+    "volume": 506
+   },
+   {
+    "time": 1797252300,
+    "open": 109.65,
+    "high": 110.05,
+    "low": 109.45,
+    "close": 109.75,
+    "volume": 507
+   },
+   {
+    "time": 1797254100,
+    "open": 109.95,
+    "high": 110.35,
+    "low": 109.75,
+    "close": 110.05,
+    "volume": 508
+   },
+   {
+    "time": 1797255900,
+    "open": 110.22,
+    "high": 110.62,
+    "low": 110.02,
+    "close": 110.32,
+    "volume": 509
+   },
+   {
+    "time": 1797257700,
+    "open": 110.3,
+    "high": 110.7,
+    "low": 110.1,
+    "close": 110.4,
+    "volume": 510
+   },
+   {
+    "time": 1797259500,
+    "open": 110.13,
+    "high": 110.53,
+    "low": 109.93,
+    "close": 110.23,
+    "volume": 511
+   },
+   {
+    "time": 1797261300,
+    "open": 109.83,
+    "high": 110.23,
+    "low": 109.63,
+    "close": 109.93,
+    "volume": 512
+   },
+   {
+    "time": 1797326100,
+    "open": 110.9,
+    "high": 111.3,
+    "low": 110.7,
+    "close": 111.0,
+    "volume": 500
+   },
+   {
+    "time": 1797327900,
+    "open": 111.19,
+    "high": 111.59,
+    "low": 110.99,
+    "close": 111.29,
+    "volume": 501
+   },
+   {
+    "time": 1797329700,
+    "open": 111.3,
+    "high": 111.7,
+    "low": 111.1,
+    "close": 111.4,
+    "volume": 502
+   },
+   {
+    "time": 1797331500,
+    "open": 111.17,
+    "high": 111.57,
+    "low": 110.97,
+    "close": 111.27,
+    "volume": 503
+   },
+   {
+    "time": 1797333300,
+    "open": 110.88,
+    "high": 111.28,
+    "low": 110.68,
+    "close": 110.98,
+    "volume": 504
+   },
+   {
+    "time": 1797335100,
+    "open": 110.6,
+    "high": 111.0,
+    "low": 110.4,
+    "close": 110.7,
+    "volume": 505
+   },
+   {
+    "time": 1797336900,
+    "open": 110.5,
+    "high": 110.9,
+    "low": 110.3,
+    "close": 110.6,
+    "volume": 506
+   },
+   {
+    "time": 1797338700,
+    "open": 110.65,
+    "high": 111.05,
+    "low": 110.45,
+    "close": 110.75,
+    "volume": 507
+   },
+   {
+    "time": 1797340500,
+    "open": 110.95,
+    "high": 111.35,
+    "low": 110.75,
+    "close": 111.05,
+    "volume": 508
+   },
+   {
+    "time": 1797342300,
+    "open": 111.22,
+    "high": 111.62,
+    "low": 111.02,
+    "close": 111.32,
+    "volume": 509
+   },
+   {
+    "time": 1797344100,
+    "open": 111.3,
+    "high": 111.7,
+    "low": 111.1,
+    "close": 111.4,
+    "volume": 510
+   },
+   {
+    "time": 1797345900,
+    "open": 111.13,
+    "high": 111.53,
+    "low": 110.93,
+    "close": 111.23,
+    "volume": 511
+   },
+   {
+    "time": 1797347700,
+    "open": 110.83,
+    "high": 111.23,
+    "low": 110.63,
+    "close": 110.93,
+    "volume": 512
+   }
+  ],
+  "position": {
+   "cost": 112.5,
+   "stop": 105.93
+  },
+  "intraday": true,
+  "interval": "30m",
+  "prev_close": 109.93,
+  "session": "2026-12-15",
+  "ema20": [],
+  "ema50": [],
+  "ma200": [],
+  "bb_upper": [],
+  "bb_mid": [],
+  "bb_lower": [],
+  "rsi14": [],
+  "macd": [],
+  "macd_signal": [],
+  "macd_hist": [],
+  "exchange": "NSE"
+ },
+ "candles_us": {
+  "ticker": "SAMPLEUS.US",
+  "range": "1M",
+  "bars": [
+   {
+    "time": "2026-11-14",
+    "open": 194.18,
+    "high": 197.11,
+    "low": 193.21,
+    "close": 195.16,
+    "volume": 102290
+   },
+   {
+    "time": "2026-11-15",
+    "open": 195.86,
+    "high": 198.81,
+    "low": 194.87,
+    "close": 196.84,
+    "volume": 102300
+   },
+   {
+    "time": "2026-11-16",
+    "open": 198.13,
+    "high": 201.12,
+    "low": 197.14,
+    "close": 199.13,
+    "volume": 102310
+   },
+   {
+    "time": "2026-11-17",
+    "open": 199.48,
+    "high": 202.48,
+    "low": 198.48,
+    "close": 200.48,
+    "volume": 102320
+   },
+   {
+    "time": "2026-11-18",
+    "open": 199.04,
+    "high": 202.04,
+    "low": 198.04,
+    "close": 200.04,
+    "volume": 102330
+   },
+   {
+    "time": "2026-11-19",
+    "open": 197.34,
+    "high": 200.31,
+    "low": 196.35,
+    "close": 198.33,
+    "volume": 102340
+   },
+   {
+    "time": "2026-11-20",
+    "open": 195.83,
+    "high": 198.78,
+    "low": 194.84,
+    "close": 196.81,
+    "volume": 102350
+   },
+   {
+    "time": "2026-11-21",
+    "open": 195.84,
+    "high": 198.79,
+    "low": 194.85,
+    "close": 196.82,
+    "volume": 102360
+   },
+   {
+    "time": "2026-11-22",
+    "open": 197.55,
+    "high": 200.53,
+    "low": 196.55,
+    "close": 198.54,
+    "volume": 102370
+   },
+   {
+    "time": "2026-11-23",
+    "open": 199.85,
+    "high": 202.86,
+    "low": 198.84,
+    "close": 200.85,
+    "volume": 102380
+   },
+   {
+    "time": "2026-11-24",
+    "open": 201.17,
+    "high": 204.2,
+    "low": 200.16,
+    "close": 202.18,
+    "volume": 102390
+   },
+   {
+    "time": "2026-11-25",
+    "open": 200.69,
+    "high": 203.72,
+    "low": 199.68,
+    "close": 201.7,
+    "volume": 102400
+   },
+   {
+    "time": "2026-11-26",
+    "open": 198.96,
+    "high": 201.96,
+    "low": 197.96,
+    "close": 199.96,
+    "volume": 102410
+   },
+   {
+    "time": "2026-11-27",
+    "open": 197.46,
+    "high": 200.43,
+    "low": 196.47,
+    "close": 198.45,
+    "volume": 102420
+   },
+   {
+    "time": "2026-11-28",
+    "open": 197.5,
+    "high": 200.47,
+    "low": 196.51,
+    "close": 198.49,
+    "volume": 102430
+   },
+   {
+    "time": "2026-11-29",
+    "open": 199.25,
+    "high": 202.25,
+    "low": 198.25,
+    "close": 200.25,
+    "volume": 102440
+   },
+   {
+    "time": "2026-11-30",
+    "open": 201.56,
+    "high": 204.6,
+    "low": 200.54,
+    "close": 202.57,
+    "volume": 102450
+   },
+   {
+    "time": "2026-12-01",
+    "open": 202.86,
+    "high": 205.92,
+    "low": 201.84,
+    "close": 203.88,
+    "volume": 102460
+   },
+   {
+    "time": "2026-12-02",
+    "open": 202.35,
+    "high": 205.4,
+    "low": 201.34,
+    "close": 203.37,
+    "volume": 102470
+   },
+   {
+    "time": "2026-12-03",
+    "open": 200.59,
+    "high": 203.62,
+    "low": 199.58,
+    "close": 201.6,
+    "volume": 102480
+   },
+   {
+    "time": "2026-12-04",
+    "open": 199.1,
+    "high": 202.1,
+    "low": 198.1,
+    "close": 200.1,
+    "volume": 102490
+   },
+   {
+    "time": "2026-12-05",
+    "open": 199.18,
+    "high": 202.18,
+    "low": 198.18,
+    "close": 200.18,
+    "volume": 102500
+   },
+   {
+    "time": "2026-12-06",
+    "open": 200.97,
+    "high": 204.0,
+    "low": 199.96,
+    "close": 201.98,
+    "volume": 102510
+   },
+   {
+    "time": "2026-12-07",
+    "open": 203.29,
+    "high": 206.35,
+    "low": 202.27,
+    "close": 204.31,
+    "volume": 102520
+   },
+   {
+    "time": "2026-12-08",
+    "open": 204.57,
+    "high": 207.66,
+    "low": 203.54,
+    "close": 205.6,
+    "volume": 102530
+   },
+   {
+    "time": "2026-12-09",
+    "open": 204.03,
+    "high": 207.11,
+    "low": 203.01,
+    "close": 205.06,
+    "volume": 102540
+   },
+   {
+    "time": "2026-12-10",
+    "open": 202.24,
+    "high": 205.29,
+    "low": 201.23,
+    "close": 203.26,
+    "volume": 102550
+   },
+   {
+    "time": "2026-12-11",
+    "open": 200.76,
+    "high": 203.79,
+    "low": 199.75,
+    "close": 201.77,
+    "volume": 102560
+   },
+   {
+    "time": "2026-12-12",
+    "open": 200.88,
+    "high": 203.91,
+    "low": 199.87,
+    "close": 201.89,
+    "volume": 102570
+   },
+   {
+    "time": "2026-12-13",
+    "open": 202.7,
+    "high": 205.76,
+    "low": 201.68,
+    "close": 203.72,
+    "volume": 102580
+   },
+   {
+    "time": "2026-12-14",
+    "open": 205.04,
+    "high": 208.13,
+    "low": 204.01,
+    "close": 206.07,
+    "volume": 102590
+   }
+  ],
+  "position": null,
+  "intraday": false,
+  "ema20": [
+   {
+    "time": "2026-11-14",
+    "value": 194.98
+   },
+   {
+    "time": "2026-11-15",
+    "value": 195.15
+   },
+   {
+    "time": "2026-11-16",
+    "value": 195.53
+   },
+   {
+    "time": "2026-11-17",
+    "value": 196.0
+   },
+   {
+    "time": "2026-11-18",
+    "value": 196.39
+   },
+   {
+    "time": "2026-11-19",
+    "value": 196.57
+   },
+   {
+    "time": "2026-11-20",
+    "value": 196.6
+   },
+   {
+    "time": "2026-11-21",
+    "value": 196.62
+   },
+   {
+    "time": "2026-11-22",
+    "value": 196.8
+   },
+   {
+    "time": "2026-11-23",
+    "value": 197.19
+   },
+   {
+    "time": "2026-11-24",
+    "value": 197.66
+   },
+   {
+    "time": "2026-11-25",
+    "value": 198.05
+   },
+   {
+    "time": "2026-11-26",
+    "value": 198.23
+   },
+   {
+    "time": "2026-11-27",
+    "value": 198.25
+   },
+   {
+    "time": "2026-11-28",
+    "value": 198.27
+   },
+   {
+    "time": "2026-11-29",
+    "value": 198.46
+   },
+   {
+    "time": "2026-11-30",
+    "value": 198.85
+   },
+   {
+    "time": "2026-12-01",
+    "value": 199.33
+   },
+   {
+    "time": "2026-12-02",
+    "value": 199.72
+   },
+   {
+    "time": "2026-12-03",
+    "value": 199.89
+   },
+   {
+    "time": "2026-12-04",
+    "value": 199.91
+   },
+   {
+    "time": "2026-12-05",
+    "value": 199.94
+   },
+   {
+    "time": "2026-12-06",
+    "value": 200.13
+   },
+   {
+    "time": "2026-12-07",
+    "value": 200.53
+   },
+   {
+    "time": "2026-12-08",
+    "value": 201.01
+   },
+   {
+    "time": "2026-12-09",
+    "value": 201.4
+   },
+   {
+    "time": "2026-12-10",
+    "value": 201.58
+   },
+   {
+    "time": "2026-12-11",
+    "value": 201.6
+   },
+   {
+    "time": "2026-12-12",
+    "value": 201.62
+   },
+   {
+    "time": "2026-12-13",
+    "value": 201.82
+   },
+   {
+    "time": "2026-12-14",
+    "value": 202.23
+   }
+  ],
+  "ema50": [
+   {
+    "time": "2026-11-14",
+    "value": 191.7
+   },
+   {
+    "time": "2026-11-15",
+    "value": 191.9
+   },
+   {
+    "time": "2026-11-16",
+    "value": 192.18
+   },
+   {
+    "time": "2026-11-17",
+    "value": 192.51
+   },
+   {
+    "time": "2026-11-18",
+    "value": 192.8
+   },
+   {
+    "time": "2026-11-19",
+    "value": 193.02
+   },
+   {
+    "time": "2026-11-20",
+    "value": 193.17
+   },
+   {
+    "time": "2026-11-21",
+    "value": 193.31
+   },
+   {
+    "time": "2026-11-22",
+    "value": 193.52
+   },
+   {
+    "time": "2026-11-23",
+    "value": 193.8
+   },
+   {
+    "time": "2026-11-24",
+    "value": 194.13
+   },
+   {
+    "time": "2026-11-25",
+    "value": 194.43
+   },
+   {
+    "time": "2026-11-26",
+    "value": 194.65
+   },
+   {
+    "time": "2026-11-27",
+    "value": 194.8
+   },
+   {
+    "time": "2026-11-28",
+    "value": 194.94
+   },
+   {
+    "time": "2026-11-29",
+    "value": 195.15
+   },
+   {
+    "time": "2026-11-30",
+    "value": 195.44
+   },
+   {
+    "time": "2026-12-01",
+    "value": 195.77
+   },
+   {
+    "time": "2026-12-02",
+    "value": 196.07
+   },
+   {
+    "time": "2026-12-03",
+    "value": 196.29
+   },
+   {
+    "time": "2026-12-04",
+    "value": 196.43
+   },
+   {
+    "time": "2026-12-05",
+    "value": 196.58
+   },
+   {
+    "time": "2026-12-06",
+    "value": 196.79
+   },
+   {
+    "time": "2026-12-07",
+    "value": 197.09
+   },
+   {
+    "time": "2026-12-08",
+    "value": 197.42
+   },
+   {
+    "time": "2026-12-09",
+    "value": 197.72
+   },
+   {
+    "time": "2026-12-10",
+    "value": 197.94
+   },
+   {
+    "time": "2026-12-11",
+    "value": 198.09
+   },
+   {
+    "time": "2026-12-12",
+    "value": 198.24
+   },
+   {
+    "time": "2026-12-13",
+    "value": 198.45
+   },
+   {
+    "time": "2026-12-14",
+    "value": 198.75
+   }
+  ],
+  "ma200": [
+   {
+    "time": "2026-11-14",
+    "value": 175.61
+   },
+   {
+    "time": "2026-11-15",
+    "value": 175.81
+   },
+   {
+    "time": "2026-11-16",
+    "value": 176.03
+   },
+   {
+    "time": "2026-11-17",
+    "value": 176.25
+   },
+   {
+    "time": "2026-11-18",
+    "value": 176.48
+   },
+   {
+    "time": "2026-11-19",
+    "value": 176.7
+   },
+   {
+    "time": "2026-11-20",
+    "value": 176.9
+   },
+   {
+    "time": "2026-11-21",
+    "value": 177.09
+   },
+   {
+    "time": "2026-11-22",
+    "value": 177.29
+   },
+   {
+    "time": "2026-11-23",
+    "value": 177.51
+   },
+   {
+    "time": "2026-11-24",
+    "value": 177.74
+   },
+   {
+    "time": "2026-11-25",
+    "value": 177.97
+   },
+   {
+    "time": "2026-11-26",
+    "value": 178.19
+   },
+   {
+    "time": "2026-11-27",
+    "value": 178.39
+   },
+   {
+    "time": "2026-11-28",
+    "value": 178.59
+   },
+   {
+    "time": "2026-11-29",
+    "value": 178.79
+   },
+   {
+    "time": "2026-11-30",
+    "value": 179.01
+   },
+   {
+    "time": "2026-12-01",
+    "value": 179.24
+   },
+   {
+    "time": "2026-12-02",
+    "value": 179.47
+   },
+   {
+    "time": "2026-12-03",
+    "value": 179.69
+   },
+   {
+    "time": "2026-12-04",
+    "value": 179.9
+   },
+   {
+    "time": "2026-12-05",
+    "value": 180.09
+   },
+   {
+    "time": "2026-12-06",
+    "value": 180.3
+   },
+   {
+    "time": "2026-12-07",
+    "value": 180.52
+   },
+   {
+    "time": "2026-12-08",
+    "value": 180.75
+   },
+   {
+    "time": "2026-12-09",
+    "value": 180.99
+   },
+   {
+    "time": "2026-12-10",
+    "value": 181.21
+   },
+   {
+    "time": "2026-12-11",
+    "value": 181.41
+   },
+   {
+    "time": "2026-12-12",
+    "value": 181.61
+   },
+   {
+    "time": "2026-12-13",
+    "value": 181.82
+   },
+   {
+    "time": "2026-12-14",
+    "value": 182.04
+   }
+  ],
+  "bb_upper": [
+   {
+    "time": "2026-11-14",
+    "value": 198.98
+   },
+   {
+    "time": "2026-11-15",
+    "value": 199.14
+   },
+   {
+    "time": "2026-11-16",
+    "value": 199.67
+   },
+   {
+    "time": "2026-11-17",
+    "value": 200.46
+   },
+   {
+    "time": "2026-11-18",
+    "value": 201.0
+   },
+   {
+    "time": "2026-11-19",
+    "value": 201.02
+   },
+   {
+    "time": "2026-11-20",
+    "value": 200.76
+   },
+   {
+    "time": "2026-11-21",
+    "value": 200.65
+   },
+   {
+    "time": "2026-11-22",
+    "value": 200.82
+   },
+   {
+    "time": "2026-11-23",
+    "value": 201.36
+   },
+   {
+    "time": "2026-11-24",
+    "value": 202.16
+   },
+   {
+    "time": "2026-11-25",
+    "value": 202.7
+   },
+   {
+    "time": "2026-11-26",
+    "value": 202.71
+   },
+   {
+    "time": "2026-11-27",
+    "value": 202.45
+   },
+   {
+    "time": "2026-11-28",
+    "value": 202.34
+   },
+   {
+    "time": "2026-11-29",
+    "value": 202.52
+   },
+   {
+    "time": "2026-11-30",
+    "value": 203.07
+   },
+   {
+    "time": "2026-12-01",
+    "value": 203.87
+   },
+   {
+    "time": "2026-12-02",
+    "value": 204.41
+   },
+   {
+    "time": "2026-12-03",
+    "value": 204.4
+   },
+   {
+    "time": "2026-12-04",
+    "value": 204.14
+   },
+   {
+    "time": "2026-12-05",
+    "value": 204.04
+   },
+   {
+    "time": "2026-12-06",
+    "value": 204.23
+   },
+   {
+    "time": "2026-12-07",
+    "value": 204.79
+   },
+   {
+    "time": "2026-12-08",
+    "value": 205.6
+   },
+   {
+    "time": "2026-12-09",
+    "value": 206.13
+   },
+   {
+    "time": "2026-12-10",
+    "value": 206.12
+   },
+   {
+    "time": "2026-12-11",
+    "value": 205.85
+   },
+   {
+    "time": "2026-12-12",
+    "value": 205.76
+   },
+   {
+    "time": "2026-12-13",
+    "value": 205.95
+   },
+   {
+    "time": "2026-12-14",
+    "value": 206.52
+   }
+  ],
+  "bb_mid": [
+   {
+    "time": "2026-11-14",
+    "value": 195.21
+   },
+   {
+    "time": "2026-11-15",
+    "value": 195.35
+   },
+   {
+    "time": "2026-11-16",
+    "value": 195.53
+   },
+   {
+    "time": "2026-11-17",
+    "value": 195.8
+   },
+   {
+    "time": "2026-11-18",
+    "value": 196.13
+   },
+   {
+    "time": "2026-11-19",
+    "value": 196.44
+   },
+   {
+    "time": "2026-11-20",
+    "value": 196.69
+   },
+   {
+    "time": "2026-11-21",
+    "value": 196.86
+   },
+   {
+    "time": "2026-11-22",
+    "value": 197.0
+   },
+   {
+    "time": "2026-11-23",
+    "value": 197.18
+   },
+   {
+    "time": "2026-11-24",
+    "value": 197.45
+   },
+   {
+    "time": "2026-11-25",
+    "value": 197.78
+   },
+   {
+    "time": "2026-11-26",
+    "value": 198.1
+   },
+   {
+    "time": "2026-11-27",
+    "value": 198.35
+   },
+   {
+    "time": "2026-11-28",
+    "value": 198.52
+   },
+   {
+    "time": "2026-11-29",
+    "value": 198.66
+   },
+   {
+    "time": "2026-11-30",
+    "value": 198.84
+   },
+   {
+    "time": "2026-12-01",
+    "value": 199.12
+   },
+   {
+    "time": "2026-12-02",
+    "value": 199.45
+   },
+   {
+    "time": "2026-12-03",
+    "value": 199.77
+   },
+   {
+    "time": "2026-12-04",
+    "value": 200.02
+   },
+   {
+    "time": "2026-12-05",
+    "value": 200.19
+   },
+   {
+    "time": "2026-12-06",
+    "value": 200.33
+   },
+   {
+    "time": "2026-12-07",
+    "value": 200.52
+   },
+   {
+    "time": "2026-12-08",
+    "value": 200.8
+   },
+   {
+    "time": "2026-12-09",
+    "value": 201.14
+   },
+   {
+    "time": "2026-12-10",
+    "value": 201.46
+   },
+   {
+    "time": "2026-12-11",
+    "value": 201.71
+   },
+   {
+    "time": "2026-12-12",
+    "value": 201.87
+   },
+   {
+    "time": "2026-12-13",
+    "value": 202.02
+   },
+   {
+    "time": "2026-12-14",
+    "value": 202.21
+   }
+  ],
+  "bb_lower": [
+   {
+    "time": "2026-11-14",
+    "value": 191.45
+   },
+   {
+    "time": "2026-11-15",
+    "value": 191.56
+   },
+   {
+    "time": "2026-11-16",
+    "value": 191.4
+   },
+   {
+    "time": "2026-11-17",
+    "value": 191.14
+   },
+   {
+    "time": "2026-11-18",
+    "value": 191.25
+   },
+   {
+    "time": "2026-11-19",
+    "value": 191.87
+   },
+   {
+    "time": "2026-11-20",
+    "value": 192.62
+   },
+   {
+    "time": "2026-11-21",
+    "value": 193.06
+   },
+   {
+    "time": "2026-11-22",
+    "value": 193.17
+   },
+   {
+    "time": "2026-11-23",
+    "value": 193.0
+   },
+   {
+    "time": "2026-11-24",
+    "value": 192.75
+   },
+   {
+    "time": "2026-11-25",
+    "value": 192.86
+   },
+   {
+    "time": "2026-11-26",
+    "value": 193.5
+   },
+   {
+    "time": "2026-11-27",
+    "value": 194.25
+   },
+   {
+    "time": "2026-11-28",
+    "value": 194.69
+   },
+   {
+    "time": "2026-11-29",
+    "value": 194.79
+   },
+   {
+    "time": "2026-11-30",
+    "value": 194.62
+   },
+   {
+    "time": "2026-12-01",
+    "value": 194.37
+   },
+   {
+    "time": "2026-12-02",
+    "value": 194.49
+   },
+   {
+    "time": "2026-12-03",
+    "value": 195.14
+   },
+   {
+    "time": "2026-12-04",
+    "value": 195.9
+   },
+   {
+    "time": "2026-12-05",
+    "value": 196.33
+   },
+   {
+    "time": "2026-12-06",
+    "value": 196.43
+   },
+   {
+    "time": "2026-12-07",
+    "value": 196.25
+   },
+   {
+    "time": "2026-12-08",
+    "value": 196.0
+   },
+   {
+    "time": "2026-12-09",
+    "value": 196.14
+   },
+   {
+    "time": "2026-12-10",
+    "value": 196.8
+   },
+   {
+    "time": "2026-12-11",
+    "value": 197.56
+   },
+   {
+    "time": "2026-12-12",
+    "value": 197.99
+   },
+   {
+    "time": "2026-12-13",
+    "value": 198.08
+   },
+   {
+    "time": "2026-12-14",
+    "value": 197.9
+   }
+  ],
+  "rsi14": [
+   {
+    "time": "2026-11-14",
+    "value": 52.99
+   },
+   {
+    "time": "2026-11-15",
+    "value": 57.57
+   },
+   {
+    "time": "2026-11-16",
+    "value": 62.87
+   },
+   {
+    "time": "2026-11-17",
+    "value": 65.6
+   },
+   {
+    "time": "2026-11-18",
+    "value": 63.95
+   },
+   {
+    "time": "2026-11-19",
+    "value": 57.86
+   },
+   {
+    "time": "2026-11-20",
+    "value": 53.02
+   },
+   {
+    "time": "2026-11-21",
+    "value": 53.05
+   },
+   {
+    "time": "2026-11-22",
+    "value": 57.69
+   },
+   {
+    "time": "2026-11-23",
+    "value": 62.98
+   },
+   {
+    "time": "2026-11-24",
+    "value": 65.64
+   },
+   {
+    "time": "2026-11-25",
+    "value": 63.85
+   },
+   {
+    "time": "2026-11-26",
+    "value": 57.73
+   },
+   {
+    "time": "2026-11-27",
+    "value": 52.97
+   },
+   {
+    "time": "2026-11-28",
+    "value": 53.08
+   },
+   {
+    "time": "2026-11-29",
+    "value": 57.77
+   },
+   {
+    "time": "2026-11-30",
+    "value": 63.02
+   },
+   {
+    "time": "2026-12-01",
+    "value": 65.61
+   },
+   {
+    "time": "2026-12-02",
+    "value": 63.74
+   },
+   {
+    "time": "2026-12-03",
+    "value": 57.58
+   },
+   {
+    "time": "2026-12-04",
+    "value": 52.92
+   },
+   {
+    "time": "2026-12-05",
+    "value": 53.14
+   },
+   {
+    "time": "2026-12-06",
+    "value": 57.86
+   },
+   {
+    "time": "2026-12-07",
+    "value": 63.06
+   },
+   {
+    "time": "2026-12-08",
+    "value": 65.59
+   },
+   {
+    "time": "2026-12-09",
+    "value": 63.62
+   },
+   {
+    "time": "2026-12-10",
+    "value": 57.45
+   },
+   {
+    "time": "2026-12-11",
+    "value": 52.87
+   },
+   {
+    "time": "2026-12-12",
+    "value": 53.2
+   },
+   {
+    "time": "2026-12-13",
+    "value": 57.94
+   },
+   {
+    "time": "2026-12-14",
+    "value": 63.1
+   }
+  ],
+  "macd": [
+   {
+    "time": "2026-11-14",
+    "value": 1.42
+   },
+   {
+    "time": "2026-11-15",
+    "value": 1.4
+   },
+   {
+    "time": "2026-11-16",
+    "value": 1.55
+   },
+   {
+    "time": "2026-11-17",
+    "value": 1.76
+   },
+   {
+    "time": "2026-11-18",
+    "value": 1.87
+   },
+   {
+    "time": "2026-11-19",
+    "value": 1.8
+   },
+   {
+    "time": "2026-11-20",
+    "value": 1.6
+   },
+   {
+    "time": "2026-11-21",
+    "value": 1.43
+   },
+   {
+    "time": "2026-11-22",
+    "value": 1.41
+   },
+   {
+    "time": "2026-11-23",
+    "value": 1.57
+   },
+   {
+    "time": "2026-11-24",
+    "value": 1.78
+   },
+   {
+    "time": "2026-11-25",
+    "value": 1.89
+   },
+   {
+    "time": "2026-11-26",
+    "value": 1.81
+   },
+   {
+    "time": "2026-11-27",
+    "value": 1.61
+   },
+   {
+    "time": "2026-11-28",
+    "value": 1.44
+   },
+   {
+    "time": "2026-11-29",
+    "value": 1.42
+   },
+   {
+    "time": "2026-11-30",
+    "value": 1.58
+   },
+   {
+    "time": "2026-12-01",
+    "value": 1.8
+   },
+   {
+    "time": "2026-12-02",
+    "value": 1.9
+   },
+   {
+    "time": "2026-12-03",
+    "value": 1.82
+   },
+   {
+    "time": "2026-12-04",
+    "value": 1.62
+   },
+   {
+    "time": "2026-12-05",
+    "value": 1.45
+   },
+   {
+    "time": "2026-12-06",
+    "value": 1.44
+   },
+   {
+    "time": "2026-12-07",
+    "value": 1.6
+   },
+   {
+    "time": "2026-12-08",
+    "value": 1.81
+   },
+   {
+    "time": "2026-12-09",
+    "value": 1.92
+   },
+   {
+    "time": "2026-12-10",
+    "value": 1.83
+   },
+   {
+    "time": "2026-12-11",
+    "value": 1.63
+   },
+   {
+    "time": "2026-12-12",
+    "value": 1.46
+   },
+   {
+    "time": "2026-12-13",
+    "value": 1.45
+   },
+   {
+    "time": "2026-12-14",
+    "value": 1.62
+   }
+  ],
+  "macd_signal": [
+   {
+    "time": "2026-11-14",
+    "value": 1.61
+   },
+   {
+    "time": "2026-11-15",
+    "value": 1.56
+   },
+   {
+    "time": "2026-11-16",
+    "value": 1.56
+   },
+   {
+    "time": "2026-11-17",
+    "value": 1.6
+   },
+   {
+    "time": "2026-11-18",
+    "value": 1.65
+   },
+   {
+    "time": "2026-11-19",
+    "value": 1.68
+   },
+   {
+    "time": "2026-11-20",
+    "value": 1.67
+   },
+   {
+    "time": "2026-11-21",
+    "value": 1.62
+   },
+   {
+    "time": "2026-11-22",
+    "value": 1.58
+   },
+   {
+    "time": "2026-11-23",
+    "value": 1.57
+   },
+   {
+    "time": "2026-11-24",
+    "value": 1.62
+   },
+   {
+    "time": "2026-11-25",
+    "value": 1.67
+   },
+   {
+    "time": "2026-11-26",
+    "value": 1.7
+   },
+   {
+    "time": "2026-11-27",
+    "value": 1.68
+   },
+   {
+    "time": "2026-11-28",
+    "value": 1.63
+   },
+   {
+    "time": "2026-11-29",
+    "value": 1.59
+   },
+   {
+    "time": "2026-11-30",
+    "value": 1.59
+   },
+   {
+    "time": "2026-12-01",
+    "value": 1.63
+   },
+   {
+    "time": "2026-12-02",
+    "value": 1.68
+   },
+   {
+    "time": "2026-12-03",
+    "value": 1.71
+   },
+   {
+    "time": "2026-12-04",
+    "value": 1.69
+   },
+   {
+    "time": "2026-12-05",
+    "value": 1.64
+   },
+   {
+    "time": "2026-12-06",
+    "value": 1.6
+   },
+   {
+    "time": "2026-12-07",
+    "value": 1.6
+   },
+   {
+    "time": "2026-12-08",
+    "value": 1.64
+   },
+   {
+    "time": "2026-12-09",
+    "value": 1.7
+   },
+   {
+    "time": "2026-12-10",
+    "value": 1.73
+   },
+   {
+    "time": "2026-12-11",
+    "value": 1.71
+   },
+   {
+    "time": "2026-12-12",
+    "value": 1.66
+   },
+   {
+    "time": "2026-12-13",
+    "value": 1.62
+   },
+   {
+    "time": "2026-12-14",
+    "value": 1.62
+   }
+  ],
+  "macd_hist": [
+   {
+    "time": "2026-11-14",
+    "value": -0.19
+   },
+   {
+    "time": "2026-11-15",
+    "value": -0.17
+   },
+   {
+    "time": "2026-11-16",
+    "value": -0.01
+   },
+   {
+    "time": "2026-11-17",
+    "value": 0.16
+   },
+   {
+    "time": "2026-11-18",
+    "value": 0.21
+   },
+   {
+    "time": "2026-11-19",
+    "value": 0.11
+   },
+   {
+    "time": "2026-11-20",
+    "value": -0.07
+   },
+   {
+    "time": "2026-11-21",
+    "value": -0.19
+   },
+   {
+    "time": "2026-11-22",
+    "value": -0.17
+   },
+   {
+    "time": "2026-11-23",
+    "value": -0.01
+   },
+   {
+    "time": "2026-11-24",
+    "value": 0.16
+   },
+   {
+    "time": "2026-11-25",
+    "value": 0.22
+   },
+   {
+    "time": "2026-11-26",
+    "value": 0.11
+   },
+   {
+    "time": "2026-11-27",
+    "value": -0.07
+   },
+   {
+    "time": "2026-11-28",
+    "value": -0.2
+   },
+   {
+    "time": "2026-11-29",
+    "value": -0.17
+   },
+   {
+    "time": "2026-11-30",
+    "value": -0.0
+   },
+   {
+    "time": "2026-12-01",
+    "value": 0.17
+   },
+   {
+    "time": "2026-12-02",
+    "value": 0.22
+   },
+   {
+    "time": "2026-12-03",
+    "value": 0.11
+   },
+   {
+    "time": "2026-12-04",
+    "value": -0.08
+   },
+   {
+    "time": "2026-12-05",
+    "value": -0.2
+   },
+   {
+    "time": "2026-12-06",
+    "value": -0.16
+   },
+   {
+    "time": "2026-12-07",
+    "value": -0.0
+   },
+   {
+    "time": "2026-12-08",
+    "value": 0.17
+   },
+   {
+    "time": "2026-12-09",
+    "value": 0.22
+   },
+   {
+    "time": "2026-12-10",
+    "value": 0.11
+   },
+   {
+    "time": "2026-12-11",
+    "value": -0.08
+   },
+   {
+    "time": "2026-12-12",
+    "value": -0.2
+   },
+   {
+    "time": "2026-12-13",
+    "value": -0.16
+   },
+   {
+    "time": "2026-12-14",
+    "value": 0.0
+   }
+  ],
+  "exchange": "US"
+ },
+ "candles_none": {
+  "ticker": "SAMPLE-B",
+  "range": "1M",
+  "bars": [],
+  "position": null,
+  "intraday": false,
+  "ema20": [],
+  "ema50": [],
+  "ma200": [],
+  "bb_upper": [],
+  "bb_mid": [],
+  "bb_lower": [],
+  "rsi14": [],
+  "macd": [],
+  "macd_signal": [],
+  "macd_hist": [],
+  "error": "no price history (invented)",
+  "exchange": "NSE"
+ },
+ "candles_day_none": {
+  "ticker": "SAMPLE-B",
+  "range": "1D",
+  "bars": [],
+  "position": null,
+  "intraday": true,
+  "interval": "5m",
+  "prev_close": null,
+  "session": null,
+  "ema20": [],
+  "ema50": [],
+  "ma200": [],
+  "bb_upper": [],
+  "bb_mid": [],
+  "bb_lower": [],
+  "rsi14": [],
+  "macd": [],
+  "macd_signal": [],
+  "macd_hist": [],
+  "error": "no intraday prices (invented)",
+  "exchange": "NSE"
+ },
+ "news_labelled": {
+  "items": [
+   {
+    "id": "5062057ffb47ead2ab1138678caf4e3d5042a3b5",
+    "title": "Sample Company A wins an invented order",
+    "link": "https://news.example.invalid/a/1",
+    "source": "Example Wire",
+    "published": "2026-12-14T14:00:00+05:30",
+    "sentiment": "positive",
+    "event": "order_win",
+    "confidence": "high"
+   },
+   {
+    "id": "fa472d6dc2e716b0dc558dbaff982b16ae7471f4",
+    "title": "Sample Company A faces an invented inquiry",
+    "link": "https://news.example.invalid/a/2",
+    "source": "Example Daily",
+    "published": "2026-12-13T09:30:00+05:30",
+    "sentiment": "negative",
+    "event": "legal_regulatory",
+    "confidence": "medium"
+   },
+   {
+    "id": "152c2448dabf5d6f77095aa4ac17eac0f26d6c54",
+    "title": "Sample Company A holds a meeting",
+    "link": "javascript:alert(1)",
+    "source": "Example Wire",
+    "published": "2026-12-12T09:30:00+05:30",
+    "sentiment": "neutral",
+    "event": "management",
+    "confidence": "low"
+   }
+  ],
+  "errors": [],
+  "tagger": "ollama:sample-model:1b",
+  "ticker": "SAMPLE-A"
+ },
+ "news_half": {
+  "items": [
+   {
+    "id": "5062057ffb47ead2ab1138678caf4e3d5042a3b5",
+    "title": "Sample Company A wins an invented order",
+    "link": "https://news.example.invalid/a/1",
+    "source": "Example Wire",
+    "published": "2026-12-14T14:00:00+05:30",
+    "sentiment": "positive",
+    "event": "order_win",
+    "confidence": "high"
+   },
+   {
+    "id": "fa472d6dc2e716b0dc558dbaff982b16ae7471f4",
+    "title": "Sample Company A faces an invented inquiry",
+    "link": "https://news.example.invalid/a/2",
+    "source": "Example Daily",
+    "published": "2026-12-13T09:30:00+05:30",
+    "sentiment": null,
+    "event": null,
+    "confidence": null
+   },
+   {
+    "id": "152c2448dabf5d6f77095aa4ac17eac0f26d6c54",
+    "title": "Sample Company A holds a meeting",
+    "link": "javascript:alert(1)",
+    "source": "Example Wire",
+    "published": "2026-12-12T09:30:00+05:30",
+    "sentiment": null,
+    "event": null,
+    "confidence": null
+   }
+  ],
+  "errors": [],
+  "tagger": "ollama:sample-model:1b",
+  "ticker": "SAMPLE-A"
+ },
+ "news_unlabelled": {
+  "items": [
+   {
+    "id": "5062057ffb47ead2ab1138678caf4e3d5042a3b5",
+    "title": "Sample Company A wins an invented order",
+    "link": "https://news.example.invalid/a/1",
+    "source": "Example Wire",
+    "published": "2026-12-14T14:00:00+05:30",
+    "sentiment": null,
+    "event": null,
+    "confidence": null
+   },
+   {
+    "id": "fa472d6dc2e716b0dc558dbaff982b16ae7471f4",
+    "title": "Sample Company A faces an invented inquiry",
+    "link": "https://news.example.invalid/a/2",
+    "source": "Example Daily",
+    "published": "2026-12-13T09:30:00+05:30",
+    "sentiment": null,
+    "event": null,
+    "confidence": null
+   },
+   {
+    "id": "152c2448dabf5d6f77095aa4ac17eac0f26d6c54",
+    "title": "Sample Company A holds a meeting",
+    "link": "javascript:alert(1)",
+    "source": "Example Wire",
+    "published": "2026-12-12T09:30:00+05:30",
+    "sentiment": null,
+    "event": null,
+    "confidence": null
+   }
+  ],
+  "errors": [],
+  "tagger": "none",
+  "ticker": "SAMPLE-A"
+ },
+ "search_us": [
+  {
+   "symbol": "SAMPLEUS.US",
+   "name": "Sample US Company · NASDAQ"
+  },
+  {
+   "symbol": "SAMPLEUSB.US",
+   "name": "Sample US Fund · NYSEArca"
+  }
+ ],
+ "search_uk": [
+  {
+   "symbol": "SAMPLEUK.L",
+   "name": "Sample UK Company · London"
+  }
+ ],
+ "search_jp": [
+  {
+   "symbol": "SAMPLEJP.T",
+   "name": "Sample Japan Company · Tokyo"
+  }
+ ],
+ "search_empty": []
+}

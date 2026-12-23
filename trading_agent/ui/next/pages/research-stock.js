@@ -1,8 +1,8 @@
 // The AI research page, part 2: look up a stock by name or code, and the stock drawer. Part of the research page (research.js builds it and hands it the
 // page's slots); it draws what stock-model.js says. Rules this file keeps:
 //  - this page only reads. No request here is anything but a GET, and nothing here places, offers or dismisses anything;
-//  - the look-up (GET /api/lookup, which at the engine can use one of Groww's daily logins when Groww is set up) is sent ONLY when the person presses Look up,
-//    presses Enter, or chooses a suggestion. Typing asks only for suggestions (GET /api/search), after 250 ms and 2 characters, and a newer query's answer wins.
+//  - the look-up (a read, which at the engine can use one of Groww's daily logins when Groww is set up) is sent ONLY when the person presses Look up,
+//    presses Enter, or chooses a suggestion. Typing asks only for suggestions (the search read), after 250 ms and 2 characters, and a newer query's answer wins.
 //    One look-up is in flight at a time and none is ever repeated by the page itself; a failed one offers a retry the person presses;
 //  - the drawer (#research?stock=SYMBOL, or "Open stock page") never calls the look-up: it reads the stock page, the chart, the news, the announcements and
 //    the insider and fund deals of that stock, each as its own part that loads and fails alone, with its own retry; a late answer never draws;
@@ -21,11 +21,14 @@
 //    address of this shell that the tools model builds (the practice order form with the stock filled in): pressing one changes the page and sends nothing, and from the Live
 //    view it switches to Practice in the open. A stock code the model refuses gets no link. The card also carries Position size, which only fills the size tool's box (the
 //    research page wires it), and the drawer says in its last line that it only reads and what the two links do.
+//  - stage 9b, part 4: a US, UK or Japan stock (components/markets.js) is for viewing only and is drawn in its own currency. The tools model refuses its code, so it gets no
+//    link and no Position size; the card and the drawer carry the engine's own note; announcements, insider trades and fund deals cover Indian stocks only, so they are not
+//    asked for it and one line says so in their place.
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
   function lib(name, file) { return isNode ? require(file) : window.IDEV[name]; }
-  var Sec = lib("Section", "../components/section.js"), F = lib("Format", "../components/format.js"), Stock = lib("StockModel", "./stock-model.js");
+  var Sec = lib("Section", "../components/section.js"), F = lib("Format", "../components/format.js"), Stock = lib("StockModel", "./stock-model.js"), Markets = lib("Markets", "../components/markets.js");
 
   var DEBOUNCE_MS = 250, MIN_CHARS = 2, MAX_OPTIONS = 8, DEFAULT_RANGE = "6M", RANGES = ["1M", "6M", "1Y"], FRESH_MS = 60000;
   var NEWS_LINE = "Reading news may use the paid headline tagger, if it is switched on.", BAD_SYMBOL = "That is not a stock code.";
@@ -35,6 +38,7 @@
   var PRACTICE_NO_LOOKUP = "The practice look-up is not available here. Nothing was looked up.";
   var PARTS = {stock: ["st-price", "st-figures"], candles: ["st-chart"], news: ["st-news"], announcements: ["st-announcements"], insider: ["st-insider"], funds: ["st-funds"]};
   var ORDER = ["st-price", "st-chart", "st-figures", "st-news", "st-announcements", "st-insider", "st-funds"];
+  var INDIA_PARTS = ["announcements", "insider", "funds"];   // the parts a US, UK or Japan stock does not have
   var TITLES = {"rs-lookup": "Look up a stock", "st-price": "Price", "st-chart": "Price chart", "st-figures": "Key figures", "st-news": "News", "st-announcements": "Announcements",
     "st-insider": "Insider trades", "st-funds": "Fund deals"};
   var PART_OF = {"st-price": "stock", "st-figures": "stock", "st-chart": "candles", "st-news": "news", "st-announcements": "announcements", "st-insider": "insider", "st-funds": "funds"};
@@ -72,7 +76,7 @@
       (m.matched ? '<p class="rs-note">Matched from "' + esc(m.matched) + '".</p>' : "") +
       dl([{label: "Price", value: m.price}, {label: "Price time", value: m.priceTime}, {label: "Momentum", value: m.momentum.word}, {label: "Prices to", value: m.momentum.asOf || F.NA}].concat(m.momentum.rows)) +
       '<p class="rs-summary">' + esc(m.momentum.summary) + "</p>" +
-      dl([{label: "Price band", value: m.band}, {label: "Buy rule flags", value: flags}]) +
+      (m.foreign ? '<p class="rs-note" data-view-only>' + esc(m.foreign.note) + "</p>" : dl([{label: "Price band", value: m.band}, {label: "Buy rule flags", value: flags}])) +
       (f.known && f.reasons.length ? '<ul class="rs-reasons">' + f.reasons.map(function (r) { return "<li>" + esc(r) + "</li>"; }).join("") + "</ul>" : "") +
       (f.note ? '<p class="rs-note">' + esc(f.note) + "</p>" : "") +
       (m.held ? '<p class="rs-held">' + esc(m.held) + "</p>" : "") + (m.grow ? '<p class="rs-note">' + esc(m.grow) + "</p>" : "") +
@@ -193,10 +197,12 @@
     // ---- the drawer ------------------------------------------------------------------------------------------------------------
     function dslot(name) { return dr && dr.root ? dr.root.querySelector('[data-slot="' + name + '"]') : null; }
     function dput(name, html) { var s = dslot(name); if (!s || dr.html[name] === html) return; dr.html[name] = html; s.innerHTML = html; }
-    function drawerHtml(sym) {
-      var links = handoffLinks(deps.Tools, sym);
-      return '<div data-drawer-root><p class="rs-note" data-slot="st-read"></p>' + (links ? '<div class="rs-actions" data-drawer-links>' + links + "</div>" : "") +
-        ORDER.map(function (s) { return '<div data-slot="' + s + '"></div>'; }).join("") + (deps.Tools ? '<p class="rs-note" data-drawer-foot>' + esc(links ? deps.Tools.DRAWER_NOTE : "This panel only reads.") + "</p>" : "") + "</div>";
+    function has(d, part) { return !d.foreign || INDIA_PARTS.indexOf(part) < 0; }
+    function sections(d) { return ORDER.filter(function (id) { return has(d, PART_OF[id]); }); }
+    function drawerHtml(d) {
+      var links = handoffLinks(deps.Tools, d.sym);
+      return '<div data-drawer-root><p class="rs-note" data-slot="st-read"></p>' + (d.foreign ? '<p class="rs-note" data-view-only>' + esc(Markets.NOTE) + "</p>" : "") + (links ? '<div class="rs-actions" data-drawer-links>' + links + "</div>" : "") +
+        sections(d).map(function (s) { return '<div data-slot="' + s + '"></div>'; }).join("") + (d.foreign ? '<p class="rs-note" data-not-shown>' + esc(Stock.MISSING) + "</p>" : "") + (deps.Tools ? '<p class="rs-note" data-drawer-foot>' + esc(links ? deps.Tools.DRAWER_NOTE : "This panel only reads.") + "</p>" : "") + "</div>";
     }
     function newsAsk() { return section("st-news", {state: "ready", body: '<p class="rs-note">' + F.esc(NEWS_LINE) + '</p><div class="rs-actions"><button type="button" class="ov-button" data-action="show-news">Show news</button></div>'}); }
 
@@ -301,11 +307,11 @@
       var text = typeof sym === "string" ? Array.from(sym.trim()).slice(0, 80).join("") : "";
       if (text === "") return;
       if (dr) closeDrawer(true);
-      var d = {sym: text, raw: {}, seq: {}, html: {}, loaders: {}, range: DEFAULT_RANGE, rangeNote: "", chart: null, root: null, handle: null, onClick: null, cachedAt: [], bad: false, newsAsked: false};
+      var d = {sym: text, raw: {}, seq: {}, html: {}, loaders: {}, range: DEFAULT_RANGE, rangeNote: "", chart: null, root: null, handle: null, onClick: null, cachedAt: [], bad: false, newsAsked: false, foreign: Markets.of(text) !== null};
       d.bad = typeof Research.validSymbol === "function" && Research.validSymbol(text) !== true;   // one the services would refuse: plain text, one message, nothing sent
       Object.keys(PARTS).forEach(function (p) { d.seq[p] = 0; d.loaders[p] = deps.Loader.create(); });
       dr = d;
-      d.handle = deps.Drawer.open({title: text, html: d.bad ? '<div data-drawer-root><p class="section-error">' + F.esc(BAD_SYMBOL) + "</p></div>" : drawerHtml(text), className: "rs-drawer", onClose: function () { finishClose(d); }});
+      d.handle = deps.Drawer.open({title: text, html: d.bad ? '<div data-drawer-root><p class="section-error">' + F.esc(BAD_SYMBOL) + "</p></div>" : drawerHtml(d), className: "rs-drawer", onClose: function () { finishClose(d); }});
       d.root = deps.doc.querySelector("[data-drawer-root]");
       if (!d.root) { closeDrawer(true); return; }
       if (!fromAddress) { try { deps.Address.replace("research", {stock: text}, deps.history); } catch (e) { /* no history */ } }
@@ -320,8 +326,8 @@
       };
       d.root.addEventListener("click", d.onClick);
       var c = cache[text], fresh = function (p) { return c && c.raw[p] && now() - c.at[p] < FRESH_MS; };
-      ORDER.forEach(function (id) { dput(id, id === "st-news" && !fresh("news") ? newsAsk() : section(id, {state: "loading"})); });
-      Object.keys(PARTS).forEach(function (p) {
+      sections(d).forEach(function (id) { dput(id, id === "st-news" && !fresh("news") ? newsAsk() : section(id, {state: "loading"})); });
+      Object.keys(PARTS).filter(function (p) { return has(d, p); }).forEach(function (p) {
         if (fresh(p)) { d.raw[p] = c.raw[p]; d.cachedAt.push(c.at[p]); if (p === "news") d.newsAsked = true; paintPart(p); }
         else if (p !== "news") loadPart(p);   // the news is read only when the person asks
       });

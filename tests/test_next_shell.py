@@ -844,6 +844,8 @@ def _practice_problems(files):
 RESEARCH_CALL = re.compile(r'Api\.researchPost\("(' + "|".join(re.escape(x) for x in RESEARCH_PATHS) + r')", \{index: index\}\)')
 RESEARCH_CLIENT_NAMES = ("RESEARCH_POSTS", "okResearchPost", "indexOfBody")
 TOOL_READS = re.compile(r"/api/(?:size|costs)(?![A-Za-z0-9_\-])")
+# (stage 9b, part 4) the reads of a stock are named by services alone too: no page, model or shell script names one, comments included
+STOCK_READS = re.compile(r"/api/(?:stock|candles|search|lookup|announcements|news|my-portfolio)(?![A-Za-z0-9_\-])")
 RESEARCH_CASES = json.loads((Path(__file__).parent / "research_scan_cases.json").read_text(encoding="utf-8"))   # [name, target, one line added, the rule it must fail on (null: it must pass)]; the Node harness reads the same file
 
 
@@ -857,6 +859,7 @@ def _research_problems(files):
             problems += [f"{rel}: names researchPost"] if "researchPost" in text else []
         if not rel.startswith("services/"):
             problems += [f"{rel}: names {m.group(0)} outside the services"] if (m := TOOL_READS.search(text)) else []
+            problems += [f"{rel}: names {m.group(0)} outside the services"] if (m := STOCK_READS.search(text)) else []
     svc = files.get(RESEARCH_SERVICE)
     if svc is None:
         return problems + [f"{RESEARCH_SERVICE}: missing"]

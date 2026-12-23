@@ -4,19 +4,25 @@
 // as given; every render escapes it. Units (engine facts 29 and 30): the momentum returns, pct_from_52w_high, change_pct, roe and dividend_yield are fractions;
 // fetched_at is epoch SECONDS; an announcement's `at` is NSE's own text with no zone and is shown as written; the news `published` is a zoned IST time.
 //   safeLink(url)                       -> url when it is http: or https: with a host, else null
+//   chartTime(seconds)                  -> a 1D or 1W bar's own time in words; foreignOf(answer), problem(answer) -> what the drawer reads, for the drawer's further sections
 //   card(lookupResult, stateResult)     -> {state, message?, symbol, name, matched, price, asOf, momentum {word, summary, rows}, band, filters, held, grow}
 //   drawer(raw {stock, candles, news, announcements, insider, funds}, now) -> {title, price, asOf, figures, chart, news, announcements, insider, funds}
+// A US, UK or Japan stock (the shell's one rule, components/markets.js, or the engine's own foreign / view_only mark) is worded in the currency the engine sent with it, never in
+// rupees: with none sent its money figures read Not available. The engine writes its market cap text in rupees for every stock, so for a foreign one the figure is used, not
+// the text. chart: the daily ranges have text days; 1D and 1W (the engine's `intraday` answer) have number times that are ALREADY in India time (epoch seconds moved by 5:30 by
+// the engine), so their chart part also says clock "ist-seconds" and nothing here moves them again; chartTime(seconds) words one. card.foreign and drawer.foreign are {market, name, exchange, currency, note} for such a stock, else null; MISSING names the drawer parts it does not have.
 // raw holds one Loader result per route ({ok, data} or {ok: false, status, message}); each part of the drawer has its own `state`.
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
-  var F = isNode ? require("../components/format.js") : window.IDEV.Format;
+  var F = isNode ? require("../components/format.js") : window.IDEV.Format, Markets = isNode ? require("../components/markets.js") : window.IDEV.Markets;
 
   var NA = F.NA, ERROR_TEXT = "Could not load this. Try again.";
   var GROWW_LINE = "With Groww set up, a look-up may read the price through Groww, which can use one of Groww's daily logins.";
   var GROWW_UNKNOWN = "It is not known whether Groww is set up; a look-up may read the price through Groww.";
   var DEALS_NOTE = "Inputs to research, not recommendations.";
   var NEWS_NOTE = "Headlines are inputs to your research, not recommendations.";
+  var MISSING = "Announcements, insider trades and fund deals are not shown: they cover Indian stocks only.";
   var MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var MAX_ROWS = 50;
 
@@ -26,6 +32,15 @@
   function dataOf(r) { return isObj(r) && r.ok === true && isObj(r.data) ? r.data : null; }
   function failed(extra) { var o = {state: "error", message: ERROR_TEXT}; for (var k in extra) o[k] = extra[k]; return o; }
   function inr(v) { return F.inr(v); }
+
+  // What an answer says about a foreign stock, or null for an Indian one. The currency is the engine's own, or null: it is never guessed from the market.
+  function foreignOf(d) {
+    var key = d ? Markets.of(d.ticker) : null;
+    if (key === null && !(d && (d.foreign === true || d.view_only === true))) return null;
+    var m = Markets.info(key) || {};
+    return {market: key, name: text(d.market_name) || m.name || NA, exchange: text(d.exchange) || m.exchange || NA, currency: text(d.currency), note: text(d.note) || Markets.NOTE};
+  }
+  function moneyIn(foreign) { return foreign ? function (v) { return F.money(v, foreign.currency); } : inr; }
 
   // "2026-12-12" -> "12 Dec 2026" for a real calendar day, else the text as given (an exchange date is not reinterpreted).
   function day(v) {
@@ -74,12 +89,13 @@
     var groww = st && isObj(st.connections) && typeof st.connections.groww === "boolean" ? st.connections.groww : null;   // strictly true or false; anything else is not known
     // the engine's own words for the band (its note starts "price band 5%: ..."); with no note, only the label it gave
     var band = text(d.band_note) || (text(d.band) ? "Price band " + d.band : NA);
-    return {state: "ready", symbol: d.ticker, name: text(d.name) || NA, matched: text(d.matched_from), price: isNum(d.price) ? inr(d.price) : NA,
+    var foreign = foreignOf(d);
+    return {state: "ready", symbol: d.ticker, name: text(d.name) || NA, matched: text(d.matched_from), price: isNum(d.price) ? moneyIn(foreign)(d.price) : NA, foreign: foreign,
       momentum: momentumOf(d), band: band, bandSkip: d.band_skip === true,
       filters: {known: Array.isArray(d.filter_flags), flags: (Array.isArray(d.filter_flags) ? d.filter_flags : []).filter(text), reasons: (Array.isArray(d.filter_reasons) ? d.filter_reasons : []).filter(text),
         note: text(d.filters_note), block: d.filter_block === true},
       priceTime: F.isTime(d.price_at) ? F.ist(d.price_at, now) : "time not known",   // the engine gives a look-up price no time of its own
-      held: heldOf(d), grow: growwLine(groww)};
+      held: foreign ? null : heldOf(d), grow: foreign ? null : growwLine(groww)};   // a foreign stock is never held here and never read through Groww
   }
 
   // ---- the drawer ---------------------------------------------------------------------------------------------------------------
@@ -93,25 +109,37 @@
     return out;
   }
 
-  function priceRows(p) {
-    var ch = F.signed(p.change_pct, "pct"), abs = F.signed(p.change, "inr");
+  function priceRows(p, foreign) {
+    var inr = moneyIn(foreign), ch = F.signed(p.change_pct, "pct"), abs = foreign ? F.signed(p.change, "money", foreign.currency) : F.signed(p.change, "inr");
     return [{label: "Last", value: inr(p.last)}, {label: "Change", value: ch.text + (abs.text === NA ? "" : " (" + abs.text + ")"), tone: ch.tone}, {label: "Open", value: inr(p.open)},
       {label: "Previous close", value: inr(p.prev_close)}, {label: "Day low", value: inr(p.day_low)}, {label: "Day high", value: inr(p.day_high)}, {label: "Volume", value: F.number(p.volume)}];
   }
 
-  function figureRows(d) {
-    var f = isObj(d.fundamentals) ? d.fundamentals : {}, w = isObj(d.week52) ? d.week52 : {};
-    return [{label: "Market cap", value: text(f.market_cap_text) || NA}, {label: "P/E", value: F.number(f.pe)}, {label: "Industry P/E", value: F.number(f.industry_pe)}, {label: "P/B", value: F.number(f.pb)},
+  function figureRows(d, foreign) {
+    var inr = moneyIn(foreign), f = isObj(d.fundamentals) ? d.fundamentals : {}, w = isObj(d.week52) ? d.week52 : {};
+    return [{label: "Market cap", value: foreign ? F.large(f.market_cap_cr, foreign.currency) : text(f.market_cap_text) || NA}, {label: "P/E", value: F.number(f.pe)}, {label: "Industry P/E", value: F.number(f.industry_pe)}, {label: "P/B", value: F.number(f.pb)},
       {label: "EPS", value: inr(f.eps)}, {label: "ROE", value: F.pct(f.roe)}, {label: "Dividend yield", value: F.pct(f.dividend_yield)}, {label: "Debt to equity", value: F.number(f.debt_to_equity)},
       {label: "Book value", value: inr(f.book_value)}, {label: "Face value", value: inr(f.face_value)}, {label: "52-week low", value: inr(w.low)}, {label: "52-week high", value: inr(w.high)}];
   }
 
-  function chartOf(res) {
+  // One number time of a 1D or 1W bar as "15 Dec 2026, 09:15 IST". It is read as it stands: the engine has moved it to India time already, and the browser's own zone plays no part.
+  function isBarTime(v) { return Number.isInteger(v) && F.isTime(v * 1000); }
+  function two(n) { return n < 10 ? "0" + n : String(n); }
+  function chartTime(seconds) {
+    if (!isBarTime(seconds)) return "time not known";
+    var t = new Date(seconds * 1000);
+    return t.getUTCDate() + " " + MONTH[t.getUTCMonth()] + " " + t.getUTCFullYear() + ", " + two(t.getUTCHours()) + ":" + two(t.getUTCMinutes()) + " IST";
+  }
+
+  function chartOf(res, foreign) {
     var d = dataOf(res);
     if (!d || !Array.isArray(d.bars)) return failed({points: []});
-    var points = d.bars.filter(isObj).map(function (b) { return {t: b.time, v: b.close}; }).filter(function (p) { return typeof p.t === "string" && isNum(p.v); });
+    var intraday = d.intraday === true;   // one answer holds one kind of time: a bar of the other kind is dropped
+    var points = d.bars.filter(isObj).map(function (b) { return {t: b.time, v: b.close}; }).filter(function (p) { return (intraday ? isBarTime(p.t) : typeof p.t === "string") && isNum(p.v); });
     if (!points.length) return {state: "empty", message: text(d.error) || "No price history is available.", points: []};
-    return {state: "ready", points: points, range: text(d.range) || null, note: text(d.note)};
+    var out = {state: "ready", points: points, range: text(d.range) || null, note: text(d.note)};
+    if (intraday) { out.clock = "ist-seconds"; out.session = text(d.session) ? day(d.session) : null; out.previousClose = isNum(d.prev_close) ? {value: d.prev_close, text: moneyIn(foreign)(d.prev_close)} : null; }
+    return out;
   }
 
   function newsOf(res, now) {
@@ -178,18 +206,18 @@
 
   function drawer(raw, now) {
     raw = isObj(raw) ? raw : {};
-    var d = dataOf(raw.stock), ok = d && isObj(d.price), problem = ok ? stockProblem(d) : null;
+    var d = dataOf(raw.stock), ok = d && isObj(d.price), problem = ok ? stockProblem(d) : null, foreign = foreignOf(d);
     var asOf = d && isNum(d.fetched_at) && F.isTime(d.fetched_at * 1000) ? d.fetched_at * 1000 : null;   // fetched_at is epoch seconds
     var title = d && text(d.name) ? d.name : d && text(d.ticker) ? d.ticker : null;
     var unread = problem !== null ? {state: "empty", message: "Could not be read: " + problem} : null;
-    var pr = unread || (ok ? {state: "ready", rows: priceRows(d.price)} : failed({rows: []}));
-    var fg = unread || (ok ? {state: "ready", rows: figureRows(d)} : failed({rows: []}));
+    var pr = unread || (ok ? {state: "ready", rows: priceRows(d.price, foreign)} : failed({rows: []}));
+    var fg = unread || (ok ? {state: "ready", rows: figureRows(d, foreign)} : failed({rows: []}));
     if (unread) asOf = null;
-    return {title: title, asOf: asOf, price: pr, figures: fg, chart: chartOf(raw.candles), news: newsOf(raw.news, now), announcements: announcementsOf(raw.announcements),
+    return {title: title, foreign: foreign, asOf: asOf, price: pr, figures: fg, chart: chartOf(raw.candles, foreign), news: newsOf(raw.news, now), announcements: announcementsOf(raw.announcements),
       insider: insiderOf(raw.insider, now), funds: fundsOf(raw.funds, now)};
   }
 
-  var api = {safeLink: safeLink, card: card, drawer: drawer, GROWW_LINE: GROWW_LINE, GROWW_UNKNOWN: GROWW_UNKNOWN, growwLine: growwLine, DEALS_NOTE: DEALS_NOTE};
+  var api = {safeLink: safeLink, chartTime: chartTime, foreignOf: foreignOf, problem: stockProblem, card: card, drawer: drawer, GROWW_LINE: GROWW_LINE, GROWW_UNKNOWN: GROWW_UNKNOWN, growwLine: growwLine, DEALS_NOTE: DEALS_NOTE, MISSING: MISSING};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.StockModel = api; }
 })();

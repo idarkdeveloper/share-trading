@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: planned 2026-12-23, after Part 3 was built and merged (PR #111). Not started. The calls below (R1 to R12) are mine; the owner can change any of them before or during the build. Two choices are put to the owner ("Open decisions for the owner"): D1 decides Task 8, D2 decides one step of Task 6. Nothing else waits for an answer.
+Status: planned 2026-12-23, after Part 3 was built and merged (PR #111). Tasks 1 to 5 are built (2026-12-23); see "Found while building (Tasks 1 to 5)". Tasks 6 to 12 are not started. The calls below (R1 to R12) are mine; the owner can change any of them during the build. The owner has answered the two open decisions: D1, both candles and indicators; D2, yes, on a button press only.
 
 **Goal:** the last of stage 9b's four parts (`2026-12-22-rebuild-9b-practice-side.md`). After it, today's dashboard has nothing in these areas that the new shell lacks, except what "What Part 4 does not do" lists.
 
@@ -176,48 +176,48 @@ Order: Task 1 first. Tasks 2 to 5 before 6 to 9. Tasks 10 and 11 depend on nothi
 
 **Files:** new `trading_agent/ui/next/components/markets.js`; `components/format.js`, `pages/tools-model.js`, `pages/stock-model.js`, `pages/research-stock.js`, `pages/ask-model.js`, `pages/practice-model.js`, `services/research-service.js`, `index.html`; `tests/test_next_components.py` (the list of components), `tests/next_components_harness.js`, `tests/next_tools_harness.js`, `tests/next_research_harness.js`, `tests/next_ask_harness.js`, `tests/next_practice_harness.js`.
 
-- [ ] Tests first, each failing on today's code: the card and the drawer for `AAPL.US`, `VOD.L` and `7203.T` hold no "₹", no `data-handoff`, no `data-size-for`; `Tools.symbol`, `handoff` and `readHandoff` answer null; `ResearchService.size("AAPL.US")` sends nothing.
-- [ ] `Markets` (R1), compared with `markets.py` by a Python test: endings, currencies, the note.
-- [ ] `Format.money` and `Format.large` (R4), with pence, a negative, zero, a missing currency and an unknown one.
-- [ ] The look-up card and the price, key figures and chart of the drawer use the stock's own currency. The engine's rupee market cap text is never drawn for a foreign stock.
-- [ ] Announcements, insider and fund deals are not asked for a foreign stock.
-- [ ] An Indian code draws byte for byte as before; `tests/next_context_live_baseline.json` is not remade.
+- [x] Tests first, each failing on today's code: the card and the drawer for `AAPL.US`, `VOD.L` and `7203.T` hold no "₹", no `data-handoff`, no `data-size-for`; `Tools.symbol`, `handoff` and `readHandoff` answer null; `ResearchService.size("AAPL.US")` sends nothing.
+- [x] `Markets` (R1), compared with `markets.py` by a Python test: endings, currencies, the note.
+- [x] `Format.money` and `Format.large` (R4), with pence, a negative, zero, a missing currency and an unknown one.
+- [x] The look-up card and the price, key figures and chart of the drawer use the stock's own currency. The engine's rupee market cap text is never drawn for a foreign stock.
+- [x] Announcements, insider and fund deals are not asked for a foreign stock.
+- [x] An Indian code draws byte for byte as before; `tests/next_context_live_baseline.json` is not remade.
 
 ### Task 2: The services
 
 **Files:** `services/research-service.js`, `tests/next_research_harness.js`, `tests/test_next_shell.py`, `tests/next_shell_harness.js`, `tests/research_scan_cases.json`.
 
-- [ ] `stock(code, exchange)`, `candles(code, range, exchange)`, `announcements(code, exchange)`: exchange exactly `"NSE"` or `"BSE"`, absent means NSE; anything else is refused and nothing is sent. The eight ranges, and no other.
-- [ ] `search(text, market)`: market absent or exactly `US`, `UK`, `JP`. An Indian search sends the same address as today.
-- [ ] The longer limits (R5), and a test that the other reads keep 15 seconds.
-- [ ] Scan cases: the service still sends only Dismiss and Restore; no page file names a route.
+- [x] `stock(code, exchange)`, `candles(code, range, exchange)`, `announcements(code, exchange)`: exchange exactly `"NSE"` or `"BSE"`, absent means NSE; anything else is refused and nothing is sent. The eight ranges, and no other.
+- [x] `search(text, market)`: market absent or exactly `US`, `UK`, `JP`. An Indian search sends the same address as today.
+- [x] The longer limits (R5), and a test that the other reads keep 15 seconds.
+- [x] Scan cases: the service still sends only Dismiss and Restore; no page file names a route.
 
 ### Task 3: The engine boundary test
 
 **Files:** new `tests/test_next_stock_reads_safety.py`, in the style of `tests/test_next_research_sends_safety.py`.
 
-- [ ] The real handler with real orders on, a stand-in broker whose order methods raise, a stand-in data source, no network: every read of this part, for Indian, `.BO` and foreign codes, places nothing, writes nothing to `state.json`, builds no Claude client.
-- [ ] `/api/stock` and `/api/candles` never touch the Groww client; a foreign look-up reaches no broker.
-- [ ] `/demo/api/order` refuses each of the three endings with the engine's note, buy and sell.
-- [ ] A test that records, not approves, that `/api/size` answers a foreign code (finding 2), and that the shell cannot send it.
-- [ ] If D2 is yes: `/api/my-portfolio` reads only.
+- [x] The real handler with real orders on, a stand-in broker whose order methods raise, a stand-in data source, no network: every read of this part, for Indian, `.BO` and foreign codes, places nothing, writes nothing to `state.json`, builds no Claude client.
+- [x] `/api/stock` and `/api/candles` never touch the Groww client; a foreign look-up reaches no broker.
+- [x] `/demo/api/order` refuses each of the three endings with the engine's note, buy and sell.
+- [x] A test that records, not approves, that `/api/size` answers a foreign code (finding 2), and that the shell cannot send it.
+- [x] If D2 is yes: `/api/my-portfolio` reads only.
 
 ### Task 4: Fixtures
 
 **Files:** new `tests/next_stock_answers.py`, `tests/fixtures/next/stock-page.json`; `tests/next_strategy_answers.py` only if a result without `fan` is missing.
 
-- [ ] Built by the engine's own `StockService`, `build_candles` and `build_intraday` over invented data and invented names, no network: a full Indian stock on NSE and BSE; a fund; shareholding unavailable; a part failed; a loss-making year; all three foreign markets, the London one reporting in another currency; daily and 5 minute candles; labelled, unlabelled and half-labelled news; foreign search with rows and empty.
-- [ ] The invented codes are added to the allowed list of `tests/test_next_pages.py` (67 to 101).
+- [x] Built by the engine's own `StockService`, `build_candles` and `build_intraday` over invented data and invented names, no network: a full Indian stock on NSE and BSE; a fund; shareholding unavailable; a part failed; a loss-making year; all three foreign markets, the London one reporting in another currency; daily and 5 minute candles; labelled, unlabelled and half-labelled news; foreign search with rows and empty.
+- [x] The invented codes are added to the allowed list of `tests/test_next_pages.py` (67 to 101).
 
 ### Task 5: The models
 
 **Files:** new `pages/stock-more-model.js` (performance, technicals, financials, shareholding, similar, about, news labels); `pages/stock-model.js`; new `tests/next_stock_harness.js` and `tests/test_next_stock.py`.
 
-- [ ] Pure. Every figure is a field of the engine through `Format`; missing reads "Not available"; the engine's `message`, `cash_note` and notes are kept as written.
-- [ ] Range markers are a position for drawing only: no figure is printed from them; none is drawn when a value is missing or outside.
-- [ ] The words "above its signal line" and "price above it" compare two figures of the same answer; no other reading is made.
-- [ ] Which sections a fund and a foreign stock have (R8), as data.
-- [ ] Number times of 1D and 1W, already in India time, are not moved a second time: checked with a bar at 09:15 under two browser time zones.
+- [x] Pure. Every figure is a field of the engine through `Format`; missing reads "Not available"; the engine's `message`, `cash_note` and notes are kept as written.
+- [x] Range markers are a position for drawing only: no figure is printed from them; none is drawn when a value is missing or outside.
+- [x] The words "above its signal line" and "price above it" compare two figures of the same answer; no other reading is made.
+- [x] Which sections a fund and a foreign stock have (R8), as data.
+- [x] Number times of 1D and 1W, already in India time, are not moved a second time: checked with a bar at 09:15 under two browser time zones.
 
 ### Task 6: The new sections of the drawer
 
@@ -286,6 +286,19 @@ Order: Task 1 first. Tasks 2 to 5 before 6 to 9. Tasks 10 and 11 depend on nothi
 - [ ] The older modes `--stage6`, `--stage7`, `--stage8b` and `--stage9b3` are run again; an assumption this part makes stale is changed by selector and named here. Their pictures are not remade.
 - [ ] On every foreign page the check reads the drawn text and fails on a rupee sign.
 - [ ] The owner looks at the pages before the roadmap says more than "Built".
+
+## Found while building (Tasks 1 to 5)
+
+1. **The practice form also sent a size read for a foreign code.** "Suggest a size" in the practice order form asked `/demo/api/size` before the form's own refusal. The plan did not list `pages/practice.js`; one line there now refuses first. So R3 has five layers.
+2. **Task 3 was wrong about the chart.** "`/api/candles` never touches the Groww client" holds for a foreign code always, and for an Indian one only on the Live address with real orders on. The chart answer carries the practice holding of the stock, and to find it the engine prices every practice holding through its broker. With Groww set up, that is a price read at Groww (on a client that cannot place an order) on the Live address when real orders are off, and on the practice address always. It is today's behaviour and it places nothing. It is pinned as it is. Opening a chart can therefore use one of Groww's daily logins without a press.
+3. **`/api/my-portfolio` is not a pure read.** It places nothing and leaves `state.json` alone, but it saves the holdings snapshot, the day's value and the price archive. The answer is kept for a minute: a second press inside it asks Groww nothing. Pinned as it is.
+4. **The one year growth is never a trailing twelve months.** `growth_table` wants eight quarters for that, and `parse_periods` keeps five, so it always compares the last two yearly statements. Today's page heads the column "1Y (TTM)", which is not what it shows. The new model gives no such name; Task 6 should head it "1 year" and "3 years, a year".
+5. **A foreign stock's shareholding answers "unavailable from NSE right now"**, as if it might come later. The section is left out for a foreign stock (R8), so the words are not shown.
+6. **When Yahoo fails, the technicals, the shareholding and the similar stocks are often still there** (they come from the daily prices, NSE and the index lists). The model keeps them, each with its own reason when it failed. Price, key figures, performance, financials and about say why the page could not be read.
+7. **"Read again" is not offered when no language model is set up** (`tagger` is `none`): reading again would add no label. R7 said "while some are missing". A line says why there are none.
+8. **A fund has no key figures section** either, as on today's page: all but the 52-week range is empty, and that range is in Performance.
+9. **No change to the Strategy lab's fixtures was needed:** `strategy-backtest.json` already holds a result without a fan (`state_factor_novalidation`).
+10. **For Task 6:** `StockMoreModel.FOREIGN_LINE` names five sections, and `StockModel.MISSING` (drawn today) names three. When the new sections arrive, draw the first and drop the second.
 
 ## Risks, and what cannot be checked in the sandbox
 

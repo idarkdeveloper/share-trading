@@ -41,9 +41,11 @@ check("research service: the scorecard gets its own 60-second limit through a cl
   const r = rig(); await ResearchService.create(r.Api).scorecard(); assert.deepStrictEqual(r.calls, [["GET", "/api/scorecard"]]);
   const src = fs.readFileSync(path.join(dir, "services", "research-service.js"), "utf8"); assert.ok(/SCORECARD_TIMEOUT_MS = 60000/.test(src));
 });
-check("research service: candles takes only the three ranges; anything else is refused and sends nothing", async () => {
+check("research service: candles takes only the eight ranges, spelled as the page spells them; anything else is refused and sends nothing", async () => {
   const r = rig(), S = ResearchService.create(r.Api);
-  for (const bad of ["5Y", "1D", "All", "1m", "6m", "", " 1M", "1M ", "1M&x=1", undefined, null, 1, ["1M"]]) await assert.rejects(() => S.candles("SAMPLE-A", bad), REFUSED, String(bad));
+  for (const good of ["1D", "1W", "1M", "3M", "6M", "1Y", "5Y", "All"]) await S.candles("SAMPLE-A", good);
+  assert.deepStrictEqual(r.calls.splice(0), ["1D", "1W", "1M", "3M", "6M", "1Y", "5Y", "All"].map((x) => ["GET", "/api/candles?ticker=SAMPLE-A&range=" + x]));
+  for (const bad of ["2Y", "ALL", "all", "1d", "10Y", "constructor", "__proto__", "1m", "6m", "", " 1M", "1M ", "1M&x=1", undefined, null, 1, ["1M"]]) await assert.rejects(() => S.candles("SAMPLE-A", bad), REFUSED, String(bad));
   await assert.rejects(() => S.candles("SAMPLE-A"), REFUSED);
   assert.deepStrictEqual(r.calls, []);
 });
@@ -86,6 +88,42 @@ check("research service: every path it builds passes the real client's own path 
   const S = ResearchService.create(Api);
   await S.scorecard(); await S.search("Sample (Motors) ~ & Co!"); await S.lookup("SAMPLE-A&B"); await S.stock("^SAMPLEIDX"); await S.candles("A=B", "1M"); await S.news("SAMPLE-A&B"); await S.announcements("SAMPLE-A");
   assert.strictEqual(seen.length, 7);
+});
+check("research service: size never asks for a US, UK or Japan stock (the engine would size its price against rupees)", async () => {
+  const r = rig(), S = ResearchService.create(r.Api);
+  for (const s of ["SAMPLEUS.US", " sampleuk.l ", "7203.T"]) await assert.rejects(() => S.size(s), REFUSED, s);
+  assert.deepStrictEqual(r.calls, []);
+  await S.size("SAMPLE.BO"); assert.deepStrictEqual(r.calls, [["GET", "/api/size?ticker=SAMPLE.BO"]]);
+});
+check("research service: the stock, the chart and the announcements take an exchange, exactly NSE or BSE; left out it is NSE, at the same address as before; anything else sends nothing", async () => {
+  const r = rig(), S = ResearchService.create(r.Api);
+  await S.stock("SAMPLE-A", "BSE"); await S.candles("SAMPLE-A", "1D", "BSE"); await S.announcements("SAMPLE-A", "BSE"); await S.stock("SAMPLE-A", "NSE"); await S.candles("SAMPLE-A", "6M", "NSE"); await S.announcements("SAMPLE-A", "NSE");
+  await S.stock("SAMPLE-A", undefined); await S.candles("SAMPLE-A", "6M", undefined);
+  assert.deepStrictEqual(r.calls.splice(0).map((c) => c[1]), ["/api/stock?ticker=SAMPLE-A&exchange=BSE", "/api/candles?ticker=SAMPLE-A&range=1D&exchange=BSE", "/api/announcements?ticker=SAMPLE-A&exchange=BSE",
+    "/api/stock?ticker=SAMPLE-A&exchange=NSE", "/api/candles?ticker=SAMPLE-A&range=6M", "/api/announcements?ticker=SAMPLE-A&exchange=NSE", "/api/stock?ticker=SAMPLE-A&exchange=NSE", "/api/candles?ticker=SAMPLE-A&range=6M"]);
+  for (const bad of ["nse", "bse", "", " NSE", "BSE ", "MCX", "BO", "NSE&x=1", null, 5, true, ["BSE"], {}, "constructor"]) {
+    await assert.rejects(() => S.stock("SAMPLE-A", bad), REFUSED, String(bad)); await assert.rejects(() => S.candles("SAMPLE-A", "6M", bad), REFUSED, String(bad)); await assert.rejects(() => S.announcements("SAMPLE-A", bad), REFUSED, String(bad));
+  }
+  assert.deepStrictEqual(r.calls, []);
+});
+check("research service: a search may name a foreign market, exactly US, UK or JP; without one it is the Indian search at the same address as before; anything else sends nothing", async () => {
+  const r = rig(), S = ResearchService.create(r.Api);
+  await S.search("Sample Company A"); await S.search("sample", undefined); await S.search("sample", "US"); await S.search(" sample co ", "UK"); await S.search("sample", "JP");
+  assert.deepStrictEqual(r.calls.splice(0).map((c) => c[1]), ["/api/search?q=Sample%20Company%20A", "/api/search?q=sample", "/api/search?q=sample&market=US", "/api/search?q=sample%20co&market=UK", "/api/search?q=sample&market=JP"]);
+  for (const bad of ["IN", "us", "", " US", "USA", "US&x=1", null, 5, true, ["US"], {}, "constructor"]) await assert.rejects(() => S.search("sample", bad), REFUSED, String(bad));
+  await assert.rejects(() => S.search("a/b", "US"), REFUSED); assert.deepStrictEqual(r.calls, []);
+});
+check("research service: the reads that can be slow get their own limit (45 seconds for the stock, the chart and the look-up, 30 for a foreign search); every other read keeps the client's 15", async () => {
+  const seen = [], client = (ms) => ({get: (p) => { seen.push([ms, p.replace(/\?.*$/, "")]); return Promise.resolve({}); }, researchPost: (p) => { seen.push([ms, p]); return Promise.resolve({}); }, create: (o) => { assert.deepStrictEqual(Object.keys(o), ["timeoutMs"]); return client(o.timeoutMs); }});
+  const S = ResearchService.create(client("shared"));
+  await S.stock("SAMPLE-A"); await S.stock("SAMPLE-A", "BSE"); await S.candles("SAMPLE-A", "1D"); await S.lookup("SAMPLE-A"); await S.search("sample", "US");
+  assert.deepStrictEqual(seen.splice(0), [[45000, "/api/stock"], [45000, "/api/stock"], [45000, "/api/candles"], [45000, "/api/lookup"], [30000, "/api/search"]]);
+  await S.search("sample"); await S.news("SAMPLE-A"); await S.announcements("SAMPLE-A"); await S.size("SAMPLE-A"); await S.costs(5); await S.dismiss(1); await S.restore(1);
+  assert.deepStrictEqual(seen.map((x) => x[0]), Array(7).fill("shared")); assert.strictEqual(ApiClient.TIMEOUT_MS, 15000);
+  // a refused argument makes no client and sends nothing; a double without create() is used as it is (the routes check above); a slow read that fails is asked once
+  seen.length = 0; await assert.rejects(() => S.stock("a b"), REFUSED); await assert.rejects(() => S.lookup(""), REFUSED); assert.deepStrictEqual(seen, []);
+  let tries = 0; const err = {status: 0, message: "The engine did not answer in time."}, F = ResearchService.create({get: () => { throw new Error("the shared client"); }, create: () => ({get: () => { tries++; return Promise.reject(err); }})});
+  await assert.rejects(() => F.stock("SAMPLE-A"), (e) => e === err); assert.strictEqual(tries, 1);
 });
 check("research service: failures come back untouched, once", async () => {
   const err = {status: 500, message: "boom"}, calls = [];

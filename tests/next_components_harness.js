@@ -1619,5 +1619,41 @@ check("format: day is the one calendar-day formatter (a real day or null), MONTH
 (async () => {
   for (const t of pending) { try { await withLimit(t.name, Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;
-  console.log(JSON.stringify({n, failures}));
+  // ==== stage 9b, part 4: the three foreign markets and figures in their own currency ================================================================================
+const Mk = require(path.join(dir, "markets.js"));
+check("markets: a code belongs to a foreign market only by one of the three endings with something before it", () => {
+  assert.ok(Object.isFrozen(Mk)); assert.deepStrictEqual(Mk.KEYS, ["US", "UK", "JP"]);
+  for (const [code, key] of [["SAMPLEUS.US", "US"], [" sampleus.us ", "US"], ["SAMPLEUK.L", "UK"], ["7203.T", "JP"], ["A.B.US", "US"]]) assert.strictEqual(Mk.of(code), key, code);
+  for (const code of ["SAMPLE-A", "US", ".US", ".L", " .T ", "SAMPLE.BO", "SAMPLE.NS", "SAMPLEUS", "SAMPLE.USA", "", "  ", null, undefined, 5, true, {}, ["SAMPLEUS.US"], {toString: () => "SAMPLEUS.US"}]) assert.strictEqual(Mk.of(code), null, String(code));
+});
+check("markets: qualify adds the picked market's ending to a code typed without one, and nothing else", () => {
+  for (const [t, m, w] of [["aapl", "US", "AAPL.US"], [" vod ", "UK", "VOD.L"], ["7203", "JP", "7203.T"], ["SAMPLEUS.US", "UK", "SAMPLEUS.US"], ["brk.b", "US", "BRK.B"], ["sample-a", "IN", "SAMPLE-A"], ["sample-a", null, "SAMPLE-A"], ["x", "us", "X.US"],
+    ["", "US", ""], ["  ", "US", ""], [null, "US", ""], ["x", "constructor", "X"], ["x", "__proto__", "X"]]) assert.strictEqual(Mk.qualify(t, m), w, String(t) + " " + String(m));
+});
+check("markets: each market has its name, exchange and currency; anything that is not one of the three has none", () => {
+  assert.deepStrictEqual(Mk.info("US"), {market: "US", suffix: ".US", name: "United States", exchange: "NYSE / Nasdaq", currency: "USD"});
+  assert.strictEqual(Mk.info("UK").currency, "GBp"); assert.strictEqual(Mk.info("JP").currency, "JPY");
+  for (const k of ["IN", "us", "", null, undefined, "constructor", "__proto__", 5]) assert.strictEqual(Mk.info(k), null, String(k));
+});
+check("money: a figure in the currency the engine names, never a rupee sign on another currency, and Not available when no currency is known", () => {
+  for (const [v, c, w] of [[210.5, "USD", "$210.50"], [1234567.891, "USD", "$1,234,567.89"], [72.5, "GBp", "72.50p"], [72.5, "GBX", "72.50p"], [1250, "GBp", "1,250p"], [12.5, "GBP", "£12.50"], [2845.5, "JPY", "¥2,845.50"], [2845, "JPY", "¥2,845"],
+    [12.5, "EUR", "EUR 12.50"], [-3.25, "USD", "\u2212$3.25"], [-72.5, "GBp", "\u221272.50p"], [-1, "EUR", "\u2212EUR 1"], [0, "USD", "$0"], [-0, "USD", "$0"], [-0.001, "GBp", "0p"], [0, "GBp", "0p"], [421.1, "INR", "₹421.10"], [1248300, "INR", "₹12,48,300"]])
+    assert.strictEqual(F.money(v, c), w, v + " " + c);
+  for (const c of [undefined, null, "", " ", "usd dollars", "<b>", "US", 5, {}, ["USD"], "constructor"]) assert.strictEqual(F.money(5, c), NA, String(c));
+  for (const v of [null, undefined, NaN, Infinity, -Infinity, "5", {}, 1e300]) assert.strictEqual(F.money(v, "USD"), NA, String(v));
+});
+check("signed money: the sign, the arrow and the tone of a change in its own currency", () => {
+  assert.deepStrictEqual(F.signed(2.5, "money", "USD"), {text: "▲ +$2.50", tone: "profit"}); assert.deepStrictEqual(F.signed(-1.25, "money", "GBp"), {text: "▼ \u22121.25p", tone: "loss"});
+  assert.deepStrictEqual(F.signed(0, "money", "JPY"), {text: "¥0", tone: "flat"}); assert.deepStrictEqual(F.signed(-0.001, "money", "GBp"), {text: "0p", tone: "flat"});
+  for (const c of [undefined, null, "", "<b>"]) assert.deepStrictEqual(F.signed(2.5, "money", c), {text: NA, tone: "none"});
+  assert.deepStrictEqual(F.signed(null, "money", "USD"), {text: NA, tone: "none"}); assert.deepStrictEqual(F.signed(5, "money", "INR"), F.signed(5, "inr"));
+});
+check("large: the engine's crore figure written out in full units of its own currency (one crore is ten million), with K, M, B or T", () => {
+  for (const [v, c, w] of [[0.5, "USD", "$5.00M"], [312345.6, "USD", "$3.12T"], [1234.5, "USD", "$12.3B"], [15000, "GBP", "£150B"], [15000, "GBp", "£150B"], [15000, "GBX", "£150B"], [4500, "JPY", "¥45.0B"], [0.01, "USD", "$100K"], [0.00001, "USD", "$100"],
+    [99.9999, "USD", "$1.00B"], [-12.5, "USD", "\u2212$125M"], [0, "USD", "$0"], [-0, "USD", "$0"], [100, "EUR", "EUR 1.00B"], [1234, "INR", "₹1,234 Cr"], [-1234.5, "INR", "\u2212₹1,234.50 Cr"]]) assert.strictEqual(F.large(v, c), w, v + " " + c);
+  for (const c of [undefined, null, "", "<b>", "constructor"]) assert.strictEqual(F.large(5, c), NA, String(c));
+  for (const v of [null, undefined, NaN, Infinity, "5", 1e300]) assert.strictEqual(F.large(v, "USD"), NA, String(v));
+});
+
+console.log(JSON.stringify({n, failures}));
 })();
