@@ -120,6 +120,10 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
   String _query = '';
   String? _problem;
   bool _asking = false;
+  bool _showFilters = false;
+
+  /// A list chosen while a look-up for another one was running: asked for when that one ends.
+  String? _queued;
   int _asks = 0;
   Timer? _again;
   AppServices? _sv;
@@ -168,7 +172,11 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
 
   /// Asks the server to build (or refresh) this list, then reads what it wrote.
   Future<void> _ask() async {
-    if (_asking || !mounted) return;
+    if (!mounted) return;
+    if (_asking) {
+      _queued = _universe;
+      return;
+    }
     final universe = _universe;
     setState(() => _asking = true);
     _asks++;
@@ -184,17 +192,26 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
     };
     await _sv!.screen(universe).refresh();
     if (!mounted) return;
+    final queued = _queued;
+    _queued = null;
+    final s = _store.state;
     setState(() {
       _asking = false;
-      if (universe == _universe) _problem = problem;
+      if (universe != _universe) return;
+      _problem = problem;
+      if (problem == null &&
+          (_pending(s) || s.notStored) &&
+          _asks < widget.maxAsks) {
+        _again = Timer(widget.askEvery, _ask);
+      }
     });
-    if (universe == _universe &&
-        problem == null &&
-        _pending(_store.state) &&
-        _asks < widget.maxAsks) {
-      _again = Timer(widget.askEvery, _ask);
-    }
+    // only if that list is still the one on the page: it may have been left again meanwhile
+    if (queued == _universe && queued != universe) _ask();
   }
+
+  /// A look-up is running or one is set to run: only then may the page say it asks by itself.
+  bool _busy(ViewState s) =>
+      _asking || s.loading || (_again?.isActive ?? false);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -213,7 +230,20 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
         if (s.loading || _asking) const LinearProgressIndicator(minHeight: 2),
         Row(
           children: [
-            Expanded(child: screenTitle('Screener')),
+            screenTitle('Screener'),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: _Menu<String>(
+                  tooltip: 'Choose a list',
+                  label: screenUniverses[_universe]!,
+                  icon: Icons.list_alt_rounded,
+                  value: _universe,
+                  options: screenUniverses,
+                  onSelected: _open,
+                ),
+              ),
+            ),
             IconButton(
               tooltip: 'Ask the server for this list again',
               onPressed: _asking ? null : () => _open(_universe, ask: true),
@@ -221,107 +251,83 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
             ),
           ],
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final e in screenUniverses.entries)
-              _Pill(e.value, on: e.key == _universe, onTap: () => _open(e.key)),
-          ],
-        ),
         // search, order and filters only once there is a list to use them on
         if (all.isNotEmpty) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
+          TextField(
+            onChanged: (v) => setState(() => _query = v),
+            style: const TextStyle(fontSize: 15, color: Tokens.text),
+            cursorColor: Tokens.accentText,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'Search',
+              hintStyle: const TextStyle(fontSize: 15, color: Tokens.muted),
+              prefixIcon: const Icon(Icons.search_rounded, color: Tokens.text),
+              filled: true,
+              fillColor: Tokens.glassDense,
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              enabledBorder: _border(Tokens.edge),
+              focusedBorder: _border(Tokens.accentText),
+            ),
+          ),
+          const SizedBox(height: 4),
           Row(
             children: [
               Expanded(
-                child: TextField(
-                  onChanged: (v) => setState(() => _query = v),
-                  style: const TextStyle(fontSize: 15, color: Tokens.text),
-                  cursorColor: Tokens.accentText,
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    hintText: 'Search',
-                    hintStyle: const TextStyle(
-                      fontSize: 15,
-                      color: Tokens.muted,
-                    ),
-                    prefixIcon: const Icon(
-                      Icons.search_rounded,
-                      color: Tokens.text,
-                    ),
-                    filled: true,
-                    fillColor: Tokens.glassDense,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                    enabledBorder: _border(Tokens.edge),
-                    focusedBorder: _border(Tokens.accentText),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _Menu<ScreenSort>(
+                    tooltip: 'Order by',
+                    label: _sort.label,
+                    icon: Icons.swap_vert_rounded,
+                    value: _sort,
+                    options: {for (final o in screenSorts) o: o.label},
+                    onSelected: (v) => setState(() => _sort = v),
                   ),
                 ),
               ),
               const SizedBox(width: 8),
-              PopupMenuButton<ScreenSort>(
-                tooltip: 'Order by',
-                onSelected: (v) => setState(() => _sort = v),
-                itemBuilder: (_) => [
-                  for (final o in screenSorts)
-                    PopupMenuItem(
-                      value: o,
-                      child: Text(
-                        o.label,
-                        style: TextStyle(
-                          fontWeight: o == _sort
-                              ? FontWeight.w700
-                              : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                ],
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: Tokens.minTouch,
-                    maxWidth: 170,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.swap_vert_rounded, color: Tokens.text),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          _sort.label,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: Tokens.text,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+              Semantics(
+                expanded: _showFilters,
+                child: _Pill(
+                  _filters.isEmpty ? 'Filters' : 'Filters (${_filters.length})',
+                  on: _filters.isNotEmpty,
+                  onTap: () => setState(() => _showFilters = !_showFilters),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final f in screenFilters.keys)
-                _Pill(
-                  f,
-                  on: _filters.contains(f),
-                  onTap: () => setState(
-                    () => _filters.contains(f)
-                        ? _filters.remove(f)
-                        : _filters.add(f),
+          if (_showFilters) const SizedBox(height: 8),
+          if (_showFilters)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final f in screenFilters.keys)
+                  _Pill(
+                    f,
+                    on: _filters.contains(f),
+                    onTap: () => setState(
+                      () => _filters.contains(f)
+                          ? _filters.remove(f)
+                          : _filters.add(f),
+                    ),
                   ),
-                ),
-            ],
-          ),
+              ],
+            ),
         ],
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
+        if (s.data != null)
+          Text(
+            _age(s),
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.4,
+              color: s.freshness == Freshness.fresh
+                  ? Tokens.muted
+                  : Tokens.warning,
+            ),
+          ),
         Text(
           _status(s, all.length, rows.length, pending),
           style: const TextStyle(
@@ -385,6 +391,27 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
     },
   );
 
+  /// When the list is from and how long ago, and whether it is old or only this phone's saved copy.
+  String _age(ViewState s) {
+    final at = s.asOf;
+    if (at == null) return 'The server did not say when this list is from.';
+    final now = _sv!.now();
+    final d = now.difference(at);
+    String n(int v, String unit) => '$v $unit${v == 1 ? '' : 's'} ago';
+    final ago = d.inDays > 0
+        ? n(d.inDays, 'day')
+        : d.inHours > 0
+        ? n(d.inHours, 'hour')
+        : d.inMinutes > 0
+        ? n(d.inMinutes, 'minute')
+        : 'just now';
+    final from = '${formatIst(at, now)}, $ago';
+    if (s.freshness == Freshness.fresh) return 'As of $from.';
+    // the store gives this reason for old figures; any other one means the server's answer did not come
+    if (s.why == 'figures are old') return 'Old list: from $from.';
+    return 'Saved copy on this phone: from $from.';
+  }
+
   OutlineInputBorder _border(Color c) => OutlineInputBorder(
     borderRadius: BorderRadius.circular(16),
     borderSide: BorderSide(color: c),
@@ -395,19 +422,76 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
       if (_tooOld(s)) {
         return 'The server does not have the screener yet. It needs the update that adds it; then this page works by itself.';
       }
-      if (_asking || s.loading || s.notStored) {
-        return 'Asking the server to build this list…';
+      if (_busy(s)) return 'Asking the server to build this list…';
+      if (s.notStored) {
+        return 'The server has not built this list. Press refresh to ask again.';
       }
       return s.why ?? 'No list yet.';
     }
     final total = (numAt(s.data, 'total') ?? all).toInt();
-    final parts = <String>[
-      shown == all ? '$all of $total shares' : '$shown of $all shares shown',
-      if (pending > 0)
-        'the server is still fetching $pending; this page asks again by itself',
-    ];
-    return '${parts.join(' · ')}.';
+    final shares = shown == all
+        ? '$all of $total shares'
+        : '$shown of $all shares shown';
+    if (!_pending(s)) return '$shares.';
+    final what = pending > 0 ? '$pending' : 'the list';
+    return _busy(s)
+        ? '$shares · the server is still fetching $what; this page asks again by itself.'
+        : '$shares · the server was still fetching $what when this page stopped asking. Press refresh to go on.';
   }
+}
+
+/// A one-line button that shows the current choice and opens the others as a menu.
+class _Menu<T> extends StatelessWidget {
+  const _Menu({
+    required this.tooltip,
+    required this.label,
+    required this.icon,
+    required this.value,
+    required this.options,
+    required this.onSelected,
+  });
+  final String tooltip, label;
+  final IconData icon;
+  final T value;
+  final Map<T, String> options;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<T>(
+    tooltip: tooltip,
+    onSelected: onSelected,
+    itemBuilder: (_) => [
+      for (final o in options.entries)
+        CheckedPopupMenuItem(
+          value: o.key,
+          checked: o.key == value,
+          child: Text(o.value),
+        ),
+    ],
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: Tokens.minTouch),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 20, color: Tokens.text),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: Tokens.text,
+              ),
+            ),
+          ),
+          const Icon(Icons.arrow_drop_down_rounded, color: Tokens.text),
+        ],
+      ),
+    ),
+  );
 }
 
 class _Pill extends StatelessWidget {

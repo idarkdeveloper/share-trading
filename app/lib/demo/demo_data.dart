@@ -270,6 +270,24 @@ MockClient demoClient({DateTime Function()? now}) {
             'offer': s == 'SAMPLEA' ? 'a1b2c3d4e5f6' : null,
           };
         }
+      case '/v1/screener':
+        final u = r.url.queryParameters['universe'] ?? '';
+        final rows = [
+          for (final (i, s) in _screened.indexed)
+            if ((u != 'HOLDINGS' || _holdings.contains(s)) &&
+                (u != 'DEALS' || _dealt.contains(s)))
+              _screenRow(s, i),
+        ];
+        body = {
+          'as_of': stamp,
+          'age_s': 0,
+          'universe': u,
+          'total': rows.length,
+          'pending': 0,
+          'loading': false,
+          'error': null,
+          'rows': rows,
+        };
       case '/v1/search':
         final q = (r.url.queryParameters['q'] ?? '').toUpperCase();
         body = {
@@ -285,6 +303,41 @@ MockClient demoClient({DateTime Function()? now}) {
     return http.Response(jsonEncode(body), code);
   });
 }
+
+const _screened = [
+  'SAMPLEA',
+  'SAMPLEB',
+  'SAMPLEC',
+  'SAMPLED',
+  'SAMPLEE',
+  'SAMPLEF',
+  'SAMPLEG',
+];
+const _dealt = ['SAMPLEB', 'SAMPLED'];
+
+/// One invented screener row: the figures fall from share to share, so ordering and every filter have something to show.
+Map<String, dynamic> _screenRow(String s, int i) => {
+  'symbol': s,
+  'name': '$s Sample Ltd',
+  'industry': 'Sample industry',
+  'price': 105.5 + i * 40,
+  'chg_1d': 1.4 - i * 0.5,
+  'ret_1w': 2.5 - i,
+  'ret_1m': 6.0 - i * 2,
+  'ret_6m': 30.0 - i * 8,
+  'ret_1y': 45.0 - i * 11,
+  'market_cap_cr': 90000 - i * 12000,
+  'pe': 12.0 + i * 5,
+  'div_yield': 1.2,
+  'pct_from_high': -2.0 - i * 5,
+  'above_200': i < 4,
+  'rsi': 75.0 - i * 8,
+  'rel_volume': 1.1,
+  'mom_score': 1.8 - i * 0.5,
+  'mom_eligible': i < 3,
+  'held': _holdings.contains(s),
+  'deal': _dealt.contains(s),
+};
 
 const _holdings = ['SAMPLEA', 'SAMPLEB', 'SAMPLEF', 'SAMPLEG'];
 

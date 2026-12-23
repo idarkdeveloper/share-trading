@@ -61,6 +61,9 @@ class AppServices {
   final PendingStore pending;
   final ActionClient actions;
   final DateTime Function() _now;
+
+  /// The clock the stores judge freshness by, so a page's "3 days ago" agrees with them.
+  DateTime now() => _now();
   late final StopController stop;
   late final ViewStore mode,
       portfolio,

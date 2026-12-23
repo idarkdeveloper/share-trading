@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,6 +9,7 @@ import 'package:app/data/connection_store.dart';
 import 'package:app/data/secret_store.dart';
 import 'package:app/demo/demo_data.dart';
 import 'package:app/more/settings.dart';
+import 'package:app/screener/screener_screen.dart';
 
 import 'fakes.dart';
 import 'helpers.dart';
@@ -39,6 +42,58 @@ void main() {
         await t.tap(find.bySemanticsLabel(RegExp(tab)));
         await t.pumpAndSettle();
         expect(t.takeException(), isNull, reason: tab);
+      }
+    },
+  );
+
+  testWidgets(
+    'sample mode has a screener with invented shares in every list and for every filter',
+    (t) async {
+      setScreen(t, const Size(390, 1400));
+      await t.pumpWidget(_platformApp(MemorySecretStore()));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Try with sample data (nothing real)'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Screener'));
+      await t.pumpAndSettle();
+      expect(
+        find.textContaining('does not have the screener yet'),
+        findsNothing,
+      );
+      expect(find.textContaining('7 of 7 shares'), findsOneWidget);
+      expect(find.text('SAMPLEC'), findsOneWidget);
+      expect(t.takeException(), isNull);
+
+      await t.tap(find.byTooltip('Choose a list'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('My holdings'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('4 of 4 shares'), findsOneWidget);
+      expect(t.takeException(), isNull);
+
+      final client = demoClient();
+      for (final u in screenUniverses.keys) {
+        final r = await client.get(
+          Uri.parse('http://100.64.0.1:8788/v1/screener?universe=$u'),
+        );
+        final rows = [
+          for (final x in (jsonDecode(r.body) as Map)['rows'] as List)
+            x as Map<String, dynamic>,
+        ];
+        expect(rows, isNotEmpty, reason: u);
+        expect(
+          rows.every((x) => (x['symbol'] as String).startsWith('SAMPLE')),
+          isTrue,
+        );
+        if (u != 'NIFTY50') continue;
+        for (final f in screenFilters.keys) {
+          final n = screenRows(
+            rows,
+            sort: screenSorts.first,
+            filters: {f},
+          ).length;
+          expect(n, inExclusiveRange(0, rows.length), reason: f);
+        }
       }
     },
   );

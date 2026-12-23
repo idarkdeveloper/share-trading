@@ -2,6 +2,7 @@ import 'package:app/home/feed_cards.dart';
 import 'package:app/replay/replay_screen.dart';
 import 'package:app/screener/screener_screen.dart';
 import 'package:app/shell/app_shell.dart';
+import 'package:app/shell/floating_dock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -125,9 +126,16 @@ void main() {
       ]);
       expect(find.textContaining('still fetching 47'), findsOneWidget);
       expect(find.text('BBB'), findsOneWidget);
+      expect(
+        find.text('Above 200-day average'),
+        findsNothing,
+      ); // behind the button
+      await t.tap(find.text('Filters'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Above 200-day average'));
       await t.pumpAndSettle();
       expect(find.text('BBB'), findsNothing);
+      expect(find.text('Filters (1)'), findsOneWidget);
       expect(find.textContaining('2 of 3 shares shown'), findsOneWidget);
       await t.tap(find.text('AAA'));
       expect(opened, ['AAA']);
@@ -389,5 +397,221 @@ void main() {
     expect(find.text('AAA'), findsNothing);
     expect(t.takeException(), isNull);
     await close(t);
+  });
+
+  group('the list on the page', () {
+    const n50 = '/v1/screener?universe=NIFTY50',
+        n100 = '/v1/screener?universe=NIFTY100',
+        n200 = '/v1/screener?universe=NIFTY200';
+    const notStored = (404, {'error': 'not stored', 'lookup': true});
+    (int, Object) list(
+      Duration ago, {
+      int pending = 0,
+      List<Map<String, dynamic>>? r,
+    }) => (
+      200,
+      {
+        'as_of': istStamp(ago),
+        'total': 50,
+        'pending': pending,
+        'rows': r ?? rows,
+      },
+    );
+
+    Future<FakeServer> show(
+      WidgetTester t,
+      Map<String, (int, Object)> screens, {
+      int maxAsks = 12,
+      bool settle = true,
+      Set<String> silent = const {},
+    }) async {
+      const size = Size(390, 1400);
+      setScreen(t, size);
+      final server = FakeServer(standardRoutes()..addAll(screens));
+      server.silentKinds.addAll(silent);
+      await t.pumpWidget(
+        wrap(
+          ScreenerScreen(
+            onOpenStock: (_) {},
+            askEvery: const Duration(hours: 1),
+            maxAsks: maxAsks,
+          ),
+          services: server.services(),
+          overlay: true,
+          size: size,
+        ),
+      );
+      if (settle) await t.pumpAndSettle();
+      return server;
+    }
+
+    List<Object?> asked(FakeServer s) => [
+      for (final p in s.posts)
+        if (p.$1 == '/v1/lookup') p.$2['screen'],
+    ];
+
+    /// Picks a list without the menu's animation: the look-up under test must still be running.
+    Future<void> choose(WidgetTester t, String universe) async {
+      t
+          .widget<PopupMenuButton<String>>(find.byType(PopupMenuButton<String>))
+          .onSelected!(universe);
+      await t.pump(const Duration(milliseconds: 1));
+    }
+
+    testWidgets(
+      'a list chosen while another look-up runs is asked for when that one ends',
+      (t) async {
+        final server = await show(
+          t,
+          {n50: notStored, n100: notStored},
+          settle: false,
+          silent: {'lookup'},
+        );
+        for (var i = 0; i < 5 && asked(server).isEmpty; i++) {
+          await t.pump(const Duration(milliseconds: 1));
+        }
+        expect(asked(server), ['NIFTY50']);
+        await choose(t, 'NIFTY100');
+        expect(asked(server), ['NIFTY50']); // one at a time
+        server.silentKinds.clear();
+        await t.pumpAndSettle();
+        expect(asked(server), ['NIFTY50', 'NIFTY100']);
+        await close(t);
+      },
+    );
+
+    testWidgets('a list left again before the look-up ended is not asked for', (
+      t,
+    ) async {
+      final server = await show(
+        t,
+        {
+          n50: notStored,
+          n100: notStored,
+          n200: list(const Duration(minutes: 1)),
+        },
+        settle: false,
+        silent: {'lookup'},
+      );
+      for (var i = 0; i < 5 && asked(server).isEmpty; i++) {
+        await t.pump(const Duration(milliseconds: 1));
+      }
+      await choose(t, 'NIFTY100');
+      await choose(t, 'NIFTY200');
+      server.silentKinds.clear();
+      await t.pumpAndSettle();
+      expect(asked(server), [
+        'NIFTY50',
+      ]); // NIFTY 200 was fresh, and NIFTY 100 is no longer on the page
+      expect(find.text('BBB'), findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets(
+      'it says when the list is from, and when it is old or only a saved copy',
+      (t) async {
+        var server = await show(t, {n50: list(const Duration(minutes: 5))});
+        expect(find.text('As of 13:55 IST, 5 minutes ago.'), findsOneWidget);
+        await close(t);
+
+        server = await show(t, {n50: list(const Duration(days: 3))});
+        expect(
+          find.text('Old list: from 11 Dec, 14:00 IST, 3 days ago.'),
+          findsOneWidget,
+        );
+        server.routes[n50] = (503, {'error': 'no data yet'});
+        await t.tap(find.byTooltip('Ask the server for this list again'));
+        await t.pumpAndSettle();
+        expect(
+          find.text(
+            'Saved copy on this phone: from 11 Dec, 14:00 IST, 3 days ago.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text('BBB'),
+          findsOneWidget,
+        ); // still shown, no longer as if it were the server's
+        await close(t);
+      },
+    );
+
+    testWidgets(
+      'after its last ask it says it has stopped, and refresh goes on',
+      (t) async {
+        final server = await show(t, {
+          n50: list(const Duration(minutes: 1), pending: 47),
+        }, maxAsks: 1);
+        expect(asked(server).length, 1);
+        expect(find.textContaining('asks again by itself'), findsNothing);
+        expect(
+          find.textContaining(
+            'still fetching 47 when this page stopped asking. Press refresh',
+          ),
+          findsOneWidget,
+        );
+        await t.tap(find.byTooltip('Ask the server for this list again'));
+        await t.pumpAndSettle();
+        expect(asked(server).length, 2);
+        await close(t);
+      },
+    );
+
+    testWidgets(
+      'a list still not built when the asking ends does not go on saying it is being asked for',
+      (t) async {
+        await show(t, {n50: notStored}, maxAsks: 1);
+        expect(find.textContaining('Asking the server'), findsNothing);
+        expect(
+          find.textContaining('Press refresh to ask again'),
+          findsOneWidget,
+        );
+        await close(t);
+      },
+    );
+
+    testWidgets(
+      'at 360 by 740, under the app\'s own bars, at least four shares are in view',
+      (t) async {
+        const size = Size(360, 740);
+        setScreen(t, size);
+        final many = [for (var i = 0; i < 20; i++) _row('SHARE$i', m6: 50 - i)];
+        final server = FakeServer(
+          standardRoutes()..[n50] = list(const Duration(minutes: 1), r: many),
+        );
+        await t.pumpWidget(
+          wrap(
+            AppShell(
+              onPairAgain: () {},
+              initialIndex: 1,
+              pages: [
+                const SizedBox(),
+                ScreenerScreen(onOpenStock: (_) {}),
+                const SizedBox(),
+                const SizedBox(),
+                const SizedBox(),
+              ],
+            ),
+            services: server.services(),
+            overlay: true,
+            size: size,
+          ),
+        );
+        await t.pumpAndSettle();
+        final dock = t.getTopLeft(find.byType(FloatingDock)).dy;
+        final seen = [
+          for (final r in many)
+            if (find.text('${r['symbol']} Limited').evaluate().isNotEmpty &&
+                t.getBottomLeft(find.text('${r['symbol']} Limited')).dy < dock)
+              r,
+        ];
+        expect(seen.length, greaterThanOrEqualTo(4));
+        await t.tap(find.text('Filters'));
+        await t.pumpAndSettle();
+        expect(find.text('RSI under 30'), findsOneWidget);
+        expect(t.takeException(), isNull);
+        await close(t);
+      },
+    );
   });
 }
