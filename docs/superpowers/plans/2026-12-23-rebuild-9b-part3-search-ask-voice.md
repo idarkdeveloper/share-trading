@@ -88,6 +88,8 @@ A foreign stock (a code ending `.US`, `.L` or `.T`) is not opened: after the eng
 
 ## Open decisions for the owner
 
+**Answered by the owner on 2026-12-23: D1 both (the microphone and "Read aloud"), D2 shares and pages only, D3 yes, Ask answers about the practice account in the Practice view. All three are the recommended choices, so the calls stand as written.**
+
 **D1. Voice: build both, build "Read aloud" only, or build neither?**
 Recommended: **both**, as P9 and P10 describe them.
 What it means: with the microphone, each time you press it Chrome sends a recording of your voice to Google to turn into text; with "Read aloud" only, no sound ever leaves your computer; with neither, speaking to the dashboard ends when the old dashboard is removed in stage 10.
