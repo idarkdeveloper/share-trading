@@ -530,6 +530,39 @@ void main() {
       },
     );
 
+    testWidgets(
+      'leaving and coming back before the first check answers still locks',
+      (t) async {
+        var now = DateTime.utc(2026, 12, 14, 8);
+        final store = SlowStore(), first = Completer<void>();
+        store.gate = first;
+        final auth = FakeAuthenticator(result: false);
+        await t.pumpWidget(gate(auth, () => now, store));
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        now = now.add(const Duration(minutes: 6));
+        final second = store.gate = Completer<void>();
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await t.pump();
+        first.complete(); // the overtaken check answers "nothing stored": it may not open the app
+        await t.pump();
+        expect(find.text('inside'), findsNothing);
+        second.complete();
+        await t.pumpAndSettle();
+        expect(find.text('Locked'), findsOneWidget);
+        expect(find.text('inside'), findsNothing);
+        auth.result = true;
+        await t.tap(find.text('Unlock'));
+        await t.pumpAndSettle();
+        expect(find.text('inside'), findsOneWidget);
+        // judged and forgotten: a brief loss of focus hours later asks nothing
+        now = now.add(const Duration(hours: 2));
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await t.pumpAndSettle();
+        expect(find.text('inside'), findsOneWidget);
+      },
+    );
+
     testWidgets('a clock that went backwards locks', (t) async {
       final now = DateTime.utc(2026, 12, 14, 8);
       final store = MemoryLeftAtStore()..value = DateTime.utc(2026, 12, 14, 9);

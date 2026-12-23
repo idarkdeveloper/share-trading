@@ -96,7 +96,11 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   bool _checking = true; // covered until the first check has decided
   bool _stopOpen = false; // the Stop panel on the locked screen
   bool _away = false; // in the background right now
-  DateTime? _pausedAt; // when it last went there
+
+  /// When it went there, for an absence no check has judged yet. The stored time alone is not enough: an absence that
+  /// begins during a check is not in what that check read.
+  DateTime? _leftAt;
+  int _check = 0; // only the newest check may decide
   bool _covered = false; // covered while the app is in the background
   late final LeftAtStore _store = widget.store ?? PrefsLeftAtStore();
 
@@ -124,7 +128,8 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     }
     if (s == AppLifecycleState.paused) {
       _away = true;
-      _pausedAt = _now();
+      if (!_locked)
+        _leftAt ??= _now(); // the earliest one not judged: never moved forward
     }
     if (s == AppLifecycleState.paused && !_locked && !_checking) {
       _store.write(_now()); // never moved forward while locked: the time away only grows until a good unlock
@@ -137,6 +142,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   }
 
   Future<void> _checkAway() async {
+    final mine = ++_check;
     DateTime? left;
     try {
       left = await _store.read();
@@ -144,33 +150,34 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       await _lock(); // cannot tell how long: lock
       return;
     }
-    final away = left == null ? null : _now().difference(left);
-    final approving =
-        approvalsUnderWay.value > 0 &&
-        away != null &&
-        !away.isNegative &&
-        away < approvalGrace;
-    // a time in the future (the clock went back) counts as away too
-    if (away != null &&
-        !approving &&
-        (away.isNegative || away >= Duration(minutes: widget.lockMinutes))) {
+    if (!mounted || mine != _check) return; // a newer check decides
+    // left again while this was read: that absence is still running, so it is stored (leaving during a check stores
+    // nothing) and the return judges it
+    if (_away) {
+      if (left == null && !_locked) await _store.write(_leftAt);
+      return;
+    }
+    if (_tooLong(left) || _tooLong(_leftAt)) {
       await _lock();
       return;
     }
-    // left again while this was read: that absence is still running, so its time stays (or is stored now, as leaving during
-    // a check stores none) and the return checks it
-    if (_away) {
-      if (left == null && !_locked) await _store.write(_pausedAt);
-      return;
-    }
-    if (!mounted) return;
     setState(() {
       _checking = false;
       _covered = false;
     });
-    // this absence is over: kept, its time would lock the app after any brief loss of focus much later
-    // never while locked: only a good unlock may forget it, or a restart would open without asking
-    if (left != null && !_locked) await _store.write(null);
+    // this absence is over: kept, its time would lock the app after any brief loss of focus much later. Never while
+    // locked: only a good unlock may forget it, or a restart would open without asking
+    if (_locked) return;
+    _leftAt = null;
+    if (left != null) await _store.write(null);
+  }
+
+  bool _tooLong(DateTime? left) {
+    if (left == null) return false;
+    final away = _now().difference(left);
+    if (away.isNegative) return true; // the clock went back: cannot tell
+    if (approvalsUnderWay.value > 0 && away < approvalGrace) return false;
+    return away >= Duration(minutes: widget.lockMinutes);
   }
 
   Future<void> _lock() async {
@@ -185,6 +192,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       canAsk = true; // could not tell: stay locked
     }
     if (!canAsk) {
+      _leftAt = null;
       await _store.write(null);
       if (mounted) {
         setState(() {
@@ -207,7 +215,9 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       ok = false;
     }
     if (ok) {
-      await _store.write(null);
+      // unlocked while already in the background again: that is a new absence
+      _leftAt = _away ? _now() : null;
+      await _store.write(_leftAt);
       if (mounted) {
         setState(() {
           _locked = false;
