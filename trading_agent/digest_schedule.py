@@ -19,6 +19,7 @@ from datetime import datetime, time as dtime, tzinfo
 from pathlib import Path
 from typing import Any, Callable
 
+from .app_feed import BRIEF_FILE
 from .config import parse_hhmm
 from .digest import DIGEST_STATE_FILE, KINDS, DigestContext, build_data, make_context, read_digest_state
 from .digest_render import render
@@ -124,6 +125,22 @@ def _external(delivered: Any, notifier: Any = None) -> bool:
     if "email" in channels:
         return "email" in got
     return bool(got - {"console", "telegram"})
+
+
+def save_brief(state_dir: Any, kind: str, day: str, email: dict[str, Any], now: datetime | None = None) -> None:
+    """Keep the written summary of the email that was just sent, with who wrote it, so the phone app can show the same
+    words. Only the summary is kept (it was already checked against the data when it was written). An email with no
+    summary leaves the earlier one in place: its day says how old it is. This must never get in the way of a send, so it
+    never raises."""
+    try:
+        summary = email.get("summary")
+        if not isinstance(summary, str) or not summary.strip():
+            return
+        doc = {"kind": kind, "day": day, "writer": str(email.get("writer") or "none"), "summary": summary.strip()[:2000],
+               "saved_at": (now or datetime.now(IST)).astimezone(IST).isoformat(timespec="seconds")}
+        atomic_write(Path(state_dir) / BRIEF_FILE, json.dumps(doc, indent=2))
+    except Exception as e:  # noqa: BLE001 - the email has gone out; a brief that could not be kept is only logged
+        log.warning("the %s digest's summary could not be kept for the phone (%s)", kind, type(e).__name__)
 
 
 _FILE_LOCK = threading.Lock()  # digest_state.json read-modify-write inside this process
@@ -376,6 +393,7 @@ class DigestScheduler:
             log.warning("%s digest not sent: %s (%s)", kind, outcome, detail)
         else:
             log.info("%s digest sent: %s", kind, result["email"]["subject"])
+            save_brief(self.settings.state_dir, kind, day, result["email"])
         self.last = {"kind": kind, "day": day, "outcome": outcome, "detail": detail,
                      "subject": (result.get("email") or {}).get("subject"),
                      "writer": (result.get("email") or {}).get("writer")}

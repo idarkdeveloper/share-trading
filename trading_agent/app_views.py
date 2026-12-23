@@ -360,6 +360,20 @@ class Views:
         d["who"] = followed_names(trade.investor, self.settings.investors)
         return d
 
+    def _brief(self) -> dict[str, Any] | None:
+        """The written summary of the last daily email (the digest scheduler keeps it after a send), cleaned like every
+        text the phone sees, with which email it topped and who wrote it. None when there is none. Read-only."""
+        try:
+            raw = json.loads((Path(self.settings.state_dir) / app_feed.BRIEF_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        summary = raw.get("summary") if isinstance(raw, dict) else None
+        if not isinstance(summary, str) or not summary.strip():
+            return None
+        kind = raw.get("kind")
+        return {"kind": kind if kind in ("morning", "evening") else None, "day": _text(raw.get("day"), 10),
+                "writer": _text(raw.get("writer"), 20), "summary": _clean_text(summary, limit=1200)}
+
     def write_ideas(self, now: datetime | None = None) -> dict[str, Any]:
         st = self._state()
         seen = st.data.get("seen") or {}
@@ -372,7 +386,7 @@ class Views:
         regular = [d for d in deals if d["source"] != "insider"]
         doc = {"as_of": self._as_of(now), "recommendations": rows, "deals": regular,
                "insider": [d for d in deals if d["source"] == "insider"],
-               "funds": [d for d in regular if d["client_type"] == INSTITUTION]}
+               "funds": [d for d in regular if d["client_type"] == INSTITUTION], "brief": self._brief()}
         self._put(app_feed.IDEAS_FILE, doc)
         return doc
 

@@ -528,6 +528,29 @@ def test_stock_without_a_price_source_keeps_what_is_known(settings, views, fake)
     assert doc["error"] == "ConnectionError" and "yahoo" not in json.dumps(doc)
 
 
+def test_ideas_file_carries_the_last_emails_written_summary(settings, views):
+    _state(settings)
+    assert views.write_ideas()["brief"] is None                       # no email has kept one yet
+    (settings.state_dir / app_feed.BRIEF_FILE).write_text(json.dumps(
+        {"kind": "morning", "day": "2026-12-12", "writer": "claude", "saved_at": AS_OF, "extra": {"x": 1},
+         "summary": "Your portfolio is worth ₹1,02,832. See https://example.invalid/x for more."}), encoding="utf-8")
+    brief = views.write_ideas()["brief"]
+    assert brief["kind"] == "morning" and brief["day"] == "2026-12-12" and brief["writer"] == "claude"
+    assert brief["summary"].startswith("Your portfolio is worth ₹1,02,832.")
+    assert set(brief) == {"kind", "day", "writer", "summary"}        # nothing else from the file reaches the phone
+    assert "https://" not in json.dumps(brief) and "example.invalid" not in json.dumps(brief)
+
+
+def test_a_damaged_or_empty_brief_file_is_left_out(settings, views):
+    _state(settings)
+    path = settings.state_dir / app_feed.BRIEF_FILE
+    for bad in ("not json", "[]", json.dumps({"kind": "morning", "summary": "   "}), json.dumps({"summary": 5})):
+        path.write_text(bad, encoding="utf-8")
+        assert views.write_ideas()["brief"] is None, bad
+    path.write_text(json.dumps({"kind": "weekly", "summary": "Words."}), encoding="utf-8")
+    assert views.write_ideas()["brief"]["kind"] is None               # an unknown kind is not passed on
+
+
 def test_stock_file_carries_the_research_the_dashboard_page_shows(settings, views, fake):
     _state(settings)
     doc = views.write_stock("SAMPLEA")

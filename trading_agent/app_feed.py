@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 
 FEED_FILE = "app_feed.json"
 HISTORY_FILE = "app_value_history.json"
+BRIEF_FILE = "digest_brief.json"   # the written summary of the last daily email, kept by the digest scheduler for the phone
 APP_DIR = "app"   # the web server's own folder: it is the only part of state/ that service can see
 # the view files the bridge writes into it and the read process serves (stage 2); names only, so the read process needs no engine code
 MODE_FILE = "mode.json"
