@@ -152,6 +152,8 @@ A foreign stock has no recommendation, so there is nothing to dismiss; the drawe
 
 ## Open decisions for the owner
 
+**Answered by the owner on 2026-12-23: D1 yes, both (candles and the indicators), D2 yes, when a button is pressed ("Show my holding"). Both are the recommended choices, so Task 8 is built in full and the holding is read on a press only.**
+
 **D1. On a stock's page, should the chart also offer candles and indicators, as the old one does?**
 - **Yes, both (recommended).** A line to start with, and a Candles button that adds volume, moving averages, Bollinger bands, RSI and MACD. Nothing is lost when the old dashboard goes.
 - **Candles and volume only.** A simpler chart; the indicators stay as figures in the Technicals section.
