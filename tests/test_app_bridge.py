@@ -197,6 +197,10 @@ class FakeViews:
         self._note("offers")
         return {"on": True}
 
+    def write_screen(self, universe: str, now: Any = None) -> dict[str, Any]:
+        self._note("screen", universe)
+        return {"universe": universe}
+
     def write_stock(self, symbol: str, now: Any = None) -> dict[str, Any]:
         self._note("stock", symbol)
         self.entered_stock.set()
@@ -678,6 +682,23 @@ def test_a_failed_order_is_not_reported_as_a_success(b, key):
     assert SECRET_TEXT not in json.dumps(out) and "/home/idev" not in json.dumps(out)
 
 
+def test_an_order_whose_outcome_is_not_known_is_neither_a_success_nor_a_failure(b, key):
+    """The engine's offer is 'unknown': the order may have reached Groww. The phone is never told ok:true (placed) and never
+    'did not go through' (not placed): it gets the engine's own 'not known' sentence."""
+    code = review_code(b)
+    real = b.approvals.approve
+
+    def unknown(oid, via):
+        o = real(oid, via)
+        o.update(status="unknown", error="The order may have reached Groww (ReadTimeout). Reference AP-ABCDEF123456.")
+        return o
+    b.approvals.approve = unknown                        # type: ignore[method-assign]
+    out = b.handle(approve_req(b, key, code))
+    assert out["ok"] is False and out["unknown"] == app_bridge.ORDER_UNKNOWN and "refused" not in out
+    assert out["offer"]["status"] == "unknown"
+    assert app_bridge.ORDER_FAILED not in json.dumps(out) and "NOT placed" not in json.dumps(out)
+
+
 def test_a_restart_forgets_codes(b, key, make_bridge):
     code = review_code(b)
     b2 = make_bridge(clock=b.clock_fake)
@@ -806,6 +827,19 @@ def test_lookup_writes_the_stock_file(b):
     r = b.handle(req("lookup", {"symbol": "SAMPLEA"}))
     assert r["ok"] is True and r["symbol"] == "SAMPLEA" and r["kind"] == "lookup"
     assert (app_feed.app_dir(b.state_dir) / "stocks" / "SAMPLEA.json").exists() and b.views_fake.calls.count(("stock", "SAMPLEA")) == 1
+
+
+def test_a_screen_lookup_asks_for_one_fixed_universe_and_shares_the_lookup_limit(b):
+    r = b.handle(req("lookup", {"screen": "NIFTY50"}))
+    assert r["ok"] is True and r["screen"] == "NIFTY50" and "symbol" not in r
+    assert b.views_fake.calls.count(("screen", "NIFTY50")) == 1 and b.views_fake.count("stock") == 0
+    for bad in ("SAMPLEA", "nifty50", "../x", "", 5, ["NIFTY50"], {"a": 1}):
+        assert refused(b.handle(req("lookup", {"screen": bad})), NOT_A_SHARE), bad
+        assert refused(b.handle(req("lookup", {"screen": bad, "symbol": "SAMPLEA"})), NOT_A_SHARE), bad   # never falls back
+    assert b.views_fake.count("screen") == 1 and b.views_fake.count("stock") == 0
+    for _ in range(app_bridge.LOOKUPS_PER_WINDOW - 1):
+        assert b.handle(req("lookup", {"screen": "HOLDINGS"}))["ok"] is True
+    assert refused(b.handle(req("lookup", {"screen": "HOLDINGS"})), "Too many look-ups. Try again in a few minutes.")
 
 
 @pytest.mark.parametrize("symbol", ["sample", "A B", "../x", "X" * 21, "", 5, None, "É", ".A", "A/B", "A\n", ["A"]])
@@ -2806,6 +2840,7 @@ env.write_text(f"AUTO_TRADE=false\nGROWW_LIVE_ORDERS={'true' if live else 'false
 bridge = app_bridge.build(settings, dotenv=env)
 assert "trading_agent.groww" in sys.modules and "trading_agent.runner" in sys.modules, "the stop path is not loaded at build"
 start = set(sys.modules)
+bridge.views._spawn = lambda fn: fn()          # the background reads run here and now, so what they import is seen
 app_auth.add_device(settings.state_dir, "pixel")
 pub = base64.b64encode(ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
     serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode()
@@ -2815,6 +2850,7 @@ put("pair", {"pubkey": pub})
 bridge.tick(); bridge.drain(60)
 assert app_auth.confirm_key(settings.state_dir, "pixel", app_keys.fingerprint(pub), app_keys.fingerprint) == "confirmed"
 for kind, args in (("review", {"offer": "a1b2c3d4e5f6"}), ("reject", {"offer": "a1b2c3d4e5f6"}), ("lookup", {"symbol": "ITC"}),
+                   ("lookup", {"screen": "NIFTY50"}), ("lookup", {"screen": "HOLDINGS"}), ("lookup", {"screen": "DEALS"}),
                    ("approve", {"offer": "a1b2c3d4e5f6", "code": "c", "at": "2026-12-14T09:00:00Z", "sig": "s"}),
                    ("stop", {"cancel_gtt": True})):
     put(kind, args)
@@ -2951,3 +2987,105 @@ def test_a_failed_review_does_not_replace_an_earlier_good_code(b, key):
     assert "code" not in b.handle(req("review", {"offer": OFFER}))
     b.approvals.review_checks = [("price", True, "ok")]
     assert b.handle(approve_req(b, key, code))["ok"] is True   # the earlier code is untouched; the approve re-checks everything
+
+
+def test_a_stop_with_an_unconfirmed_order_is_not_clean_and_says_so(b):
+    rep = Engage.clean_report("phone:pixel")
+    rep["orders_unknown"] = ["BUY 4 SAMPLEA (ref AP-A1B2C3D4E5F6)"]
+    rep["orders_unknown_how"] = ["not_found_open"]
+    b.engage_fake.report = rep
+    r = b.handle(req("stop", {"cancel_gtt": False}))
+    assert r["ok"] is True
+    assert ("NOT CONFIRMED: BUY 4 SAMPLEA: outcome not known; looked up at Groww and not found open: CHECK THE GROWW APP") in r["summary"]
+    assert "AP-A1B2C3D4E5F6" not in r["summary"]                   # the phone never shows a reference or an id (its cleaning rule)
+    assert "Orders not confirmed (outcome not known): 1." in r["summary"] and "No open orders at Groww." not in r["summary"]
+    b.clock_fake.advance(0.5)
+    b.handle(req("stop", {"cancel_gtt": False}))                # a further Stop runs the engine again
+    assert len(b.engaged) == 2
+
+
+def test_a_stop_whose_approvals_file_could_not_be_read_is_not_clean_either(b):
+    rep = Engage.clean_report("phone:pixel")
+    rep["unknown_error"] = f"the approvals file could not be read at /home/idev/state: {SECRET_TEXT}"
+    b.engage_fake.report = rep
+    r = b.handle(req("stop", {"cancel_gtt": False}))
+    assert "approvals file could not be read: orders of unknown outcome cannot be listed" in r["summary"]
+    assert SECRET_TEXT not in json.dumps(r) and "/home/idev" not in json.dumps(r)
+    b.clock_fake.advance(0.5)
+    b.handle(req("stop", {"cancel_gtt": False}))
+    assert len(b.engaged) == 2
+
+
+def test_a_clean_stop_with_no_unconfirmed_order_is_still_remembered(b):
+    b.handle(req("stop", {"cancel_gtt": False}))
+    b.clock_fake.advance(0.5)
+    b.handle(req("stop", {"cancel_gtt": False}))
+    assert len(b.engaged) == 1
+
+
+def test_an_order_found_after_it_was_marked_not_placed_carries_its_note_through_the_phones_answer(b, key):
+    code = review_code(b)
+    real = b.approvals.approve
+
+    def late(oid, via):
+        o = real(oid, via)
+        o.update(status="done", filled=5, fill_price=10.0, error="Found at Groww after it was marked not placed. Check Groww now.")
+        return o
+    b.approvals.approve = late                       # type: ignore[method-assign]
+    out = b.handle(approve_req(b, key, code))
+    assert out["ok"] is True and out["offer"]["status"] == "done"
+    assert out["offer"]["error"] == "Found at Groww after it was marked not placed. Check Groww now."
+
+
+def test_a_hostile_reason_in_the_stop_report_never_reaches_the_phone(b):
+    rep = Engage.clean_report("phone:pixel")
+    rep["orders_unknown"] = ["BUY 4 SAMPLEA (ref AP-A1B2C3D4E5F6)"]
+    rep["orders_unknown_how"] = [f"{SECRET_TEXT} /home/idev/x"]
+    b.engage_fake.report = rep
+    r = b.handle(req("stop", {"cancel_gtt": False}))
+    assert "NOT CONFIRMED: BUY 4 SAMPLEA: outcome not known; looked up at Groww and not found open" in r["summary"]
+    assert SECRET_TEXT not in json.dumps(r) and "/home/idev" not in json.dumps(r)
+
+
+def test_an_exception_after_the_order_was_claimed_is_the_unknown_answer_never_a_plain_refusal(b, key):
+    for status in ("executing", "unknown", "placed", "done"):
+        code = review_code(b)
+        real = b.approvals.approve
+
+        def sent_then_boom(oid, via, _real=real, _status=status):
+            _real(oid, via)
+            b.approvals.offers[oid]["status"] = _status
+            raise RuntimeError(f"{SECRET_TEXT} the result could not be written")
+        b.approvals.approve = sent_then_boom              # type: ignore[method-assign]
+        out = b.handle(approve_req(b, key, code))
+        assert out["ok"] is False and out["unknown"] == app_bridge.ORDER_UNKNOWN and "refused" not in out, (status, out)
+        assert out["offer"]["status"] == status and SECRET_TEXT not in json.dumps(out)
+        b.approvals.approve = real                        # type: ignore[method-assign]
+        b.approvals.offers[OFFER]["status"] = "pending"
+
+
+def test_an_exception_before_the_claim_is_still_a_plain_refusal(b, key):
+    code = review_code(b)
+    b.approvals.approve_error = RuntimeError("boom")
+    out = b.handle(approve_req(b, key, code))
+    assert out["ok"] is False and out["refused"] == COULD_NOT and "unknown" not in out
+
+
+def test_an_exception_when_the_offer_cannot_be_read_afterwards_is_unknown_not_refused(b, key):
+    code = review_code(b)
+
+    real_get = b.approvals.book.get
+    state = {"after": False}
+
+    def boom(oid, via):
+        state["after"] = True
+        raise RuntimeError("boom")
+
+    def unreadable(oid):
+        if state["after"]:
+            raise OSError("unreadable")
+        return real_get(oid)
+    b.approvals.approve = boom                            # type: ignore[method-assign]
+    b.approvals.book.get = unreadable                     # type: ignore[method-assign]
+    out = b.handle(approve_req(b, key, code))
+    assert out["ok"] is False and out["unknown"] == app_bridge.ORDER_UNKNOWN and "refused" not in out

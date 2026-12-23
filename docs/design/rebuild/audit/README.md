@@ -6,8 +6,8 @@ This page summarises four lists in this folder: `api.md` (the routes), `features
 
 - Routes: 61 rows in `api.md`.
 - Features: 107 rows in `features.md`, covering 103 different names (four features, such as Look up a stock, appear once for the main page and once for Replay). Each has a destination; nothing is dropped.
-- Controls in the three page files: 191 have an `id` (a name the page can find them by): 142 on the main page, 27 on Replay, 22 on Screener. 100 have no `id`: 84, 11 and 5. That is 291. Separately, `controls.md` lists 31 more that scripts create while the page runs (such as the search palette, the Ask bar, the stock page, and some on Replay and Screener).
-- Safety rules: 60 in `safety.md`, S1 to S60.
+- Controls in the three page files: 193 have an `id` (a name the page can find them by): 144 on the main page, 27 on Replay, 22 on Screener. 101 have no `id`: 85, 11 and 5. That is 294 (stage 9 added the main page's `f-off-word` and `apr-confirm-pct`, and one more control without an `id`). Separately, `controls.md` lists 31 more that scripts create while the page runs (such as the search palette, the Ask bar, the stock page, and some on Replay and Screener).
+- Safety rules: 66 in `safety.md`, S1 to S66 (stage 9 added S61 to S66: stopped means no new risk, the word `OFF`, the approvals while stopped, the alert address checks, honest health, and the phone side gaining no settings power).
 - Screenshots: 18, which is nine views at two widths: the main page's seven tabs, Replay and Screener.
 
 ## Things the design's table does not name
@@ -35,19 +35,22 @@ Nothing is dropped without you. These look little used or duplicated.
 - The Layout switch (Tabs or One page), with its bottom bar and section list: three ways to move around one page.
 - Export JSON on the Factor screen and on the Investor deals backtest. No other page reads the files.
 - The Open in Screener link on the Factor screen. Screener already has the factor-screen preset.
-- Telegram commands (practice only) and the heartbeat URL (an address the agent pings to show it is alive). You set them here but the server runs them.
+- Telegram commands (typed /buy and /sell are practice only; a real order offered in the chat can be placed there with Review and Place) and the heartbeat URL (an address the agent pings to show it is alive). You set them here but the server runs them.
 - The offline sample dashboard (`ui --demo`), a second Demo page kept for screenshots and tests.
 - In Replay: Auto-sell at my trailing stops, and Ask Claude about this day. Claude's answers about a past date may use hindsight.
 - The three routes above that no page calls.
 
 ## Rules that only the browser enforces
 
-For these four, the server would accept the action if a different screen sent it. If the new screens forgot the rule:
+For these three, the server would accept the action if a different screen sent it. If the new screens forgot the rule (S54, which used to be on this list, is now guarded by the server: see the next section):
 
 - S45, the command palette never sends an order. A new search bar could post a practice order to `/demo` (the Live page refuses). The harm is a surprise practice order, never a real one.
 - S46, browser confirms. A stray click would place a practice order or close a whole practice position. "Forget seen deals" would erase the seen deals, recommendation history and Live account curve with no way back. A Replay sell-all would sell everything at the day's close. Ending a Replay would make it read-only for good. None touches real money.
 - S47, in-page confirm panels. One click would sell the practice position, wipe the practice account and copy your Groww holdings over it, or reset it to starting cash and delete its saved orders. Practice only.
-- S54, safeguards that Settings can change with one save and no server check. Turning off these would remove a safeguard on real orders: the four buy filters (price band; ASM/GSM, the exchange's extra-surveillance lists; results blackout, no buying just before results; pledges, shares pledged by promoters), the integration check (a daily test that Groww and the data work) and the two Groww stop and sell settings (`GROWW_GTT_STOPS`, `GROWW_SELL_T1`). Switching the market to US removes all the Indian filters and the integration check. Ticking `GROWW_DDPI_CONFIRMED` (you have given Groww the sell authority, DDPI) removes the check before a real sell. The server needs the word `REAL` for any save that leaves automatic real trading on, which includes the save that switches it on; otherwise only the form's labels protect these. This is the one rule here that can touch real money.
+
+## Safeguards the server now guards (S54)
+
+- S54, safeguards that Settings can change with one save. Moving one to its less safe position would remove a safeguard on real orders. Before stage 9 the server did not check this; now it asks for the typed word `OFF` for each of these moves and refuses them while trading is stopped (S61, S62): the four buy filters (price band; ASM/GSM, the exchange's extra-surveillance lists; results blackout, no buying just before results; pledges, shares pledged by promoters), the integration check (a daily test that Groww and the data work) and the two Groww stop and sell settings (`GROWW_GTT_STOPS`, `GROWW_SELL_T1`). Switching the market to US removes all the Indian filters and the integration check. Ticking `GROWW_DDPI_CONFIRMED` (you have given Groww the sell authority, DDPI) removes the check before a real sell. The server needs the word `REAL` for any save that leaves automatic real trading on, which includes the save that switches it on; the word `OFF` is now also needed for the safeguard moves above (S62). The word `REAL` is the one rule here that can touch real money.
 
 ## Safety rules with no test, or a test that covers only part
 
@@ -61,7 +64,8 @@ Test covers only part, as each row says:
 - S32: the budget cut-down at offer time has no test of its own.
 - S47: only the sell confirm text, not the two resets.
 - S53: the test uses a stand-in for the buy blocks, so the real wiring is untested.
-- S54: shows only that one Groww setting can be written and the live-orders switch cannot.
+- S54: the Windows reading of a file is covered by the pure judge's tests, not by running a watch on Windows.
+- S64, S65, S66: see their rows (text checks only; one current behaviour awaiting your decision (skipped steps count as a pass); the phone scan proves absence of names only).
 - S56: covers the response headers and the font list, not the other fixed file lists.
 - S60: checks the state the practice page reports, not an attempted order.
 
@@ -81,11 +85,11 @@ The design is `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md`.
 These are gaps, not contradictions.
 
 - **The Holdings tab.** The dashboard now has seven tabs, Holdings the newest (`features.md` line 13). The design lists sections, not tabs (lines 253 to 262), and every Holdings card has a home in Portfolio. Nothing is lost.
-- **Confirmation before a safeguard is switched off.** The design's "Rules for every laptop screen" (lines 267 to 279) asks for none, and its "no settings changes from the phone" (line 42) is a non-goal, not a claim that laptop Settings are safe. `safety.md` S54 records that today nothing on the server asks for one unless automatic real trading is on.
+- **Confirmation before a safeguard is switched off.** The design's "Rules for every laptop screen" (lines 267 to 279) asks for none, and its "no settings changes from the phone" (line 42) is a non-goal, not a claim that laptop Settings are safe. Since stage 9 the server asks for the typed word `OFF` and refuses such a move while trading is stopped (`safety.md` S54, S61, S62).
 
 ## Changed during the audit
 
-One product change was made: you approved fixing the Order mode setting in Settings (`safety.md` row S52; `docs/runbook.md` line 104). As built, the rule is stricter than first described, and this was reported to you.
+One product change was made: you approved fixing the Order mode setting in Settings (`safety.md` row S52; `docs/runbook.md`, section 3, the safety switches table). As built, the rule is stricter than first described, and this was reported to you.
 
 - Any Settings save that leaves automatic real trading on needs you to type `REAL`: turning it on, and every other change while it stays on. A save that changes nothing, or turns it off, needs no word. Without the word nothing is saved.
 - A failed or refused save can no longer erase the settings file. The new file is written aside and swapped in whole, so on failure the old one stays as it was.
@@ -100,5 +104,5 @@ Answered on 2026-12-14: question 1, yes, the new dashboard keeps both controls, 
    - Enable: if the new Approvals screen leaves it out, the dashboard's Enable card is the only supported way to switch real approved orders on today (it checks the paper scorecard and the typed word ENABLE). Editing `"live_enabled": true` into `state/live_approval.json` by hand also switches them on, when `LIVE_APPROVAL` and `GROWW_LIVE_ORDERS` are on, and skips those checks. Either a new command is written first, or the new screen keeps the control.
 2. May the phone's bridge use the Groww login (through `snapshot` and `lookup`), or must it avoid those functions? Answer: the stage 2 design, and how fresh the phone's figures can be.
 3. May any "candidate to drop" go, and which? Answer: those features get no new screen and the rebuild shrinks; otherwise all 103 named features are rebuilt.
-4. When automatic real trading is off, should the new Settings ask you to confirm before switching off a safeguard (S54)? Answer: yes means a warning and confirm on each switch; no keeps today's labels as the only protection.
-5. Should the kill switch also refuse Enable, raising the budget and the per-order limit (S24)? Today they work while halted, though real orders still stop. Answer: yes means changing safety code, which the design lists as a non-goal.
+4. When automatic real trading is off, should the new Settings ask you to confirm before switching off a safeguard (S54)? Answered yes in stage 9: the typed word `OFF`, checked by the server (S62).
+5. Should the kill switch also refuse Enable, raising the budget and the per-order limit (S24)? Answered yes in stage 9: all three are refused while halted (S63).

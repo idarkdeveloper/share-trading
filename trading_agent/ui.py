@@ -32,8 +32,9 @@ from urllib.parse import urlparse
 
 from . import taxes
 from .broker import AlreadyCopied, Broker, LocalPaperBroker
-from .config import (DIGEST_WRITERS, decode_dotenv, persisted_flags, save_needs_word, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
-                     parse_forward_start, parse_telegram_chat, parse_telegram_token)
+from .config import (DIGEST_WRITERS, SAFEGUARDS, MARKET_GUARD, Judged, judge_memory, judge_save, safeguard_states,
+                     decode_dotenv, persisted_flags, auto_trade_mixed, save_needs_word, Settings, load_settings, parse_digest_time, parse_allowed_hosts, parse_heartbeat_url, parse_investors,
+                     parse_forward_start, parse_notify_email, parse_notify_webhook, parse_telegram_chat, parse_telegram_token)
 from .investors import classify_client
 from .quiver import DisclosedTrade, fetch_followed, filter_by_investors, followed_names
 from .momentum import MomentumScreen, momentum_summary
@@ -41,7 +42,8 @@ from .groww import GrowwTokenUnavailable
 from .runner import (free_prices, make_broker, equity_key, make_data_source, make_notifier,
                      make_practice_broker, read_groww_portfolio)
 from . import safety
-from .state import STATE_LOCK, State
+from .holidays import list_known
+from .state import RESET_FORGETS, STATE_LOCK, State, forget_in_place
 from .trades import trade_view
 from .stops import FILLS_KEY, PracticeStopChecker
 from .digest_schedule import build_digest
@@ -81,6 +83,13 @@ NEXT_DIR = Path(__file__).resolve().parent / "ui" / "next"
 _NEXT_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                ".html": "text/html; charset=utf-8"}
 _next_allowed: dict[str, Path] | None = None
+# The Content-Security-Policy of everything the server answers under /next (the new dashboard's page and files, and its not-found and refusal answers): scripts and styles only from
+# this server's own files, no inline script, no eval, nothing sent anywhere but back to this server (no form, no other host for a picture, a font or a request), no frame, no plug-in.
+# Two things the shell provably needs and nothing more: the hash is of the one <style> element the chart library makes for its attribution logo (tests/test_next_csp.py checks it against the
+# vendored file); style-src-attr allows the style="width:NN%" attributes of the shared bar list (a style attribute cannot run script, and every address in it is held by img-src and font-src).
+# Not sent on the old dashboard, /demo, /replay, /screener or the API.
+NEXT_CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'sha256-3pRED1tOXas1FXFoPb9TGCjmYe9XQsmO9OV23khV2nY='; style-src-attr 'unsafe-inline'; "
+            "img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'")
 
 
 def _next_allow_list(folder: Path) -> dict[str, Path]:
@@ -111,6 +120,8 @@ HALT_REFUSED_POSTS = {"/api/integration/run", "/api/order", "/api/practice/copy-
 
 # The word typed to let the agent place real orders by itself (checked like HALT in App.kill_switch).
 AUTO_TRADE_REAL_WORD = "REAL"
+# The word typed, as its own field (confirm_off), to move a safeguard to its less safe position. Exact: no trimming, no case.
+OFF_WORD = "OFF"
 # One settings save at a time, in this process: reading .env, the REAL check, the write and the memory changes are one
 # step, so two requests can never interleave between one's check and its write.
 _ENV_LOCK = threading.Lock()
@@ -125,7 +136,7 @@ EDITABLE_ENV_KEYS = {
     "asm_gsm_filter": "ASM_GSM_FILTER",  # never buy stocks on NSE's ASM / GSM surveillance lists
     "results_blackout_filter": "RESULTS_BLACKOUT_FILTER",  # no new buy with results due within 5 trading days
     "pledge_filter": "PLEDGE_FILTER",  # no buy when promoter pledges are high or rising
-    "telegram_commands": "TELEGRAM_COMMANDS",  # the watch service answers /lookup, /size, ... from your private chat (practice orders only)
+    "telegram_commands": "TELEGRAM_COMMANDS",  # the watch service answers /lookup, /size, ... from your private chat (typed /buy and /sell are practice only)
     "tradingview_screener": "TRADINGVIEW_SCREENER",  # screener page: extra TradingView columns (unofficial, display only)
     "auto_trade": "AUTO_TRADE",
     "notify_email_to": "NOTIFY_EMAIL_TO",
@@ -153,6 +164,17 @@ EDITABLE_ENV_KEYS = {
     "groww_ddpi_confirmed": "GROWW_DDPI_CONFIRMED",
     "groww_sell_t1": "GROWW_SELL_T1",
 }
+
+
+# The settings whose VALUE is a secret (an address with a secret path, a bot token, a chat id). The answer to a save says
+# "saved" or "removed" for these and never the value, and /api/state says only whether one is set. Broker and AI keys are not
+# writable from any dashboard at all (they are not in EDITABLE_ENV_KEYS); a test pins this list against that one.
+SECRET_ENV_KEYS = frozenset({"NOTIFY_WEBHOOK_URL", "HEARTBEAT_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"})
+
+
+def _hide_secrets(applied: dict[str, str]) -> dict[str, str]:
+    """``applied`` as the browser may see it: a secret's value becomes ``saved`` (something was written) or ``removed`` (cleared)."""
+    return {k: (("saved" if v else "removed") if k in SECRET_ENV_KEYS else v) for k, v in applied.items()}
 
 
 def _now() -> str:
@@ -191,6 +213,15 @@ class FilterWarning(Exception):
     ``filter_warning``; the page may send it again with ``override_filters`` (practice only, never a real order)."""
 
 
+class NeedsWord(ValueError):
+    """A settings save needs a typed word it did not carry: HTTP 400 with ``needs_word`` ("REAL" or "OFF"), so the page
+    knows which word to ask for. A ValueError, so every caller that treated the refusal as a bad request still does."""
+
+    def __init__(self, message: str, word: str):
+        super().__init__(message)
+        self.word = word
+
+
 class NeedsConfirmation(Exception):
     """The request would repeat something already done; the page must ask again with the confirmation flag (HTTP 409)."""
 
@@ -211,6 +242,19 @@ class Job:
 
     def to_dict(self) -> dict[str, Any]:
         return self.__dict__.copy()
+
+
+class _ReportCalendar:
+    """A calendar for reports: answers from the wrapped one and, when its saved list cannot be used (a damaged cache file), counts weekdays instead of failing the read."""
+
+    def __init__(self, calendar: Any):
+        self._c = calendar
+
+    def is_trading_day(self, day: Any) -> bool:
+        try:
+            return bool(self._c.is_trading_day(day))
+        except (TypeError, ValueError, AttributeError, KeyError, OSError):
+            return bool(day.weekday() < 5)
 
 
 class App:
@@ -937,12 +981,15 @@ class App:
         try:
             resolved = self.broker  # resolved once: in live mode this can fail (e.g. Groww refusing a token)
             acct = resolved.account().to_dict()
-            positions = [p.to_dict() for p in resolved.positions()]
+            held = resolved.positions()
+            positions = [p.to_dict() for p in held]
+            # the practice account's totals, from the positions just read (no price is read a second time for them)
+            open_totals = resolved.open_totals(held) if isinstance(resolved, LocalPaperBroker) else None
             broker = resolved
             broker_error = None
         except Exception as e:  # noqa: BLE001
             broker = self._broker  # whatever exists already, else None
-            acct, positions, broker_error = None, [], str(e)
+            acct, positions, broker_error, open_totals = None, [], str(e), None
         perf = broker.performance() if isinstance(broker, LocalPaperBroker) else None
         since = broker.created_at if isinstance(broker, LocalPaperBroker) else None
         # the practice account and a real account keep separate curves; no broker at all: the real one's
@@ -972,7 +1019,7 @@ class App:
         for i, r in enumerate(st.data["recommendations"]):
             recs.append({**r, "index": i})
         recs.reverse()
-        real_persisted, auto_persisted = self._persisted_orders()   # the saved .env, read once per snapshot
+        real_persisted, auto_persisted, auto_mixed, safeguards = self._persisted_view()   # the saved .env: ONE read here
         if s.groww_live_orders and s.use_groww:
             mode = "live"
         elif s.auto_trade:
@@ -1012,10 +1059,12 @@ class App:
                 "watch_source": s.watch_source, "data_source": s.data_source,
                 "broker": getattr(broker, "name", s.broker), "mode": mode,
                 "auto_trade": s.auto_trade, "real_orders_persisted": real_persisted,
-                "auto_trade_persisted": auto_persisted, "claude_model": s.claude_model,
+                "auto_trade_persisted": auto_persisted, "auto_trade_mixed": auto_mixed,
+                "safeguards_persisted": safeguards,
+                "claude_model": s.claude_model,
                 "notify_email_to": s.notify_email_to or "",
-                "notify_webhook_url": s.notify_webhook_url or "",
-                # secrets are never sent back to the page: only whether they are set
+                # secrets are never sent back to the page: only whether they are set (the webhook address has a secret path)
+                "notify_webhook_set": bool(s.notify_webhook_url),
                 "telegram_token_set": bool(s.telegram_bot_token), "telegram_chat_set": bool(s.telegram_chat_id),
                 "telegram_alerts": s.telegram_alerts, "telegram_commands": s.telegram_commands, "heartbeat_set": bool(s.heartbeat_url),
                 "paper_starting_cash": s.paper_starting_cash,
@@ -1043,7 +1092,7 @@ class App:
                 "data": s.data_source,
                 "prices": "groww" if s.use_groww else "yahoo",
             },
-            "account": acct, "positions": positions, "performance": perf,
+            "account": acct, "positions": positions, "performance": perf, "open_totals": open_totals,
             "bands": self._bands_for([p["symbol"] for p in positions]),
             "broker_error": broker_error, "deals": deals, "deals_error": self._deals_error,
             "recommendations": recs, "runs": list(reversed(st.data["runs"][-60:])),   # the page folds the quiet checks into one line per stretch
@@ -1092,6 +1141,12 @@ class App:
         except Exception:  # noqa: BLE001
             return None
 
+    def _report_calendar(self) -> Any:
+        """The holiday list for the health reads (the integration line and the freshness): only what is already saved on disk, never a fetch from NSE. A saved list that is
+        damaged counts weekdays, as when nothing is known. The watch tick, the buy block and the overdue note keep their own calendar (this is for reporting only)."""
+        from .groww_hours import CachedCalendar
+        return _ReportCalendar(CachedCalendar(self._safe_holidays()))
+
     def note_bar(self, lookup: dict[str, Any] | None) -> None:
         """Remember the newest price-bar date a stock lookup returned."""
         try:
@@ -1107,10 +1162,11 @@ class App:
         from . import integration
         root = self._parent or self
         from .integration import buy_block
+        last, state = integration.load_result_state(root.settings.state_dir)
         return {"enabled": root.settings.integration_check, "running": root._integration_busy,
                 "canary": buy_block(root.settings),
-                "line": integration.status_line(root.settings.state_dir, self._now_dt(), holidays=self._safe_holidays()),
-                "last": integration.load_result(root.settings.state_dir)}
+                "line": integration.status_line(root.settings.state_dir, self._now_dt(), holidays=self._report_calendar()),
+                "last": last, "counts": integration.step_counts(last) if last else None, "unreadable": state == "unreadable"}
 
     def run_integration(self) -> dict[str, Any]:
         """Start the integration check on a background thread (it makes real network requests and can take a minute).
@@ -1136,15 +1192,23 @@ class App:
 
     def freshness(self) -> dict[str, Any]:
         root = self._parent or self
-        return safety.freshness(self.settings.state_dir, self._now_dt(), holidays=self._safe_holidays(),
-                                live_orders=self._live_orders_on(), bar_at=root._bar_seen,
-                                deals_at=root._deals_at or None)
+        out = safety.freshness(self.settings.state_dir, self._now_dt(), holidays=self._report_calendar(),
+                               live_orders=self._live_orders_on(), bar_at=root._bar_seen,
+                               deals_at=root._deals_at or None)
+        # the watch service in the engine's own words (unknown / unreadable / last seen after the close); ``watch`` is unchanged
+        from .health import watch_status
+        out["watch_status"] = watch_status(self.settings, self._now_dt(), self._report_calendar())   # disk only: no fetch
+        out["calendar"] = list_known(self._safe_holidays())   # reporting only: was the saved holiday list readable
+        return out
 
     def health(self) -> dict[str, Any]:
         """GET /api/health: every data source's last success, rows, delay, back-off and redacted last error (failing
-        first), and the Groww login counter. Read-only: from files on this machine, no network, never a Groww login."""
+        first; "unknown" and "unreadable" are statuses of their own and count under ``needs_you``), and the Groww login
+        counter. Read-only: from files on this machine, no network, never a Groww login."""
         from .health import report
-        return report(self.settings, self._now_dt())   # the cached holiday list: never a network call
+        out = report(self.settings, self._now_dt())   # the cached holiday list: never a network call
+        out["calendar"] = list_known(None, self.settings.state_dir / "cache")   # reporting only: was the saved holiday list readable (report reads the saved file itself)
+        return out
 
     # -- actions --------------------------------------------------------------
     @property
@@ -1559,7 +1623,7 @@ class App:
         if action == "budget":
             return la.api_budget(s, b.get("budget"), b.get("confirm"))
         if action == "max-order":
-            return la.api_max_order(s, b.get("pct"))
+            return la.api_max_order(s, b.get("pct"), b.get("confirm"))
         if action == "enable":
             return la.api_enable(s, b.get("enabled") is True, b.get("confirm"))
         raise ValueError("unknown approvals action")
@@ -1845,7 +1909,7 @@ class App:
             raise ValueError("Type HALT (in capitals) to stop all trading.")
         report = killswitch.engage(self.settings, by=by, cancel_gtt=bool(cancel_gtt),
                                    broker_fn=lambda: make_groww(self.settings, halt_ok=True),
-                                   notifier=make_notifier(self.settings))
+                                   notifier=make_notifier(self.settings), defer_lookups=True)   # answer now; look-ups follow
         return {"ok": True, "report": report, "summary": killswitch.summary(report),
                 "halt": killswitch.status(self.settings.state_dir)}
 
@@ -2039,29 +2103,30 @@ class App:
         return ok
 
     def reset(self) -> list[str]:
-        """Live: forget the seen deals and recommendations (state.json); the practice account is not touched.
-        Demo: start the practice account over, nothing else. Offline sample: both, in its own folder."""
+        """Live: forget the seen deals, the recommendations, the runs and the Live account curve (RESET_FORGETS), in
+        place; every other record in state.json (the GTT stop-loss records, the real order history, the practice
+        curve and fills, the alerts already sent) stays, and the practice account is not touched. Answers the names
+        of what it forgot (nothing held: an empty list, and no write).
+        Demo: start the practice account over, nothing else. Offline sample: both, in its own folder (the answer
+        is the file names)."""
         if self._parent is not None:
             return self._parent.reset_practice()
         removed = []
-        paths = [self.settings.state_dir / "state.json"]
-        with STATE_LOCK:
-            keep = None
-            if self.demo_trades is None and paths[0].exists():  # Live: the practice account's curve and fills are not Live's to forget
-                old = State(paths[0]).data
-                keep = {k: old[k] for k in ("practice_equity", FILLS_KEY) if old.get(k)}
-            for p in paths:
-                if p.exists() and p.name not in removed:
-                    p.unlink()
-                    removed.append(p.name)
-            if keep:
-                fresh = State(paths[0])
-                fresh.data.update(keep)
-                fresh.save()
-        if self.demo_trades is not None:  # the broker is the only thing that deletes its file (under its own locks)
-            pb = self.practice_broker
-            if pb.reset(self.settings.paper_starting_cash) and pb.path.name not in removed:
-                removed.append(pb.path.name)
+        path = self.settings.state_dir / "state.json"
+        if self.demo_trades is None:
+            try:
+                removed = forget_in_place(path, RESET_FORGETS)
+            except TimeoutError:
+                raise Busy("The stop-loss orders are being checked right now, so nothing was forgotten. "
+                           "Try again in a minute.") from None
+            return removed
+        with STATE_LOCK:  # the offline sample: its own folder, no real account, so the whole file goes
+            if path.exists():
+                path.unlink()
+                removed.append(path.name)
+        pb = self.practice_broker  # the broker is the only thing that deletes its file (under its own locks)
+        if pb.reset(self.settings.paper_starting_cash) and pb.path.name not in removed:
+            removed.append(pb.path.name)
         return removed
 
     def reset_practice(self) -> list[str]:
@@ -2288,7 +2353,7 @@ class App:
         self._on_live_page("Settings change the real agent")
         with _ENV_LOCK:   # held from reading .env through the check, the write and the memory changes
             applied, warning = self._update_settings_locked(changes)
-        out: dict[str, Any] = {"ok": True, "applied": applied}
+        out: dict[str, Any] = {"ok": True, "applied": _hide_secrets(applied)}
         if warning:
             out["warning"] = warning
         return out
@@ -2330,6 +2395,11 @@ class App:
                 parse = {"telegram_bot_token": parse_telegram_token, "telegram_chat_id": parse_telegram_chat,
                          "heartbeat_url": parse_heartbeat_url}[key]
                 value = parse(value) or ""
+                ops.append(lambda k=key, v=value: setattr(st, k, v or None))
+            elif key in ("notify_email_to", "notify_webhook_url"):
+                value = "" if value is None else str(value).strip()
+                if value != (getattr(st, key) or ""):   # a value already saved is never judged again (an old bad one still saves)
+                    value = (parse_notify_email if key == "notify_email_to" else parse_notify_webhook)(value) or ""
                 ops.append(lambda k=key, v=value: setattr(st, k, v or None))
             elif key in ("auto_trade", "groww_gtt_stops", "groww_ddpi_confirmed", "groww_sell_t1", "bse_deals", "flows_breadth", "price_band_filter", "asm_gsm_filter", "results_blackout_filter", "pledge_filter", "tradingview_screener", "digest_morning_on", "digest_evening_on", "digest_bulletin", "digest_charts",
                          "telegram_alerts", "telegram_commands", "integration_check", "integration_claude"):
@@ -2383,15 +2453,34 @@ class App:
             target = _env_target(self.dotenv) if self.dotenv is not None else None
             if target is None:
                 needs_word = self._arms_in_memory(applied)
+                judged = judge_memory(st, applied)
             else:
                 before = _read_env_bytes(target)
-                _, after_bytes, after_judged = _plan_env_save(before, applied)
+                before_text, after_bytes, after_judged = _plan_env_save(before, applied)
                 written = after_bytes != before
                 needs_word = written and save_needs_word(after_judged)
+                judged = judge_save(before_text, after_judged) if written else Judged(False, ())
+                # The Approve path builds its buy checks from MEMORY, so a save that moves memory to a less safe position is
+                # judged too, even when the file already says so and no byte changes: the union of the two judgements.
+                mem = judge_memory(st, applied)
+                judged = Judged(judged.auto_on or mem.auto_on,
+                                tuple(k for k in (*SAFEGUARDS, "MARKET") if k in judged.weakened or k in mem.weakened))
+            # 1. Stopped means no new risk: while the kill switch is set (an unreadable stop file counts), a save that
+            #    would switch automatic trading on or move a safeguard to its less safe position is refused, with or
+            #    without any word. Checked before the words, so nothing about the words is learned from a refusal.
+            self._refuse_while_stopped(judged)
+            # 2. The word REAL, exactly as before.
             if needs_word and changes.get("confirm_real") != AUTO_TRADE_REAL_WORD:
-                raise ValueError("Real Groww orders are switched on, so this would let the agent place real orders by "
-                                 f"itself. Type {AUTO_TRADE_REAL_WORD} to confirm, or keep Recommendations only.")
+                raise NeedsWord("Real Groww orders are switched on, so this would let the agent place real orders by "
+                                f"itself. Type {AUTO_TRADE_REAL_WORD} to confirm, or keep Recommendations only.",
+                                AUTO_TRADE_REAL_WORD)
+            # 3. The word OFF, exactly (a string equal to OFF; nothing is trimmed or case-folded), for every safeguard
+            #    this save moves to its less safe position, judged from the saved file, not from what the request names.
+            if judged.weakened and changes.get("confirm_off") != OFF_WORD:
+                raise NeedsWord("This save switches off " + ", ".join(_weakened_labels(judged)) +
+                                f". Type {OFF_WORD} to confirm, or leave them on.", OFF_WORD)
             _between_check_and_write()
+            self._refuse_while_stopped(judged)   # the stop is pressed in the gap: judged again just before the write
             if written and target is not None:
                 _replace_file(target, after_bytes)
         # The memory changes come after the file. They are setattr calls and _switch_market, which builds local objects
@@ -2425,24 +2514,47 @@ class App:
                        f"({', '.join(sorted(set(failed)))}). Restart the dashboard to match the saved settings.")
         return applied, warning
 
+    def _refuse_while_stopped(self, judged: Judged) -> None:
+        """D1: raise ``killswitch.Halted`` (a 403) when trading is stopped and the save would switch automatic trading
+        on or move a safeguard to its less safe position. Every other save is allowed while stopped."""
+        if not (judged.auto_on or judged.weakened):
+            return
+        from . import killswitch
+        what = []
+        if judged.auto_on:
+            what.append("switch automatic trading on")
+        if judged.weakened:
+            what.append("switch off " + ", ".join(_weakened_labels(judged)))
+        killswitch.refuse(self.settings.state_dir, " and ".join(what))
+
     def _arms_in_memory(self, applied: dict[str, str]) -> bool:
         """The offline sample (no .env): would memory be armed after ``applied``? It has no Groww login."""
         s = self.settings
         return (applied["AUTO_TRADE"] == "true" if "AUTO_TRADE" in applied else s.auto_trade) \
             and bool(s.groww_live_orders and s.use_groww)
 
-    def _persisted_orders(self) -> tuple[bool, bool]:
-        """(would turning AUTO_TRADE on arm real orders, is AUTO_TRADE on) in the saved .env, for the settings page.
-        An unreadable file falls back to memory so the page still loads."""
+    def _persisted_view(self) -> tuple[bool, bool, bool | None, list[dict[str, Any]]]:
+        """For the settings page, from ONE read of the saved .env: (would turning AUTO_TRADE on arm real orders, is
+        AUTO_TRADE on, do the two readings disagree about AUTO_TRADE, the eight safeguards as saved). The third is
+        reporting only (no trading decision reads it): ``None`` when the file cannot be read (not known, never "no"),
+        False for the offline sample. An unreadable file falls back to memory for the first two so the page still
+        loads, and every safeguard reads "on": null (not known). The offline sample answers from memory."""
         s = self.settings
         memory = (bool(s.groww_live_orders and s.use_groww), bool(s.auto_trade))
+        states: dict[str, bool | None]
         if self.dotenv is None:
-            return memory
+            states = {k: bool(getattr(s, sg.setting)) == sg.safe for k, sg in SAFEGUARDS.items()}
+            return (*memory, False, _safeguard_rows(states))
         try:
             text = decode_dotenv(self.dotenv.read_bytes()) if self.dotenv.exists() else ""
         except OSError:
-            return memory
-        return persisted_flags(text)
+            return (*memory, None, _safeguard_rows({k: None for k in SAFEGUARDS}))
+        return (*persisted_flags(text), auto_trade_mixed(text), _safeguard_rows(safeguard_states(text)))
+
+    def _persisted_orders(self) -> tuple[bool, bool]:
+        """(would turning AUTO_TRADE on arm real orders, is AUTO_TRADE on) in the saved .env, for the settings page."""
+        real, auto, _, _ = self._persisted_view()
+        return real, auto
 
     def _switch_market(self, market: str) -> None:
         """Rebuild everything that depends on the market: data source, broker, prices."""
@@ -2903,6 +3015,19 @@ WATCH_SOURCES = {"in": {"deals", "bulk", "block", "insider", "all"}, "us": {"con
 _TRUE_WORDS, _FALSE_WORDS = {"true", "1", "yes", "on"}, {"false", "0", "no", "off"}
 
 
+def _safeguard_rows(states: dict[str, bool | None]) -> list[dict[str, Any]]:
+    """The settings page's safeguards, in table order. ``on`` is True when the safeguard protects (is in its safe
+    position, whichever value that is), False when it does not, None when not known; ``on_value`` is the switch value
+    that protects."""
+    return [{"env": key, "setting": sg.setting, "label": sg.label, "guards": sg.guards, "on_value": sg.safe,
+             "on": states[key]} for key, sg in SAFEGUARDS.items()]
+
+
+def _weakened_labels(judged: Judged) -> list[str]:
+    """The plain names of what a save moves to its less safe position, in table order (the market last)."""
+    return [MARKET_GUARD if key == "MARKET" else SAFEGUARDS[key].label for key in judged.weakened]
+
+
 def _bool_setting(key: str, value: Any) -> bool:
     """A switch from JSON: true/false, 1/0, or the words true, false, 1, 0, yes, no, on, off. Anything else is a 400
     (a typo must not silently switch something off)."""
@@ -3084,6 +3209,9 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "same-origin")
+            under_next = urlparse(getattr(self, "path", "") or "").path
+            if under_next == "/next" or under_next.startswith("/next/"):   # the new dashboard only (a request line that never parsed has no path)
+                self.send_header("Content-Security-Policy", NEXT_CSP)
             super().end_headers()
 
         # helpers
@@ -3543,6 +3671,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                     self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
             except PermissionError as e:
                 self._json({"error": str(e)}, HTTPStatus.FORBIDDEN)
+            except NeedsWord as e:
+                self._json({"error": str(e), "needs_word": e.word}, HTTPStatus.BAD_REQUEST)
             except BodyTooLarge as e:
                 self._json({"error": str(e)}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
             except Busy as e:

@@ -1,0 +1,1154 @@
+{
+ "badjson|mon0905|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "badjson|mon0905|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "badjson|mon0905|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "badjson|mon0905|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "badjson|sat11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "badjson|sat11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "badjson|sat11|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "badjson|sat11|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "badjson|tue11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "badjson|tue11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "badjson|tue11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "badjson|tue11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "badjson|xmas11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "badjson|xmas11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "badjson|xmas11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "badjson|xmas11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "empty|mon0905|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "empty|mon0905|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "empty|mon0905|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "empty|mon0905|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "empty|sat11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "empty|sat11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "empty|sat11|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "empty|sat11|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "empty|tue11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "empty|tue11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "empty|tue11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "empty|tue11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "empty|xmas11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "empty|xmas11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "empty|xmas11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "empty|xmas11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "list|mon0905|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "list|mon0905|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "list|mon0905|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "list|mon0905|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "list|sat11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "list|sat11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "list|sat11|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "list|sat11|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "list|tue11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "list|tue11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "list|tue11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "list|tue11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "list|xmas11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "list|xmas11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "list|xmas11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "list|xmas11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "missing|mon0905|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "missing|mon0905|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "missing|mon0905|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "missing|mon0905|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "missing|sat11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "missing|sat11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "missing|sat11|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "missing|sat11|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "missing|tue11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "missing|tue11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "missing|tue11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "missing|tue11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "missing|xmas11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "missing|xmas11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "missing|xmas11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "missing|xmas11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "null|mon0905|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "null|mon0905|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "null|mon0905|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "null|mon0905|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "null|sat11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "null|sat11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "null|sat11|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "null|sat11|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "null|tue11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "null|tue11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "null|tue11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "null|tue11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "null|xmas11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "null|xmas11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "null|xmas11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "null|xmas11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "num|mon0905|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "num|mon0905|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "num|mon0905|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "num|mon0905|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "num|sat11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "num|sat11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "num|sat11|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "num|sat11|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "num|tue11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "num|tue11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "num|tue11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "num|tue11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "num|xmas11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "num|xmas11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "num|xmas11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "num|xmas11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": "EXC TypeError",
+  "mark_overdue_flag": false,
+  "market_open_cached": true,
+  "watch_cal": "EXC TypeError",
+  "window_open": true
+ },
+ "stale|mon0905|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "stale|mon0905|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "stale|mon0905|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "stale|mon0905|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "stale|sat11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "stale|sat11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "stale|sat11|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "stale|sat11|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "stale|tue11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "stale|tue11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "stale|tue11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "stale|tue11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "stale|xmas11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "stale|xmas11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "stale|xmas11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "stale|xmas11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "text|mon0905|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "text|mon0905|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "text|mon0905|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "text|mon0905|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "text|sat11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "text|sat11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "text|sat11|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "text|sat11|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "text|tue11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "text|tue11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "text|tue11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "text|tue11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "text|xmas11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "text|xmas11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "text|xmas11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "text|xmas11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "valid|mon0905|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "valid|mon0905|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "valid|mon0905|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "valid|mon0905|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "valid|sat11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "valid|sat11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "valid|sat11|live=True|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "valid|sat11|live=True|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "valid|tue11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "valid|tue11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "valid|tue11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "valid|tue11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": true,
+  "mark_overdue_flag": true,
+  "market_open_cached": true,
+  "watch_cal": true,
+  "window_open": true
+ },
+ "valid|xmas11|live=False|res=False": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "valid|xmas11|live=False|res=True": {
+  "buy_block": null,
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "valid|xmas11|live=True|res=False": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ },
+ "valid|xmas11|live=True|res=True": {
+  "buy_block": "pre-market check has not passed today",
+  "mark_overdue": false,
+  "mark_overdue_flag": false,
+  "market_open_cached": false,
+  "watch_cal": false,
+  "window_open": false
+ }
+}

@@ -266,14 +266,15 @@ def _refusals(root: Path) -> dict[str, Any]:
 
 
 def _exception_after_the_order(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The order was claimed and placed, then writing the ledger raised: the engine answers 400 with the exception's own name and words,
-    though the offer is `done` with its shares filled (live_approval.py: any exception after the claim becomes a ValueError)."""
+    """The order was claimed and placed, then the one write that records it (the offer and the ledger together) raised: the engine
+    answers 400 with the exception's own name and words, and the offer stays `executing`, still counted as money at work
+    (live_approval.py: any exception after the claim becomes a ValueError)."""
     w, ap, s, o = _one_offer(root, "slow", "SAMPLE-A")
     la.api_review(s, o["id"], ap)
-    with mock.patch.object(lo.OfferBook, "apply_fill", side_effect=PermissionError("the offer file is locked (invented)")):
+    with mock.patch.object(lo.OfferBook, "settle", side_effect=PermissionError("the offer file is locked (invented)")):
         err = _refused(lambda: la.api_approve(s, o["id"], ap, wait=2.0))
     after = la._public(ap.book.get(o["id"]))
-    assert after["status"] == "done" and after["filled"] == after["qty"], after
+    assert after["status"] == "executing" and not after["filled"], after
     return err, after
 
 

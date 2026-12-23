@@ -1,0 +1,38 @@
+{
+ "overview-live": {
+  "bytes": 9551,
+  "sha256": "27b1ea6e957c22686cec80b875125147c44b9b433860b8155b467b7cc2fd3ff5"
+ },
+ "overview-saved": {
+  "bytes": 8912,
+  "sha256": "75b51251a0f2610dabfc5e0bb09f663f146f91f476e0dd693e198cdd824655a0"
+ },
+ "overview-unlinked": {
+  "bytes": 9007,
+  "sha256": "32a9baa3d2965ecb415388b53f0ea9d24208d909dd36c13c54b1c21e8cf3f5d2"
+ },
+ "deals-dry": {
+  "bytes": 45189,
+  "sha256": "f7471e068a74562ed0c7d20f3045e8f39d8bf21ef1d0bb50f15a1082a4e8502d"
+ },
+ "deals-live": {
+  "bytes": 42791,
+  "sha256": "8fc8f538bc176a978e6c9d5c9226366e4d97a8eb8fcf6f776f9d8bf6c26969f4"
+ },
+ "deals-off": {
+  "bytes": 40313,
+  "sha256": "4cca5a0df341399a25ae1e12f6272dc5611faaf90f4b7d01608d7e39b808dca2"
+ },
+ "research-full": {
+  "bytes": 21791,
+  "sha256": "1016c8e8d2b50895140b93da1a357c3490b189f6165e1ee607034d5346bc2b43"
+ },
+ "research-empty": {
+  "bytes": 1840,
+  "sha256": "5210623e0429098677b1366101158789c0b87f6bc9732b594ce18e4f30bd14e9"
+ },
+ "research-lookup": {
+  "bytes": 23370,
+  "sha256": "0618eec63d411ac6b9a5d2a6b2bffb9db516f730d79ab7b86d8463542656a5d5"
+ }
+}

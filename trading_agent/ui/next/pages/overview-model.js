@@ -60,7 +60,7 @@
   function tiles(h, st, head, now) {
     var d = dataOf(h), ok = head.state === "ready", why = head.state === "empty" ? (d && d.linked === false ? "Groww is not linked" : d && !Array.isArray(d.holdings) ? "Could not read Groww" : "No holdings") : "Could not load this";
     var value = {label: "Portfolio value", icon: "value", value: ok ? head.value.text : NA, tone: "none"};
-    if (ok) value.freshness = head.freshness.state === "stale" ? {state: "stale", asOf: head.freshness.asOf} : head.freshness; else value.sub = why;   // a stale tile is short: the full reason is in the line under the tiles
+    if (ok) value.freshness = head.freshness.state === "stale" ? {state: "stale", asOf: head.freshness.asOf, now: head.freshness.now} : head.freshness; else value.sub = why;   // a stale tile is short: the full reason is in the line under the tiles
     var change = {label: "Profit or loss", icon: "change", value: ok ? head.change.pl : NA, tone: ok ? head.change.tone : "none"};   // the engine's pl alone; its pl_pct is the sub-line
     change.sub = ok ? HT.plSub(head.change.pl, head.change.pct) : why;
     var cash = {label: "Cash", icon: "cash", value: NA, sub: why, tone: "none"};   // the engine's own cash; saved answers carry none
@@ -80,6 +80,40 @@
     }
     var practice = practiceTile(st); practice.icon = "practice"; practice.tone = "none";
     return [value, change, cash, count, deals, practice];
+  }
+
+  // ---- the Practice view (stage 9b): the tiles and the line under them, from the practice account's own state -------------------------
+  // Shown in place of the Portfolio value, Profit or loss, Cash and Holdings tiles, which are the real Groww account's. Every figure is one field of the practice state
+  // (account.equity, account.cash, performance.pnl and pnl_pct, which is already a percentage) and the positions are counted, never added up. Nothing of the Live account is read
+  // here, and nothing is shown as practice money unless the engine itself marks the account as the practice one (account.paper strictly true). `st` is the Live state, used only
+  // for the "Deals to analyse" tile, which is the same in both accounts.
+  var PRACTICE_ONLY = "Practice account only; Groww is never touched.", PRACTICE_SUB = "Practice money, not real", PRACTICE_FAILED = "Could not load the practice account";
+  function practiceView(raw, now) {
+    raw = isObj(raw) ? raw : {};
+    var p = dataOf(raw.practice), st = dataOf(raw.state);
+    var a = p && isObj(p.account) && p.account.paper === true ? p.account : null, perf = a && isObj(p.performance) ? p.performance : null, why = p ? "Not supplied" : PRACTICE_FAILED;
+    var total = {label: "Practice account", icon: "practice", value: a ? F.inr(a.equity) : NA, sub: a ? PRACTICE_SUB : why, tone: "none"};
+    var cash = {label: "Practice cash", icon: "cash", value: a ? F.inr(a.cash) : NA, sub: a ? PRACTICE_SUB : why, tone: "none"};
+    var pl = F.signed(perf ? perf.pnl : null, "inr"), pct = F.signed(perf ? perf.pnl_pct : null, "percent");
+    var change = {label: "Practice profit or loss", icon: "change", value: pl.text, tone: pl.tone, sub: pl.text === NA ? why : (pct.text === NA ? "" : pct.text + " ") + "since start, charges included"};
+    var held = a && Array.isArray(p.positions) ? p.positions.length : null;
+    var count = {label: "Practice positions", icon: "holdings", value: held === null ? NA : F.number(held), sub: held === null ? why : PRACTICE_SUB, tone: "none"};
+    var deals = {label: "Deals to analyse", icon: "deals", value: NA, sub: "Could not load this", tone: "none"};
+    if (st && Array.isArray(st.deals)) {
+      deals.value = F.number(st.deals.filter(function (x) { return isObj(x) && x.status === "new"; }).length);
+      deals.sub = "Inputs to research";
+    }
+    var read = p && F.isTime(p.now) ? "Read at " + F.ist(p.now, now) + ". " : "";
+    return {state: p ? "ready" : "error", tiles: [total, cash, change, count, deals], line: p ? "Practice account. " + read + PRACTICE_ONLY : ""};
+  }
+  // "Practice stops hit" in Since your last visit counts the practice account's own stop sales: in the Practice view the list comes from the practice state (the Live state's
+  // own list is left out, so nothing of the two accounts is counted together). A practice state that did not load counts none.
+  function withPracticeStops(stateRes, practiceRes) {
+    var st = dataOf(stateRes), p = dataOf(practiceRes);
+    if (!st) return stateRes;
+    var data = {}; Object.keys(st).forEach(function (k) { data[k] = st[k]; });
+    data.stop_fills = p && Array.isArray(p.stop_fills) ? p.stop_fills : [];
+    return {ok: true, data: data};
   }
 
   // ---- the regime panel --------------------------------------------------------------------------------------------------------
@@ -120,19 +154,21 @@
 
   // ---- the status strip --------------------------------------------------------------------------------------------------------
   var LEVEL_TONE = {ok: "profit", warn: "warning", bad: "loss", idle: "none"};
-  function ageText(s) { return s >= 7200 ? Math.floor(s / 3600) + " h" : s >= 90 ? Math.round(s / 60) + " min" : Math.max(0, Math.round(s)) + " s"; }
 
-  function dataChip(r) {
+  // The watch service's state is the engine's own (freshness.watch_status: a status word, its sentence, and whether it needs you); this page only picks the chip's tone for it from a fixed table.
+  // A word the table does not know is a warning, never fine. With no watch_status in the answer nothing is said about the watch service.
+  var WATCH_TONE = {ok: "ok", late: "warn", failing: "bad", unknown: "warn", unreadable: "bad", off: "idle"};
+  function dataChip(r, now) {
     var f = dataOf(r);
     if (!f) return {label: "Market data", text: NA, tone: "none"};
-    var w = isObj(f.watch) ? f.watch : {}, p = isObj(f.prices) ? f.prices : {}, level, t;
-    if (f.market_open !== true) { level = "idle"; t = F.isTime(p.last_close) ? "Market closed · prices from " + F.ist(p.last_close) + " close" : "Market closed"; }
-    else if (w.seen !== true) { level = f.live_orders === true ? "warn" : "idle"; t = "Watch service: not seen"; }
-    else if (!isNum(w.age_s)) { level = "idle"; t = "Watch service: age not known"; }
-    else if (w.level === "bad" || w.level === "warn") { level = w.level; t = "Watch not seen for " + ageText(w.age_s); }
-    else if (w.level === "ok") { level = "ok"; t = "Data live · watch " + ageText(w.age_s) + " ago"; }
-    else { level = "idle"; t = "Watch state not known"; }
-    if (f.market_open === true && w.seen === true && text(w.last_error)) t += " · last tick had an error";
+    var ws = isObj(f.watch_status) && typeof f.watch_status.status === "string" ? f.watch_status : null, p = isObj(f.prices) ? f.prices : {}, w = isObj(f.watch) ? f.watch : {};
+    var closed = f.market_open !== true, close = F.isTime(p.last_close) ? "prices from " + F.ist(p.last_close, now) + " close" : null, level, t;
+    if (ws === null) { level = "idle"; t = closed ? (close ? "Market closed · " + close : "Market closed") : "Watch service: " + NA; }
+    else {
+      level = Object.prototype.hasOwnProperty.call(WATCH_TONE, ws.status) ? WATCH_TONE[ws.status] : "warn";
+      t = (text(ws.text) || "Watch service: " + (ws.status === "ok" ? "OK" : "Unknown (" + ws.status + ")")) + (closed && close ? " Prices from " + F.ist(p.last_close, now) + " close." : "");
+    }
+    if (!closed && ws !== null && ws.status === "ok" && text(w.last_error)) t += " · last tick had an error";
     if (f.nse_degraded === true) { t += " · NSE degraded"; if (level === "ok" || level === "idle") level = "warn"; }
     return {label: "Market data", text: t, tone: LEVEL_TONE[level]};
   }
@@ -143,13 +179,12 @@
     return {label: "Integration check", text: l.text, tone: Object.prototype.hasOwnProperty.call(LEVEL_TONE, l.level) ? LEVEL_TONE[l.level] : "none"};
   }
 
+  // The count is the engine's own `needs_you` (failing, unreadable, unknown and late rows together); nothing is added up or worked out here, and "None need you" only when it is exactly 0.
   function sourcesChip(r) {
-    var d = dataOf(r), c = d && isObj(d.counts) ? d.counts : null;
-    if (!c || !isNum(c.failing)) return {label: "Data sources", text: NA, tone: "none"};
-    var bits = [];
-    if (c.failing > 0) bits.push(c.failing + " failing");
-    if (isNum(c.late) && c.late > 0) bits.push(c.late + " late");
-    return {label: "Data sources", text: bits.length ? bits.join(", ") : "None failing", tone: c.failing > 0 ? "loss" : bits.length ? "warning" : "profit"};
+    var d = dataOf(r), n = d ? d.needs_you : null, c = d && isObj(d.counts) ? d.counts : {};
+    if (!isNum(n) || n < 0 || Math.floor(n) !== n) return {label: "Data sources", text: NA, tone: "none"};
+    if (n === 0) return {label: "Data sources", text: "None need you", tone: "profit"};
+    return {label: "Data sources", text: n + (n === 1 ? " needs you" : " need you"), tone: (isNum(c.failing) && c.failing > 0) || (isNum(c.unreadable) && c.unreadable > 0) ? "loss" : "warning"};
   }
 
   // ---- what needs you ----------------------------------------------------------------------------------------------------------
@@ -167,15 +202,15 @@
     if (!good(raw.holdings) || (!hd) || (hd.linked !== false && !Array.isArray(hd.holdings))) missed.push("holdings");
     else if (hd.linked !== false) {
       var down = hd.holdings.filter(function (h) { return isObj(h) && isNum(h.pl_pct) && h.pl_pct <= -0.10; }).length;
-      if (down) chips.push({text: (down === 1 ? "1 holding is down 10% or more" : down + " holdings are down 10% or more") + (hd.source === "saved" ? " (saved figures)" : ""), href: "#portfolio"});
+      if (down) chips.push({text: (down === 1 ? "1 holding is down 10% or more" : down + " holdings are down 10% or more") + (hd.source === "saved" ? " (saved figures)" : ""), href: "#portfolio", live: true});   // live: about the real Groww account (the page says so in the Practice view)
     }
     var page = st ? st.page : undefined;
     if (ap) {
       var open = ap.on === true && Array.isArray(ap.open) ? ap.open.length : 0;
-      if (open) chips.push({text: open === 1 ? "1 order is waiting for your approval" : open + " orders are waiting for your approval", href: "#deals"});
+      if (open) chips.push({text: open === 1 ? "1 order is waiting for your approval" : open + " orders are waiting for your approval", href: "#deals", live: true});
     } else if (!(isObj(raw.approvals) && raw.approvals.ok === false && raw.approvals.status === 403 && page === "demo")) missed.push("approvals");
-    if (hl && isObj(hl.counts) && isNum(hl.counts.failing)) {
-      if (hl.counts.failing > 0) chips.push({text: hl.counts.failing === 1 ? "1 data source is failing" : hl.counts.failing + " data sources are failing", href: "#health"});
+    if (hl && isNum(hl.needs_you) && hl.needs_you >= 0 && Math.floor(hl.needs_you) === hl.needs_you) {   // the engine's own count of what needs you, as given
+      if (hl.needs_you > 0) chips.push({text: hl.needs_you === 1 ? "1 data source needs you" : hl.needs_you + " data sources need you", href: "#health"});
     } else missed.push("data sources");
     if (st && isObj(st.forward) && Object.prototype.hasOwnProperty.call(st.forward, "error")) missed.push("friction gate");
     var gate = st && isObj(st.forward) && isObj(st.forward.telemetry) && isObj(st.forward.telemetry.gate) ? st.forward.telemetry.gate : null;
@@ -258,7 +293,7 @@
 
     var reg = regimePart(r.regime); states.regime = reg.state;
 
-    var status = [dataChip(r.freshness), integrationChip(r.integration), sourcesChip(r.health)];
+    var status = [dataChip(r.freshness, now), integrationChip(r.integration), sourcesChip(r.health)];
     states.status = good(r.freshness) || good(r.integration) || good(r.health) ? "ready" : "error";
 
     var nd = needs(r, now); states.needs = nd.chips.length || nd.note ? "ready" : "hidden";
@@ -285,7 +320,7 @@
       sinceLastVisit: sl, marker: marker(st, now), investors: investors, latest: cards, states: states};
   }
 
-  var api = {build: build, pick: RP.pick, RANGES: RP.RANGES};
+  var api = {build: build, pick: RP.pick, RANGES: RP.RANGES, practiceView: practiceView, withPracticeStops: withPracticeStops, PRACTICE_ONLY: PRACTICE_ONLY};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.OverviewModel = api; }
 })();

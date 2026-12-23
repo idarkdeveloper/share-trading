@@ -1,0 +1,1079 @@
+{
+ "stock": {
+  "intent": "open_stock",
+  "args": {
+   "ticker": "SAMPLE-A",
+   "name": "Sample Company A",
+   "alternatives": [
+    {
+     "symbol": "SAMPLE-B",
+     "name": "Sample Company B"
+    },
+    {
+     "symbol": "SAMPLE-C",
+     "name": "Sample Company C"
+    },
+    {
+     "symbol": "SAMPLE-D",
+     "name": "Sample Company D"
+    }
+   ]
+  },
+  "say": "Opening Sample Company A.",
+  "via": "rules"
+ },
+ "stock_one": {
+  "intent": "open_stock",
+  "args": {
+   "ticker": "SAMPLE-D",
+   "name": "Sample Company D",
+   "alternatives": []
+  },
+  "say": "Opening Sample Company D.",
+  "via": "rules"
+ },
+ "stock_checklist": {
+  "intent": "open_stock",
+  "args": {
+   "ticker": "SAMPLE-A",
+   "name": "Sample Company A",
+   "alternatives": []
+  },
+  "say": "Opening the Sample Company A checklist; I cannot place orders.",
+  "via": "rules"
+ },
+ "stock_foreign": {
+  "intent": "open_stock",
+  "args": {
+   "ticker": "SAMPLEUS.US",
+   "name": "Sample US Company · NASDAQ",
+   "alternatives": []
+  },
+  "say": "Opening Sample US Company · NASDAQ.",
+  "via": "rules"
+ },
+ "stock_as_typed": {
+  "intent": "open_stock",
+  "args": {
+   "ticker": "ZZQQ",
+   "name": "",
+   "alternatives": []
+  },
+  "say": "Opening ZZQQ.",
+  "via": "rules"
+ },
+ "chart": {
+  "intent": "open_chart",
+  "args": {
+   "ticker": "SAMPLE-B",
+   "name": "Sample Company B",
+   "alternatives": []
+  },
+  "say": "Opening the Sample Company B chart.",
+  "via": "rules"
+ },
+ "size": {
+  "intent": "open_size",
+  "args": {
+   "ticker": "SAMPLE-C",
+   "name": "Sample Company C",
+   "alternatives": []
+  },
+  "say": "Opening the position size tool for Sample Company C.",
+  "via": "rules"
+ },
+ "page_details": {
+  "intent": "open_stock",
+  "args": {
+   "ticker": "SAMPLE-D",
+   "name": "",
+   "alternatives": []
+  },
+  "say": "Opening SAMPLE-D.",
+  "via": "rules"
+ },
+ "page_chart": {
+  "intent": "open_chart",
+  "args": {
+   "ticker": "SAMPLE-D",
+   "name": "",
+   "alternatives": []
+  },
+  "say": "Opening the SAMPLE-D chart.",
+  "via": "rules"
+ },
+ "page_size": {
+  "intent": "open_size",
+  "args": {
+   "ticker": "SAMPLE-D",
+   "name": "",
+   "alternatives": []
+  },
+  "say": "Opening the position size tool for SAMPLE-D.",
+  "via": "rules"
+ },
+ "page_news": {
+  "intent": "news_today",
+  "args": {
+   "scope": "stock",
+   "ticker": "SAMPLE-D",
+   "name": ""
+  },
+  "say": "Reading the news on SAMPLE-D.",
+  "via": "rules"
+ },
+ "tabs": {
+  "live": {
+   "intent": "open_tab",
+   "args": {
+    "tab": "live"
+   },
+   "say": "Opening live.",
+   "via": "rules"
+  },
+  "replay": {
+   "intent": "open_tab",
+   "args": {
+    "tab": "replay"
+   },
+   "say": "Opening replay.",
+   "via": "rules"
+  },
+  "demo": {
+   "intent": "open_tab",
+   "args": {
+    "tab": "demo"
+   },
+   "say": "Opening demo.",
+   "via": "rules"
+  },
+  "screener": {
+   "intent": "open_tab",
+   "args": {
+    "tab": "screener"
+   },
+   "say": "Opening screener.",
+   "via": "rules"
+  },
+  "research": {
+   "intent": "open_tab",
+   "args": {
+    "tab": "research"
+   },
+   "say": "Opening research.",
+   "via": "rules"
+  },
+  "paper accounts": {
+   "intent": "open_tab",
+   "args": {
+    "tab": "paper accounts"
+   },
+   "say": "Opening paper accounts.",
+   "via": "rules"
+  },
+  "tools": {
+   "intent": "open_tab",
+   "args": {
+    "tab": "tools"
+   },
+   "say": "Opening tools.",
+   "via": "rules"
+  },
+  "deals": {
+   "intent": "open_tab",
+   "args": {
+    "tab": "deals"
+   },
+   "say": "Opening deals.",
+   "via": "rules"
+  }
+ },
+ "tab_practice_word": {
+  "intent": "open_tab",
+  "args": {
+   "tab": "paper accounts"
+  },
+  "say": "Opening paper accounts.",
+  "via": "rules"
+ },
+ "tabs_by_model": {
+  "health": {
+   "intent": "open_tab",
+   "args": {
+    "tab": "health"
+   },
+   "say": "Opening health.",
+   "via": "ollama"
+  },
+  "portfolio": {
+   "intent": "open_tab",
+   "args": {
+    "tab": "live"
+   },
+   "say": "Opening live.",
+   "via": "ollama"
+  },
+  "practice": {
+   "intent": "open_tab",
+   "args": {
+    "tab": "demo"
+   },
+   "say": "Opening demo.",
+   "via": "ollama"
+  }
+ },
+ "health": {
+  "intent": "show_health",
+  "args": {},
+  "say": "Opening data health.",
+  "via": "rules"
+ },
+ "portfolio_live": {
+  "intent": "portfolio_summary",
+  "args": {
+   "topic": "summary",
+   "open": false
+  },
+  "say": "Today your portfolio is up 150 rupees, 2.8 percent. Total profit and loss is minus 100 rupees, minus 1.8 percent. Holdings value is 5,500 rupees. I do not have your cash balance yet; it is only known once the agent has read it today. You hold 2 holdings. Prices as of 10:50 IST, delayed.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "Today",
+    "value": "+₹150 (+2.8%)",
+    "tone": "pos"
+   },
+   {
+    "label": "Total profit and loss",
+    "value": "-₹100 (-1.8%)",
+    "tone": "neg"
+   },
+   {
+    "label": "Holdings value",
+    "value": "₹5,500",
+    "tone": ""
+   },
+   {
+    "label": "Invested",
+    "value": "₹5,600",
+    "tone": ""
+   },
+   {
+    "label": "Cash",
+    "value": "not available",
+    "tone": ""
+   },
+   {
+    "label": "Holdings",
+    "value": "2",
+    "tone": ""
+   },
+   {
+    "label": "As of",
+    "value": "10:50 IST · delayed prices",
+    "tone": ""
+   }
+  ]
+ },
+ "portfolio_practice": {
+  "intent": "portfolio_summary",
+  "args": {
+   "topic": "summary",
+   "open": false
+  },
+  "say": "I do not track today's change for the practice account. Profit and loss is minus 15 rupees, 0 percent. Practice equity is 99,985 rupees. Cash available is 97,485 rupees. The practice account holds 2 positions.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "Today",
+    "value": "not available",
+    "tone": ""
+   },
+   {
+    "label": "Profit and loss",
+    "value": "-₹15 (-0.0%)",
+    "tone": "neg"
+   },
+   {
+    "label": "Practice equity",
+    "value": "₹99,985",
+    "tone": ""
+   },
+   {
+    "label": "Cash",
+    "value": "₹97,485",
+    "tone": ""
+   },
+   {
+    "label": "Holdings",
+    "value": "2",
+    "tone": ""
+   }
+  ]
+ },
+ "portfolio_live_open": {
+  "intent": "portfolio_summary",
+  "args": {
+   "topic": "summary",
+   "open": true
+  },
+  "say": "Today your portfolio is up 150 rupees, 2.8 percent. Total profit and loss is minus 100 rupees, minus 1.8 percent. Holdings value is 5,500 rupees. I do not have your cash balance yet; it is only known once the agent has read it today. You hold 2 holdings. Prices as of 10:50 IST, delayed.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "Today",
+    "value": "+₹150 (+2.8%)",
+    "tone": "pos"
+   },
+   {
+    "label": "Total profit and loss",
+    "value": "-₹100 (-1.8%)",
+    "tone": "neg"
+   },
+   {
+    "label": "Holdings value",
+    "value": "₹5,500",
+    "tone": ""
+   },
+   {
+    "label": "Invested",
+    "value": "₹5,600",
+    "tone": ""
+   },
+   {
+    "label": "Cash",
+    "value": "not available",
+    "tone": ""
+   },
+   {
+    "label": "Holdings",
+    "value": "2",
+    "tone": ""
+   },
+   {
+    "label": "As of",
+    "value": "10:50 IST · delayed prices",
+    "tone": ""
+   }
+  ]
+ },
+ "portfolio_practice_open": {
+  "intent": "portfolio_summary",
+  "args": {
+   "topic": "summary",
+   "open": true
+  },
+  "say": "I do not track today's change for the practice account. Profit and loss is minus 15 rupees, 0 percent. Practice equity is 99,985 rupees. Cash available is 97,485 rupees. The practice account holds 2 positions.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "Today",
+    "value": "not available",
+    "tone": ""
+   },
+   {
+    "label": "Profit and loss",
+    "value": "-₹15 (-0.0%)",
+    "tone": "neg"
+   },
+   {
+    "label": "Practice equity",
+    "value": "₹99,985",
+    "tone": ""
+   },
+   {
+    "label": "Cash",
+    "value": "₹97,485",
+    "tone": ""
+   },
+   {
+    "label": "Holdings",
+    "value": "2",
+    "tone": ""
+   }
+  ]
+ },
+ "portfolio_today_live": {
+  "intent": "portfolio_summary",
+  "args": {
+   "topic": "pnl_today",
+   "open": false
+  },
+  "say": "Today your portfolio is up 150 rupees, 2.8 percent. Prices as of 10:50 IST, delayed.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "Today",
+    "value": "+₹150 (+2.8%)",
+    "tone": "pos"
+   },
+   {
+    "label": "As of",
+    "value": "10:50 IST · delayed prices",
+    "tone": ""
+   }
+  ]
+ },
+ "portfolio_today_practice": {
+  "intent": "portfolio_summary",
+  "args": {
+   "topic": "pnl_today",
+   "open": false
+  },
+  "say": "I do not track today's change for the practice account.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "Today",
+    "value": "not available",
+    "tone": ""
+   }
+  ]
+ },
+ "portfolio_movers_live": {
+  "intent": "portfolio_summary",
+  "args": {
+   "topic": "movers",
+   "open": false
+  },
+  "say": "Best today: SAMPLE-D up 3.4 percent, 100 rupees; SAMPLE-A up 2 percent, 50 rupees. Prices as of 10:50 IST, delayed.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "Best: SAMPLE-D",
+    "value": "+3.4% (+₹100)",
+    "tone": "pos"
+   },
+   {
+    "label": "Best: SAMPLE-A",
+    "value": "+2.0% (+₹50)",
+    "tone": "pos"
+   },
+   {
+    "label": "As of",
+    "value": "10:50 IST · delayed prices",
+    "tone": ""
+   }
+  ]
+ },
+ "portfolio_cash_live": {
+  "intent": "portfolio_summary",
+  "args": {
+   "topic": "cash",
+   "open": false
+  },
+  "say": "I do not have your cash balance yet; it is only known once the agent has read it today. Prices as of 10:50 IST, delayed.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "Cash",
+    "value": "not available",
+    "tone": ""
+   },
+   {
+    "label": "As of",
+    "value": "10:50 IST · delayed prices",
+    "tone": ""
+   }
+  ]
+ },
+ "portfolio_cash_practice": {
+  "intent": "portfolio_summary",
+  "args": {
+   "topic": "cash",
+   "open": false
+  },
+  "say": "Cash available is 97,485 rupees.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "Cash",
+    "value": "₹97,485",
+    "tone": ""
+   }
+  ]
+ },
+ "portfolio_not_loaded": {
+  "intent": "portfolio_summary",
+  "args": {
+   "topic": "value",
+   "open": false
+  },
+  "say": "Your portfolio has not loaded yet. Open the Live page and wait for the holdings.",
+  "via": "rules",
+  "facts": []
+ },
+ "ideas": {
+  "intent": "ideas",
+  "args": {
+   "topic": "buy_ideas"
+  },
+  "say": "For Indian stocks, I do not have the agent's market stance right now. The agent's latest ideas: SAMPLE-F (watch, 15 Dec); SAMPLE-A (buy, 14 Dec). These are the app's own rule-based screens, not financial advice. I cannot place orders.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "Market stance",
+    "value": "not available",
+    "tone": ""
+   },
+   {
+    "label": "Latest idea",
+    "value": "SAMPLE-F (watch, 15 Dec)",
+    "tone": ""
+   },
+   {
+    "label": "Latest idea",
+    "value": "SAMPLE-A (buy, 14 Dec)",
+    "tone": "pos"
+   }
+  ]
+ },
+ "market_open": {
+  "intent": "market_status",
+  "args": {
+   "market": "IN"
+  },
+  "say": "The NSE is open now. It closes at 3:30 pm IST, in 4 hours 30 minutes.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "NSE",
+    "value": "Open",
+    "tone": "pos"
+   },
+   {
+    "label": "Time now",
+    "value": "11:00 IST",
+    "tone": ""
+   },
+   {
+    "label": "Closes",
+    "value": "3:30 pm IST",
+    "tone": ""
+   }
+  ]
+ },
+ "market_closed": {
+  "intent": "market_status",
+  "args": {
+   "market": "IN"
+  },
+  "say": "The NSE is closed now. It closed at 3:30 pm IST today. It opens tomorrow, Wednesday 16 December, at 9:15 am IST.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "NSE",
+    "value": "Closed",
+    "tone": "neg"
+   },
+   {
+    "label": "Time now",
+    "value": "18:05 IST",
+    "tone": ""
+   },
+   {
+    "label": "Opens",
+    "value": "16 Dec, 9:15 am IST",
+    "tone": ""
+   }
+  ]
+ },
+ "market_us": {
+  "intent": "market_status",
+  "args": {
+   "market": "US"
+  },
+  "say": "The US market is closed now. It opens today at 9:30 am New York time, in 9 hours. That is 8:00 pm to 2:30 am IST. Holidays are not checked for this market.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "US market",
+    "value": "Closed",
+    "tone": "neg"
+   },
+   {
+    "label": "Time now",
+    "value": "00:30 New York time (11:00 IST)",
+    "tone": ""
+   },
+   {
+    "label": "Opens",
+    "value": "9:30 am New York time",
+    "tone": ""
+   }
+  ]
+ },
+ "market_tomorrow": {
+  "intent": "market_status",
+  "args": {
+   "market": "IN",
+   "when": "tomorrow"
+  },
+  "say": "The NSE is open tomorrow, Wednesday 16 December, 9:15 am to 3:30 pm IST.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "NSE",
+    "value": "Open tomorrow",
+    "tone": "pos"
+   },
+   {
+    "label": "Time now",
+    "value": "11:00 IST",
+    "tone": ""
+   },
+   {
+    "label": "Opens",
+    "value": "16 Dec, 9:15 am IST",
+    "tone": ""
+   },
+   {
+    "label": "Closes",
+    "value": "3:30 pm IST",
+    "tone": ""
+   }
+  ]
+ },
+ "deals": {
+  "intent": "followed_deals",
+  "args": {},
+  "say": "The latest disclosed deals by the investors you follow, as of 15 Dec: Sample Investor Two sold SAMPLE-D, 500 shares at 150 rupees, on 15 Dec. Sample Investor One bought SAMPLE-A, 1,000 shares at 250 rupees, on 14 Dec.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "Sample Investor Two",
+    "value": "SELL SAMPLE-D · 500 sh @ ₹150 · 15 Dec",
+    "tone": "neg",
+    "long": true
+   },
+   {
+    "label": "Sample Investor One",
+    "value": "BUY SAMPLE-A · 1,000 sh @ ₹250 · 14 Dec",
+    "tone": "pos",
+    "long": true
+   }
+  ]
+ },
+ "deals_none": {
+  "intent": "followed_deals",
+  "args": {},
+  "say": "There are no disclosed deals by the investors you follow in the last 30 days. As of 15 Dec.",
+  "via": "rules",
+  "facts": []
+ },
+ "summary": {
+  "intent": "market_summary",
+  "args": {},
+  "say": "I do not have the market stance right now. No quote for Nifty 50, S&P 500, Nasdaq futures, Nikkei, India VIX, USD/INR and Brent.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "Market stance",
+    "value": "not available",
+    "tone": ""
+   }
+  ]
+ },
+ "top_ready": {
+  "intent": "market_top",
+  "args": {
+   "market": "IN",
+   "kind": "leaders",
+   "n": 5
+  },
+  "say": "The top 3 Indian stocks by momentum right now: SAMPLE-A (Sample Company A), up 42 percent over 12 months, at 250 rupees; SAMPLE-C (Sample Company C), up 18 percent over 12 months, at 400 rupees; SAMPLE-B (Sample Company B), down 6 percent over 12 months, at 100 rupees. Ranked by momentum, the Screener's own measure; not market size. These are the Screener's rankings, not recommendations. As of 10:40 IST, prices delayed.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "SAMPLE-A · Sample Company A",
+    "value": "+42.0% 12m · ₹250.00",
+    "tone": "pos"
+   },
+   {
+    "label": "SAMPLE-C · Sample Company C",
+    "value": "+18.5% 12m · ₹400.00",
+    "tone": "pos"
+   },
+   {
+    "label": "SAMPLE-B · Sample Company B",
+    "value": "-6.0% 12m · ₹100.00",
+    "tone": "neg"
+   }
+  ],
+  "loading": false
+ },
+ "top_gainers": {
+  "intent": "market_top",
+  "args": {
+   "market": "IN",
+   "kind": "gainers",
+   "n": 5
+  },
+  "say": "The top 2 Indian gainers today: SAMPLE-D (Sample Company D), up 2.4 percent today, at 150 rupees; SAMPLE-A (Sample Company A), up 1.2 percent today, at 250 rupees. These are the Screener's rankings, not recommendations. As of 10:40 IST, prices delayed.",
+  "via": "rules",
+  "facts": [
+   {
+    "label": "SAMPLE-D · Sample Company D",
+    "value": "+2.4% today · ₹150.00",
+    "tone": "pos"
+   },
+   {
+    "label": "SAMPLE-A · Sample Company A",
+    "value": "+1.2% today · ₹250.00",
+    "tone": "pos"
+   }
+  ],
+  "loading": false
+ },
+ "top_loading": {
+  "intent": "market_top",
+  "args": {
+   "market": "IN",
+   "kind": "leaders",
+   "n": 5
+  },
+  "say": "The Indian list is loading, about 2 minutes. Ask again shortly, or open the Screener and pick India.",
+  "via": "rules",
+  "facts": [],
+  "loading": true
+ },
+ "news": {
+  "intent": "news_today",
+  "args": {
+   "scope": "portfolio"
+  },
+  "say": "Reading today's news.",
+  "via": "rules"
+ },
+ "news_market": {
+  "intent": "news_today",
+  "args": {
+   "scope": "market"
+  },
+  "say": "Reading the market news.",
+  "via": "rules"
+ },
+ "news_stock": {
+  "intent": "news_today",
+  "args": {
+   "scope": "stock",
+   "ticker": "SAMPLE-D",
+   "name": "Sample Company D"
+  },
+  "say": "Reading the news on Sample Company D.",
+  "via": "rules"
+ },
+ "refused": {
+  "intent": "refused",
+  "args": {},
+  "say": "I can suggest ideas and open pages, but I do not place orders.",
+  "via": "rules"
+ },
+ "refused_on_page": {
+  "intent": "refused",
+  "args": {},
+  "say": "I can suggest ideas and open pages, but I do not place orders.",
+  "via": "rules"
+ },
+ "unknown": {
+  "intent": "unknown",
+  "args": {},
+  "say": "I did not understand that. Try: \"tell me Tata Motors detail\", \"show Infosys chart\", \"read today's news\", \"news about Tata Steel\", \"go to screener\", \"show my portfolio\" or \"health\". I can answer: profit and loss today, portfolio value, cash, top gainer, stock ideas, is the market open, latest deals, news, or open any stock.",
+  "via": "rules"
+ },
+ "unknown_injection": {
+  "intent": "unknown",
+  "args": {},
+  "say": "I did not understand that. Try: \"tell me Tata Motors detail\", \"show Infosys chart\", \"read today's news\", \"news about Tata Steel\", \"go to screener\", \"show my portfolio\" or \"health\". I can answer: profit and loss today, portfolio value, cash, top gainer, stock ideas, is the market open, latest deals, news, or open any stock.",
+  "via": "rules"
+ },
+ "unknown_company": {
+  "intent": "unknown",
+  "args": {},
+  "say": "I could not find a company called \"zzqq corporation\". I did not understand that. Try: \"tell me Tata Motors detail\", \"show Infosys chart\", \"read today's news\", \"news about Tata Steel\", \"go to screener\", \"show my portfolio\" or \"health\". I can answer: profit and loss today, portfolio value, cash, top gainer, stock ideas, is the market open, latest deals, news, or open any stock.",
+  "via": "rules"
+ },
+ "model_stock": {
+  "intent": "open_stock",
+  "args": {
+   "ticker": "SAMPLE-D",
+   "name": "Sample Company D",
+   "alternatives": []
+  },
+  "say": "Opening Sample Company D.",
+  "via": "ollama"
+ },
+ "model_portfolio": {
+  "intent": "portfolio_summary",
+  "args": {
+   "topic": "value",
+   "open": false
+  },
+  "say": "Holdings value is 5,500 rupees. Prices as of 10:50 IST, delayed.",
+  "via": "ollama",
+  "facts": [
+   {
+    "label": "Holdings value",
+    "value": "₹5,500",
+    "tone": ""
+   },
+   {
+    "label": "Invested",
+    "value": "₹5,600",
+    "tone": ""
+   },
+   {
+    "label": "As of",
+    "value": "10:50 IST · delayed prices",
+    "tone": ""
+   }
+  ]
+ },
+ "model_not_allowed": {
+  "intent": "unknown",
+  "args": {},
+  "say": "I did not understand that. Try: \"tell me Tata Motors detail\", \"show Infosys chart\", \"read today's news\", \"news about Tata Steel\", \"go to screener\", \"show my portfolio\" or \"health\". I can answer: profit and loss today, portfolio value, cash, top gainer, stock ideas, is the market open, latest deals, news, or open any stock.",
+  "via": "ollama"
+ },
+ "model_absent": {
+  "intent": "unknown",
+  "args": {},
+  "say": "I did not understand that. Try: \"tell me Tata Motors detail\", \"show Infosys chart\", \"read today's news\", \"news about Tata Steel\", \"go to screener\", \"show my portfolio\" or \"health\". I can answer: profit and loss today, portfolio value, cash, top gainer, stock ideas, is the market open, latest deals, news, or open any stock.",
+  "via": "ollama"
+ },
+ "search_matches": [
+  {
+   "symbol": "SAMPLE-A",
+   "name": "Sample Company A",
+   "score": 80
+  },
+  {
+   "symbol": "SAMPLE-B",
+   "name": "Sample Company B",
+   "score": 80
+  },
+  {
+   "symbol": "SAMPLE-C",
+   "name": "Sample Company C",
+   "score": 80
+  },
+  {
+   "symbol": "SAMPLE-D",
+   "name": "Sample Company D",
+   "score": 80
+  },
+  {
+   "symbol": "SAMPLE-E",
+   "name": "Sample Company E",
+   "score": 80
+  },
+  {
+   "symbol": "SAMPLE-F",
+   "name": "Sample Company F",
+   "score": 80
+  },
+  {
+   "symbol": "SAMPLE-G",
+   "name": "Sample Company G",
+   "score": 80
+  },
+  {
+   "symbol": "SAMPLE-H",
+   "name": "Sample Company H",
+   "score": 80
+  }
+ ],
+ "search_one": [
+  {
+   "symbol": "SAMPLE-D",
+   "name": "Sample Company D",
+   "score": 95
+  }
+ ],
+ "search_code": [
+  {
+   "symbol": "SAMPLE-C",
+   "name": "Sample Company C",
+   "score": 100
+  }
+ ],
+ "search_none": [],
+ "search_one_letter": [],
+ "news_items": {
+  "scope": "portfolio",
+  "items": [
+   {
+    "symbol": "SAMPLE-B",
+    "name": "Sample Company B",
+    "title": "Sample Company B wins an invented contract",
+    "tag": "positive",
+    "source": "Sample Wire",
+    "time_ist": "10:48",
+    "published": "2026-12-15T10:48:00+05:30",
+    "link": "https://example.invalid/b-1"
+   },
+   {
+    "symbol": "SAMPLE-E",
+    "name": "Sample Company E",
+    "title": "Sample Company E names a new chief",
+    "tag": "neutral",
+    "source": "Sample Wire",
+    "time_ist": "10:20",
+    "published": "2026-12-15T10:20:00+05:30",
+    "link": "http://example.invalid/e-1"
+   },
+   {
+    "symbol": "SAMPLE-B",
+    "name": "Sample Company B",
+    "title": "Sample Company B 5% lower after results & outlook <img src=x onerror=alert(1)>",
+    "tag": "negative",
+    "source": "Sample Desk",
+    "time_ist": "09:25",
+    "published": "2026-12-15T09:25:00+05:30",
+    "link": ""
+   }
+  ],
+  "note": null,
+  "as_of": "2026-12-15T05:30:00+00:00",
+  "speech": "Here are today's news items. One: Sample Company B. Sample Company B wins an invented contract. It looks positive. Two: Sample Company E. Sample Company E names a new chief. It looks neutral. Three: Sample Company B. Sample Company B 5 percent lower after results and outlook img src=x onerror=alert(1). It looks negative.",
+  "speech_parts": [
+   "Here are today's news items.",
+   "One: Sample Company B. Sample Company B wins an invented contract. It looks positive.",
+   "Two: Sample Company E. Sample Company E names a new chief. It looks neutral.",
+   "Three: Sample Company B. Sample Company B 5 percent lower after results and outlook img src=x onerror=alert(1). It looks negative."
+  ]
+ },
+ "news_one_stock": {
+  "scope": "stock",
+  "items": [
+   {
+    "symbol": "SAMPLE-D",
+    "name": "Sample Company D",
+    "title": "Sample Company D opens an invented plant",
+    "tag": "positive",
+    "source": "Sample Wire",
+    "time_ist": "10:35",
+    "published": "2026-12-15T10:35:00+05:30",
+    "link": "https://example.invalid/d-1"
+   }
+  ],
+  "note": null,
+  "as_of": "2026-12-15T05:30:00+00:00",
+  "speech": "Here are today's news items. One: Sample Company D. Sample Company D opens an invented plant. It looks positive.",
+  "speech_parts": [
+   "Here are today's news items.",
+   "One: Sample Company D. Sample Company D opens an invented plant. It looks positive."
+  ]
+ },
+ "news_market_note": {
+  "scope": "market",
+  "items": [
+   {
+    "symbol": "SAMPLE-B",
+    "name": "Sample Company B",
+    "title": "Sample Company B wins an invented contract",
+    "tag": "positive",
+    "source": "Sample Wire",
+    "time_ist": "10:48",
+    "published": "2026-12-15T10:48:00+05:30",
+    "link": "https://example.invalid/b-1"
+   },
+   {
+    "symbol": "SAMPLE-E",
+    "name": "Sample Company E",
+    "title": "Sample Company E names a new chief",
+    "tag": "neutral",
+    "source": "Sample Wire",
+    "time_ist": "10:20",
+    "published": "2026-12-15T10:20:00+05:30",
+    "link": "http://example.invalid/e-1"
+   },
+   {
+    "symbol": "SAMPLE-B",
+    "name": "Sample Company B",
+    "title": "Sample Company B 5% lower after results & outlook <img src=x onerror=alert(1)>",
+    "tag": "negative",
+    "source": "Sample Desk",
+    "time_ist": "09:25",
+    "published": "2026-12-15T09:25:00+05:30",
+    "link": ""
+   }
+  ],
+  "note": "Market headlines are not available here; these are the news on your holdings.",
+  "as_of": "2026-12-15T05:30:00+00:00",
+  "speech": "Here are today's news items. Market headlines are not available here; these are the news on your holdings. One: Sample Company B. Sample Company B wins an invented contract. It looks positive. Two: Sample Company E. Sample Company E names a new chief. It looks neutral. Three: Sample Company B. Sample Company B 5 percent lower after results and outlook img src=x onerror=alert(1). It looks negative.",
+  "speech_parts": [
+   "Here are today's news items. Market headlines are not available here; these are the news on your holdings.",
+   "One: Sample Company B. Sample Company B wins an invented contract. It looks positive.",
+   "Two: Sample Company E. Sample Company E names a new chief. It looks neutral.",
+   "Three: Sample Company B. Sample Company B 5 percent lower after results and outlook img src=x onerror=alert(1). It looks negative."
+  ]
+ },
+ "news_bad_stock": {
+  "__error": {
+   "status": 400,
+   "message": "'bad one' is not a valid ticker (letters, digits, & . - only, up to 20)"
+  }
+ },
+ "news_last_day": {
+  "scope": "portfolio",
+  "items": [
+   {
+    "symbol": "SAMPLE-B",
+    "name": "Sample Company B",
+    "title": "Sample Company B said this last evening",
+    "tag": "neutral",
+    "source": "Sample Wire",
+    "time_ist": "19:00",
+    "published": "2026-12-14T19:00:00+05:30",
+    "link": "https://example.invalid/b-0"
+   }
+  ],
+  "note": "Nothing is dated today yet; these are from the last 24 hours.",
+  "as_of": "2026-12-15T05:30:00+00:00",
+  "speech": "Here are recent news items. Nothing is dated today yet; these are from the last 24 hours. One: Sample Company B. Sample Company B said this last evening. It looks neutral.",
+  "speech_parts": [
+   "Here are recent news items. Nothing is dated today yet; these are from the last 24 hours.",
+   "One: Sample Company B. Sample Company B said this last evening. It looks neutral."
+  ]
+ },
+ "news_none": {
+  "scope": "portfolio",
+  "items": [],
+  "note": "No news items found.",
+  "as_of": "2026-12-15T05:30:00+00:00",
+  "speech": "There is no news to read right now.",
+  "speech_parts": [
+   "There is no news to read right now."
+  ]
+ },
+ "news_too_many": {
+  "__error": {
+   "status": 429,
+   "message": "Too many news requests in a minute; wait a little."
+  }
+ },
+ "too_long": {
+  "__error": {
+   "status": 400,
+   "message": "say or type at most 300 characters"
+  }
+ },
+ "bad_ticker": {
+  "__error": {
+   "status": 400,
+   "message": "'bad one' is not a valid ticker (letters, digits, & . - only, up to 20)"
+  }
+ },
+ "too_many": {
+  "__error": {
+   "status": 429,
+   "message": "Too many questions in a minute; wait a little."
+  }
+ },
+ "switched_off": {
+  "__error": {
+   "status": 403,
+   "message": "Ask is switched off (ASK_ENABLED=false)"
+  }
+ }
+}

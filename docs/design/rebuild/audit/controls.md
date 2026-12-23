@@ -27,7 +27,7 @@ The Live page (`/`), the Demo page (`/demo`) and the offline sample dashboard (`
 | `wst-research` | button | Workspace tab: Research panel | Workspace tabs |
 | `wst-paper` | button | Workspace tab: Paper accounts panel; opening it loads `/api/paper-accounts` | Workspace tabs |
 | `wst-tools` | button | Workspace tab: Tools panel | Workspace tabs |
-| `wst-health` | button | Workspace tab: Health panel; opening it loads `/api/health` (its label carries the failing-sources count) | Workspace tabs |
+| `wst-health` | button | Workspace tab: Health panel; opening it loads `/api/health` (its label carries the engine's `needs_you` count: failing, unreadable, unknown and late sources; hidden when it is 0) | Workspace tabs |
 | `btn-demo-reset` | button | Demo only. Asks for confirmation (Yes, reset or Cancel), then `/api/reset` puts the practice account back to starting cash with no positions (on the offline sample, back to its sample data) | Demo banner and reset buttons |
 | `btn-demo-reset-groww` | button | Demo only, not the offline sample. Asks for confirmation, then `/api/practice/reset-to-groww` resets practice to starting cash plus a copy of the real holdings at real buy prices | Demo banner and reset buttons |
 | `btn-demo-yes` | button | The confirm step for both resets: sends `/api/reset` or `/api/practice/reset-to-groww` (whichever was asked), then refreshes state. Nothing is sent before this press | Demo banner and reset buttons |
@@ -96,13 +96,14 @@ The Live page (`/`), the Demo page (`/demo`) and the offline sample dashboard (`
 | `ks-go` | button | Halts trading: sends `/api/kill-switch` with the typed word and the checkbox, shows the report, then reloads health and state. Disabled unless HALT is typed; on Demo the server answers 403 | Kill switch |
 | `hl-refresh` | button | Refresh: reloads `/api/health` | Data health |
 | `dlg` | dialog | The Settings dialog. Closed by Close, by Esc (the browser) or after a save | Settings dialog |
-| `settings-form` | form | Save changes: sends every settings field to `/api/settings`, closes the dialog and reloads state. When the REAL word box (`m-real-word`) is shown, or the page's own check says the save would turn automatic real trading on, the word is required and is sent as `confirm_real`. If the server refuses with its REAL message ("Real Groww orders are switched on..."), the toast shows it and the word box is shown and focused. A `warning` in the answer (a change saved but not applied in memory) is shown in the toast in place of "Saved". Changing the market is announced in the toast | Settings dialog |
+| `settings-form` | form | Save changes: sends every settings field to `/api/settings`, closes the dialog and reloads state. When the REAL word box (`m-real-word`) is shown, or the page's own check says the save would turn automatic real trading on, the word is required and is sent as `confirm_real`. If the server refuses with its REAL message ("Real Groww orders are switched on..."), the toast shows it and the word box is shown and focused. When the server answers `needs_word` equal to `OFF` the OFF box (`f-off-word`) is shown, empty and focused, with the server's sentence under it; the typed word is emptied and hidden after every failed save and every time the dialog opens, and `confirm_off` is sent only when something is typed. When the server refuses with 403 because trading is stopped (S61), its sentence is shown in a red note beside the Save (`set-stop-note`), followed by "Nothing was saved. While trading is stopped, automatic trading cannot be switched on and a safeguard cannot be switched off; untick that change to save the rest."; nothing is retried. A `warning` in the answer (a change saved but not applied in memory) is shown in the toast in place of "Saved". Changing the market is announced in the toast | Settings dialog |
 | `btn-close` | button | Closes the Settings dialog without saving. No route | Settings dialog |
 | `f-market` | select | India (NSE and Groww) or United States (paper). Saved with the form; changing it rebuilds the disclosure list | Profile |
 | `f-cash` | input | Practice starting cash (a number); applies after a practice reset. Saved with the form | Profile |
 | `m-reco` | input | Radio: Recommendations only (auto trade off). Saved with the form | Profile |
 | `m-paper` | input | Radio: auto trade on. Reads "Paper trading" (simulated orders) normally; when the saved `.env` has real Groww orders on it reads "Automatic trading" with a REAL MONEY pill and says the orders are real. Saved with the form | Profile |
 | `m-real-word` | input | Text box, shown when the saved `.env` has real Groww orders on and automatic trading is chosen (on before or not; with a note when it was already on), and opened if the server asks for the word: type REAL to confirm. Sent as `confirm_real`, never saved | Profile |
+| `f-off-word` | input | Text box (label "Type OFF to switch a safeguard off") in a field that stays hidden until the server answers `needs_word` equal to `OFF` (a save that switches a buy filter, the pre-market check, GTT stop-losses off, allows T1 sells or the DDPI confirmation, or switches the market to US); then it is shown and focused with the server's sentence under it. Emptied and hidden each time the dialog opens and closed; sent as `confirm_off` only when something is typed, exactly as typed; never saved | Settings dialog |
 | `m-live` | input | Radio, always disabled: Live orders on Groww (REAL MONEY). It cannot be chosen here; live orders are an environment setting on the server | Profile |
 | `btn-groww-test` | button | Test Groww connection: `/api/groww-test`, result shown beside the button | Profile |
 | `f-investors` | textarea | One investor name per line; sent as one comma list. Saved with the form | Investors |
@@ -119,7 +120,7 @@ The Live page (`/`), the Demo page (`/demo`) and the offline sample dashboard (`
 | `f-tg-token` | input | Telegram bot token, a password-style box; blank keeps the saved one, the word clear removes it. Saved with the form | Telegram |
 | `f-tg-chat` | input | Telegram chat id; blank keeps the saved one, the word clear removes it. Saved with the form | Telegram |
 | `f-tg-on` | input | Checkbox: Telegram alerts. Saved with the form | Telegram |
-| `f-tg-cmd` | input | Checkbox: practice-only Telegram commands. Saved with the form | Telegram |
+| `f-tg-cmd` | input | Checkbox: Telegram commands (typed /buy and /sell are practice only). Saved with the form | Telegram |
 | `f-dg-am` | input | Checkbox: send the morning email. Saved with the form | Daily emails |
 | `f-dg-am-t` | input | Time for the morning email (HH:MM). Saved with the form | Daily emails |
 | `f-dg-pm` | input | Checkbox: send the evening email. Saved with the form | Daily emails |
@@ -137,7 +138,7 @@ The Live page (`/`), the Demo page (`/demo`) and the offline sample dashboard (`
 | `f-integ` | input | Checkbox: run the morning check of the live services. Saved with the form | Live checks |
 | `f-integ-claude` | input | Checkbox: include one tiny Claude call in the check. Saved with the form | Live checks |
 | `btn-integ` | button | Run integration check: `/api/integration/run`, then polls `/api/integration` every 3 seconds while it runs | Live checks |
-| `btn-reset` | button | Forget seen deals: asks the browser to confirm, then `/api/reset` clears seen deals, the recommendation history and the Live curve; the practice account is kept | Forget seen deals |
+| `btn-reset` | button | Forget seen deals: asks the browser to confirm, then `/api/reset` clears seen deals, the recommendation history, the run history and the Live curve; the practice account, the real order history and the stop-loss records are kept | Forget seen deals |
 | `dg-dlg` | dialog | The Email preview dialog holding the preview in a sandboxed frame | Daily emails |
 | `dg-close` | button | Closes the email preview. No route | Daily emails |
 | `sp-drawer` | dialog | The full-screen stock page overlay; a click on the dimmed area or the back button closes it | Stock page overlay |
@@ -147,9 +148,10 @@ The Live page (`/`), the Demo page (`/demo`) and the offline sample dashboard (`
 | `dp-add` | button | Adds the chosen filter chip and redraws the deals; disabled until a value is chosen. No route | Disclosed deals |
 | `apr-enable` | form | Only drawn when the paper scorecard is green and live approvals are on. On submit sends `/api/approvals/enable` with the typed word | Approvals |
 | `apr-enable-word` | input | Type ENABLE to switch on real orders. Sent as `confirm`; the server checks it | Approvals |
-| `apr-form` | form | Saves the budget settings: `/api/approvals/budget`, then `/api/approvals/max-order`. A higher budget takes effect after 10 minutes | Approvals |
-| `apr-budget` | input | Day budget in rupees (a number). Read on submit | Approvals |
+| `apr-form` | form | Saves the budget settings: `/api/approvals/budget`, then `/api/approvals/max-order` (only when the one-order box was changed). A higher budget or one-order limit takes effect after 10 minutes | Approvals |
+| `apr-budget` | input | Day budget in rupees (a whole number; round numbers such as 1,00,000 are accepted, `step` is 1). Read on submit | Approvals |
 | `apr-confirm` | input | Type RAISE, needed only when raising the budget. Sent as `confirm` | Approvals |
+| `apr-confirm-pct` | input | Type RAISE, needed only when raising the one-order limit (it then takes effect after 10 minutes). Sent as `confirm` with `/api/approvals/max-order`; the per-order limit is sent only when its box was changed | Approvals |
 | `apr-pct` | input | Largest single order as a percent of budget, up to 20. Read on submit | Approvals |
 | `se-type` | select | Stop-loss kind in the practice stop editor (a row in the positions table). Changing it redraws the editor | Practice portfolio |
 | `se-value` | input | Stop price or percent in the stop editor, shown for fixed and percent kinds. Sent when Save is pressed | Practice portfolio |
@@ -160,9 +162,9 @@ The Live page (`/`), the Demo page (`/demo`) and the offline sample dashboard (`
 | `ins-more` | button | Shows all insider buys or the top 10 again. No route | Promoter and director buying |
 | `bm-more` | button | Shows all fund deals or the top 10 again. No route | Funds buying and selling |
 
-index.html: 84 controls without an id
+index.html: 85 controls without an id
 
-These 84 are found by script through a class, a `data-*` attribute, a tag name or their position. Most are drawn inside template strings, so the list below counts them as the scan does (a control inside a code comment is counted too: the comment that begins "the Research card's own <details> sections").
+These 85 are found by script through a class, a `data-*` attribute, a tag name or their position. Most are drawn inside template strings, so the list below counts them as the scan does (a control inside a code comment is counted too: the comment that begins "the Research card's own <details> sections").
 
 - By `data-*` attribute in the page text (static buttons):
   - `data-side` buy and sell, two buttons in the paper order form: switch Buy or Sell and relabel Place paper order. No route.
@@ -183,7 +185,7 @@ These 84 are found by script through a class, a `data-*` attribute, a tag name o
 - Drawn by the script (template strings), found by `data-*`:
   - `data-deal-filter` (drawn by `renderDealFilter`): the All chip and one chip per followed investor in the Disclosed deals filter. Toggles the filter, kept in this browser and in the address. No route.
   - `data-since-go` (`renderNeeds` and `renderSince`): the chips in What needs you today and Since your last visit; each jumps to a tab or section. No route.
-  - `data-apr` approve, review, reject and disable (`aprOfferRow` and `renderApprovals`), in Approvals. Review and approve: `/api/approvals/review` shows the checks. Place real or practice order: `/api/approvals/approve`, shown only after a passing review, never one step. Reject: `/api/approvals/reject`. Disable (back to the practice run): `/api/approvals/enable` with enabled false.
+  - `data-apr` approve, review, reject, disable and cancel-max (cancel-max, shown while a per-order raise waits: posts the current per-order percent to `/api/approvals/max-order`, which cancels the raise, no word needed) (`aprOfferRow` and `renderApprovals`), in Approvals. Review and approve: `/api/approvals/review` shows the checks. Place real or practice order: `/api/approvals/approve`, shown only after a passing review, never one step. Reject: `/api/approvals/reject`. Disable (back to the practice run): `/api/approvals/enable` with enabled false.
   - `data-dfil-remove` (`renderDealChips`): removes one deal filter chip. No route.
   - `data-dp-val` (`paintPop`): a value choice inside the deal filter popover. No route.
   - `data-order` (`renderRecs`): Paper buy or sell on a Demo recommendation. Asks the browser to confirm, then `/api/order`.

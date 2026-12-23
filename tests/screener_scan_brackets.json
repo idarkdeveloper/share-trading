@@ -1,0 +1,109 @@
+{
+ "pages/screener.js": {
+  "outside": [
+   ")[0]",
+   "MARK_KEYS[i]",
+   "TITLES[id]",
+   "all[i]",
+   "boxes[i]",
+   "button[data-step=\"'+step+'\"]",
+   "button[data-step]",
+   "cols[0]",
+   "draft[k===\"f-val\"?\"val\":k===\"f-val2\"?\"val2\":\"bool\"]",
+   "lastHtml[name]",
+   "lists[0]",
+   "ops[0]",
+   "rows[i]",
+   "rows[n]"
+  ],
+  "block": [
+   "IDEV[n]",
+   "IDEV[name]"
+  ]
+ },
+ "pages/screener-model.js": {
+  "outside": [
+   ")[0]",
+   "A[0]",
+   "A[1]",
+   "BY_KEY[c.key]",
+   "BY_KEY[k]",
+   "B[0]",
+   "B[1]",
+   "EMPTY[list]",
+   "MARKET_OF[list]",
+   "OPS[c.type]",
+   "OP_TEXT[x.op]",
+   "OP_WORD[o]",
+   "OP_WORD[x.op]",
+   "SIZES[list]",
+   "TITLE[list]",
+   "WORD_OP[OP_WORD[o]]",
+   "WORD_OP[parts[1]]",
+   "cells[c.key]",
+   "m[1]",
+   "m[2]",
+   "m[3]",
+   "nums[0]",
+   "nums[1]",
+   "p[0]",
+   "p[1]",
+   "parts[0]",
+   "parts[1]",
+   "r[c.key]",
+   "r[key]",
+   "row[c.key]",
+   "row[f.col]",
+   "values[c.key]",
+   "x[0]",
+   "x[key]"
+  ],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/screener-table.js": {
+  "outside": [
+   ")[0]",
+   "OPS[col.type]",
+   "OP_LABEL[o]",
+   "button[data-action=\"add-filter\"]",
+   "button[data-action=\"clear-filters\"]",
+   "button[data-action=\"columns\"]",
+   "button[data-action]",
+   "button[data-market]",
+   "button[data-preset]",
+   "button[data-remove]",
+   "button[data-retry=\"sc-table\"]",
+   "button[data-retry]",
+   "button[data-sort-key]",
+   "cells[col.key]",
+   "cols[0]",
+   "columns[0]",
+   "input[data-field=\"q\"]",
+   "input[data-field]",
+   "markets[0]",
+   "ops[0]",
+   "select[data-field=\"universe\"]",
+   "select[data-field]",
+   "tr[data-symbol]"
+  ],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "pages/screener-drawer.js": {
+  "outside": [
+   "button[data-step]"
+  ],
+  "block": [
+   "IDEV[name]"
+  ]
+ },
+ "services/screener-service.js": {
+  "outside": [],
+  "block": [
+   "IDEV[name]"
+  ]
+ }
+}

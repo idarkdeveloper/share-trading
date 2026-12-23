@@ -259,6 +259,142 @@ def cmd_orders(args: argparse.Namespace) -> int:
     return 0
 
 
+def _audit_offer_outcome(state_dir: Path, line: str) -> None:
+    """One line per owner action on an order of unknown outcome. No keys, no amounts."""
+    from datetime import datetime, timezone
+    try:
+        with open(Path(state_dir) / "offer_outcome.log", "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now(timezone.utc).isoformat(timespec='seconds')} {line}\n")
+    except OSError:
+        print("(the audit line could not be written)", file=sys.stderr)
+
+
+def cmd_offer_outcome(args: argparse.Namespace) -> int:
+    """The owner's command for a real approved order whose outcome is not known, or that was placed and is still open: look it up
+    now (read-only toward Groww; it writes the look-up count and any result it finds into the offers file), and, if Groww does not
+    have it and you have checked the Groww app, mark it not placed; or, if it was placed and no look-up can show it, record that it
+    was. ``--list`` shows what is outstanding. Server command line only: no dashboard, phone or Telegram route reaches it."""
+    from .live_approval import approvals_for
+    from .live_offers import OffersUnreadable, Refused
+    settings = _settings(args)
+    ap = approvals_for(settings, mode="live")
+    if ap is None:
+        print("Live approvals are not available.")
+        return 1
+    try:
+        every = list(ap.book.load()["offers"].values())
+    except OffersUnreadable as e:
+        print(f"{e} (nothing was done)")
+        return 1
+    if args.list:
+        out = [o for o in every if o["mode"] == "live" and o["status"] in ("unknown", "placed", "executing")]
+        print("The approvals file reads fine.")
+        from datetime import datetime as _dt
+        from .live_offers import STUCK_AFTER_S, _parse
+        now = _dt.now(ap.deps.now().tzinfo)
+        for o in sorted(out, key=lambda x: x["created_at"]):
+            age = ""
+            if o["status"] == "executing":
+                at = _parse(o.get("approved_at"))
+                if at is None or at.tzinfo is None:
+                    age = ", being placed (no usable claim time: --stuck will refuse)"
+                else:
+                    secs = (ap.deps.now() - at).total_seconds()
+                    age = (f", being placed for {int(secs // 60)} minutes: " + ("old enough for --stuck" if secs > STUCK_AFTER_S else "younger than 15 minutes"))
+            print(f"#{o['code']} ({o['id']}) {o['status']}: {str(o['side']).upper()} {o['qty']} {o['symbol']} (ref "
+                  f"{o.get('reference') or 'AP-' + str(o['id']).upper()}), filled {float(o.get('filled') or 0):g}{age}")
+        del now
+        print(f"{len(out)} live offer(s) unknown, placed or executing." + ("" if out else " Nothing needs resolving before a rollback."))
+        return 0
+    if not args.offer:
+        print("Give the offer's code or id (or --list). Nothing was done.")
+        return 1
+    key = str(args.offer).strip()
+    low = key.lower()
+    if args.stuck:
+        pick = [o for o in every if o["mode"] == "live" and (o["id"] == low or str(o["code"]).lower() == low)]
+        if len(pick) != 1:
+            print(f"{'No offer' if not pick else str(len(pick)) + ' offers'} with code or id {key} (nothing was done)." if len(pick) != 1 else "")
+            return 1
+        try:
+            done = ap.mark_stuck(pick[0]["id"], "cli")
+        except Refused as e:
+            print(f"Offer #{pick[0]['code']}: {e}")
+            _audit_offer_outcome(settings.state_dir, f"offer {pick[0]['code']} stuck: refused")
+            return 1
+        print(f"Offer #{done['code']} moved from 'being placed' to 'outcome not known'. It keeps counting against the budget and blocking its "
+              "stock and side. The engine now looks it up at Groww by its reference (the watch does it about once a minute); check the "
+              "Groww app too, then see `offer-outcome <code>`, `--not-placed` and `--placed`. Nothing was sent to Groww.")
+        _audit_offer_outcome(settings.state_dir, f"offer {done['code']} marked outcome not known (stuck)")
+        return 0
+    hits = [o for o in every
+            if o["mode"] == "live" and o["status"] in ("unknown", "placed") and (o["id"] == low or str(o["code"]).lower() == low)]
+    if not hits:
+        print(f"No offer with code or id {key} has an unknown outcome or is placed and open (nothing was done).")
+        return 1
+    if len(hits) > 1:
+        print(f"{len(hits)} offers have code {key}: use the 12-character id (nothing was done).")
+        return 1
+    o = hits[0]
+    oid, code, was = o["id"], o["code"], o["status"]
+    placed_args = args.placed
+    if was == "placed":
+        ap.reconcile_placed(force=True, only=oid)      # always read first: Groww's own answer beats ours
+    else:
+        ap.resolve_unknown(force=True, only=oid)
+    cur = ap.book.get(oid) or o
+    if cur["status"] != was:
+        print(f"Offer #{code}: {cur['status']} (found at Groww by this look-up). {cur.get('error') or ''}".rstrip())
+        _audit_offer_outcome(settings.state_dir, f"offer {code} look-up: now {cur['status']}")
+        return 0
+    res = ap.results.get(oid) or {"kind": "none", "detail": ""}
+    kind = res["kind"]
+    if kind == "not_found":
+        print(f"Offer #{code}: Groww has no order with reference {cur.get('reference') or '?'} (look-ups so far: "
+              f"{cur.get('lookups', 0)}). Still outcome not known.")
+    elif kind == "open":
+        print(f"Offer #{code}: Groww shows the order as {res['detail']}: it is still open. It stays counted. Cancel it in the "
+              "Groww app if you do not want it.")
+        if args.not_placed:   # an answer Groww gave is never overridden, with or without --without-lookup
+            print("Nothing was changed: Groww has this order, so it cannot be marked not placed.")
+            _audit_offer_outcome(settings.state_dir, f"offer {code} refused: groww shows it open")
+            return 1
+    elif kind == "none" and was == "placed":
+        print(f"Offer #{code}: the order was read; Groww shows nothing new yet. It stays counted.")
+    else:
+        if kind == "error":
+            print(f"Offer #{code}: The look-up failed ({res['detail']}): Groww's answer is not known. "
+                  "Check the Groww app before marking.")
+        elif kind == "mismatch":
+            print(f"Offer #{code}: Groww returned an order that does not match this offer ({res['detail']}). "
+                  "Check the Groww app before marking.")
+        else:
+            print(f"Offer #{code}: The look-up gave no usable answer ({res['detail'] or 'none was made'}): Groww's answer is "
+                  "not known. Check the Groww app before marking.")
+        if (args.not_placed or placed_args) and not args.without_lookup:
+            print("Nothing was changed. If you have checked the Groww app yourself, run the command again with --without-lookup.")
+            _audit_offer_outcome(settings.state_dir, f"offer {code} refused: no usable look-up")
+            return 1
+    if (args.not_placed or placed_args) and args.without_lookup and kind in ("error", "mismatch", "incomplete", "none"):
+        print("Nothing was checked at Groww for this order: you said you checked the Groww app yourself (--without-lookup).")
+    try:
+        if args.not_placed:
+            done = ap.mark_not_placed(oid, "cli")
+            print(f"Offer #{code} marked NOT placed. Its budget is free again. (status {done['status']})")
+            _audit_offer_outcome(settings.state_dir, f"offer {code} marked not placed")
+        elif placed_args:
+            done = ap.mark_placed(oid, placed_args[0], placed_args[1], "cli", price_checked=bool(args.price_checked))
+            print(f"Offer #{code} recorded as placed by you (status {done['status']}). Nothing was sent to Groww.")
+            _audit_offer_outcome(settings.state_dir, f"offer {code} recorded as placed")
+        else:
+            _audit_offer_outcome(settings.state_dir, f"offer {code} look-up: still {was}")
+    except Refused as e:
+        print(f"Nothing was changed: {e}")
+        _audit_offer_outcome(settings.state_dir, f"offer {code} refused")
+        return 1
+    return 0
+
+
 def cmd_fundamentals_history(args: argparse.Namespace) -> int:
     """Download and cache NSE quarterly results (XBRL) for every stock in a universe."""
     from datetime import date, timedelta
@@ -860,14 +996,26 @@ def cmd_history(args: argparse.Namespace) -> int:
 
 
 def cmd_reset(args: argparse.Namespace) -> int:
+    """Forget the seen deals, the recommendations, the runs and the account curves, and start the local paper account
+    over. state.json is changed in place: the GTT stop-loss records, the real order history and every other record
+    in it are kept."""
+    from .state import RESET_FORGETS, forget_in_place
+    from .stops import FILLS_KEY
     settings = load_settings()
-    removed = []
-    for name in ("state.json", "paper_broker.json"):
-        p = settings.state_dir / name
-        if p.exists():
-            p.unlink()
-            removed.append(str(p))
+    forgets = {**RESET_FORGETS, "practice_equity": "practice account curve", FILLS_KEY: "practice stop-loss sales"}
+    try:
+        removed = forget_in_place(settings.state_dir / "state.json", forgets)
+    except TimeoutError:
+        print("The stop-loss orders are being checked right now, so nothing was changed. Try again in a minute.",
+              file=sys.stderr)
+        return 1
+    p = settings.state_dir / "paper_broker.json"
+    if p.exists():
+        p.unlink()
+        removed.append(str(p))
     print("Removed: " + (", ".join(removed) if removed else "nothing to remove"))
+    if (settings.state_dir / "state.json").exists():
+        print("Kept in state.json: the stop-loss (GTT) records, the real order history and the other records.")
     return 0
 
 
@@ -2557,6 +2705,21 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--refresh", action="store_true")
     sp.add_argument("--limit", type=int, default=30)
     sp.set_defaults(func=cmd_orders)
+    sp = sub.add_parser("offer-outcome", help="a real approved order whose outcome is not known: look it up now (read-only); "
+                                               "--not-placed or --placed QTY PRICE once you have checked the Groww app")
+    sp.add_argument("offer", nargs="?", help="the offer's 4-character code or 12-character id")
+    sp.add_argument("--list", action="store_true", help="list the live offers that are unknown, placed or executing (read-only)")
+    g = sp.add_mutually_exclusive_group()
+    g.add_argument("--stuck", action="store_true",
+                   help="an offer 'being placed' for more than 15 minutes: mark its outcome not known (never talks to Groww)")
+    g.add_argument("--not-placed", action="store_true", help="Groww has no such order: free its budget (only if the look-up finds nothing)")
+    g.add_argument("--placed", nargs=2, type=float, metavar=("QTY", "PRICE"),
+                   help="it was placed and filled QTY at PRICE: record it (sends nothing to Groww)")
+    sp.add_argument("--without-lookup", action="store_true",
+                    help="mark it although this look-up could not tell (only after checking the Groww app yourself)")
+    sp.add_argument("--price-checked", action="store_true",
+                    help="with --placed: the price is more than 20%% from the offer's and you have checked it in the Groww app")
+    sp.set_defaults(func=cmd_offer_outcome)
     sp = sub.add_parser("funds", help="mutual funds, foreign funds and insurers in every stock's bulk/block deals (read-only)")
     sp.add_argument("--refresh", action="store_true", help="read the deal files now (else show what is stored)")
     sp.add_argument("--symbol", help="list one stock's institutional deals instead")

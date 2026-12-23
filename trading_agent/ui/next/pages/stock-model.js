@@ -67,7 +67,7 @@
   // The plain line about Groww: set up, not set up (nothing said) or not known (state unread or odd).
   function growwLine(on) { return on === true ? GROWW_LINE : on === false ? null : GROWW_UNKNOWN; }
 
-  function card(lookup, stateResult) {
+  function card(lookup, stateResult, now) {
     var d = dataOf(lookup);
     if (!d || !text(d.ticker)) return failed({symbol: NA, name: NA, matched: null, price: NA, momentum: {word: NA, summary: NA, rows: []}, band: NA, filters: {known: false, flags: [], reasons: [], note: null}, held: null, grow: null});
     var st = dataOf(stateResult) || (isObj(stateResult) && isObj(stateResult.connections) ? stateResult : null);
@@ -78,7 +78,7 @@
       momentum: momentumOf(d), band: band, bandSkip: d.band_skip === true,
       filters: {known: Array.isArray(d.filter_flags), flags: (Array.isArray(d.filter_flags) ? d.filter_flags : []).filter(text), reasons: (Array.isArray(d.filter_reasons) ? d.filter_reasons : []).filter(text),
         note: text(d.filters_note), block: d.filter_block === true},
-      priceTime: F.isTime(d.price_at) ? F.ist(d.price_at) : "time not known",   // the engine gives a look-up price no time of its own
+      priceTime: F.isTime(d.price_at) ? F.ist(d.price_at, now) : "time not known",   // the engine gives a look-up price no time of its own
       held: heldOf(d), grow: growwLine(groww)};
   }
 

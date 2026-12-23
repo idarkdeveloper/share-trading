@@ -396,10 +396,10 @@ def test_dashboard_line_states(s):
     assert never["level"] == "idle" and never["text"] == "Integration: not run yet"
     write(s, True, at(2026, 10, 12, 8, 35))
     ok = status_line(s.state_dir, MON, h)
-    assert ok["level"] == "ok" and ok["text"] == "Integration: ok 08:35 · 6/6"
+    assert ok["level"] == "ok" and ok["text"] == "Integration: ok 08:35 · 6 passed"
     write(s, False, at(2026, 10, 12, 8, 35), failed=[2])
     bad = status_line(s.state_dir, MON, h)
-    assert bad["level"] == "bad" and bad["text"] == "Integration: failed 08:35 · 5/6" and "step2" in bad["title"]
+    assert bad["level"] == "bad" and bad["text"] == "Integration: failed 08:35 · 1 failed, 5 passed" and "step2" in bad["title"]
     # two trading days old is still fine, three is red; a weekend does not count as trading days
     write(s, True, at(2026, 10, 9, 8, 35))
     assert status_line(s.state_dir, at(2026, 10, 13, 10, 0), h)["level"] == "ok"        # Fri -> Tue: Mon, Tue
@@ -408,7 +408,8 @@ def test_dashboard_line_states(s):
     assert "not run for 3 trading days" in stale["text"] and stale["text"].startswith("Integration: ok 09 Oct 08:35")
     assert status_line(s.state_dir, at(2026, 10, 14, 10, 0), Holidays({date(2026, 10, 12)}))["level"] == "ok"
     (s.state_dir / "integration_check.json").write_text("{not json")
-    assert status_line(s.state_dir, MON, h)["level"] == "idle"
+    unreadable = status_line(s.state_dir, MON, h)       # a result file that cannot be read is not "never run"
+    assert unreadable["level"] == "bad" and unreadable["text"] == "Integration: result file unreadable"
 
 
 # --------------------------------------------------------------------------- settings, CLI, dashboard
@@ -419,7 +420,11 @@ def test_settings_defaults_and_the_validated_writer(s):
     from trading_agent.broker import LocalPaperBroker
     app = App(s, broker=LocalPaperBroker(s.state_dir / "pb.json", starting_cash=1000, price_fn=lambda x: 1.0),
               dotenv=s.state_dir / ".env_int")
-    out = app.update_settings({"integration_check": False, "integration_claude": "true"})
+    from trading_agent.ui import NeedsWord
+    with pytest.raises(NeedsWord) as needed:   # the pre-market check is a safeguard: switching it off needs OFF
+        app.update_settings({"integration_check": False, "integration_claude": "true"})
+    assert needed.value.word == "OFF" and s.integration_check is True and not (s.state_dir / ".env_int").exists()
+    out = app.update_settings({"integration_check": False, "integration_claude": "true", "confirm_off": "OFF"})
     assert out == {"INTEGRATION_CHECK": "false", "INTEGRATION_CLAUDE": "true"}
     assert s.integration_check is False and s.integration_claude is True
     env = (s.state_dir / ".env_int").read_text()
@@ -453,7 +458,7 @@ def test_cli_prints_the_steps_and_exit_code_follows_the_result(s, monkeypatch, c
     args = cli.build_parser().parse_args(["integration-check", "--claude"])
     assert args.func(args) == 2
     out = capsys.readouterr().out
-    assert "[FAIL] NSE deals" in out and "[skip] Claude" in out and "FAILED: 0/1 checks passed" in out
+    assert "[FAIL] NSE deals" in out and "[skip] Claude" in out and "FAILED: 1 failed, 0 passed, 1 skipped" in out
     assert seen["claude"] is True and seen["notifier"] is not None
     args = cli.build_parser().parse_args(["integration-check", "--no-alert"])
     result["ok"] = True

@@ -47,7 +47,11 @@
    "budget": 100000.0,
    "max_order_pct": 20.0,
    "max_order": 20000.0,
-   "pending_raise": null
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   },
   "used": 2000.0,
   "remaining": 98000.0,
@@ -228,7 +232,11 @@
    "budget": 100000.0,
    "max_order_pct": 20.0,
    "max_order": 20000.0,
-   "pending_raise": null
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   },
   "used": 2000.0,
   "remaining": 98000.0,
@@ -451,7 +459,11 @@
    "budget": 100000.0,
    "max_order_pct": 20.0,
    "max_order": 20000.0,
-   "pending_raise": null
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   }
  },
  "review_blocked": {
@@ -535,7 +547,11 @@
    "budget": 100000.0,
    "max_order_pct": 20.0,
    "max_order": 20000.0,
-   "pending_raise": null
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   }
  },
  "review_auto": {
@@ -619,7 +635,11 @@
    "budget": 100000.0,
    "max_order_pct": 20.0,
    "max_order": 20000.0,
-   "pending_raise": null
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   }
  },
  "review_gone": {
@@ -658,7 +678,11 @@
    "budget": 100000.0,
    "max_order_pct": 20.0,
    "max_order": 20000.0,
-   "pending_raise": null
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   }
  },
  "live": {
@@ -672,7 +696,11 @@
    "budget": 100000.0,
    "max_order_pct": 20.0,
    "max_order": 20000.0,
-   "pending_raise": null
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   },
   "used": 0,
   "remaining": 100000.0,
@@ -794,7 +822,7 @@
    {
     "name": "budget",
     "ok": true,
-    "text": "₹0 at work + ₹3,000 against a budget of ₹100,000"
+    "text": "₹0 at work + ₹2,000 being placed, unfilled or not known + ₹3,000 against a budget of ₹100,000"
    },
    {
     "name": "cash",
@@ -806,7 +834,11 @@
    "budget": 100000.0,
    "max_order_pct": 20.0,
    "max_order": 20000.0,
-   "pending_raise": null
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   }
  },
  "approve_done": {
@@ -847,7 +879,11 @@
    "budget": 100000.0,
    "max_order_pct": 20.0,
    "max_order": 20000.0,
-   "pending_raise": null
+   "pending_raise": null,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   },
   "used": 0,
   "remaining": 100000.0,
@@ -1076,14 +1112,14 @@
   "qty": 12,
   "ref_price": 250.0,
   "est_value": 3000.0,
-  "status": "done",
+  "status": "executing",
   "mode": "dry",
   "created_at": "2026-12-15T10:20:00+05:30",
   "expires_at": "2026-12-15T10:50:00+05:30",
   "headline": "Sample Investor One bought SAMPLE-A",
   "confidence": "medium",
-  "filled": 12.0,
-  "fill_price": 250.0,
+  "filled": null,
+  "fill_price": null,
   "error": null,
   "approved_via": "app",
   "approved_at": "2026-12-15T10:30:00+05:30",
@@ -1131,7 +1167,11 @@
     "amount": 150000.0,
     "effective_at": "2026-12-15T10:40:00+05:30"
    },
-   "max_order": 20000.0
+   "max_order": 20000.0,
+   "pending_max_order_raise": null,
+   "max_order_raise_note": null,
+   "raise_cancelled_note": null,
+   "max_order_raise_cancelled_note": null
   },
   "used": 2000.0,
   "remaining": 98000.0,

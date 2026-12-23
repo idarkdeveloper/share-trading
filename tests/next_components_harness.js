@@ -4,6 +4,7 @@ const assert = require("assert");
 const path = require("path");
 const dir = path.join(__dirname, "..", "trading_agent", "ui", "next", "components");
 const F = require(path.join(dir, "format.js")), Fresh = require(path.join(dir, "freshness.js"));
+F.requireClock(true);   // a time label made with no clock (undefined) fails the harness; only an explicit null means "no clock: the full date"
 const Card = require(path.join(dir, "metric-card.js")), Mode = require(path.join(dir, "mode-banner.js"));
 const Ana = require(path.join(dir, "analysis-card.js")), Risk = require(path.join(dir, "risk-panel.js"));
 const Badge = require(path.join(dir, "status-badge.js")), Empty = require(path.join(dir, "empty-state.js"));
@@ -79,7 +80,7 @@ check("esc", () => {
 check("ist", () => {
   assert.strictEqual(F.ist(null), "time not known");
   assert.strictEqual(F.ist("garbage"), "time not known");
-  assert.ok(/IST$/.test(F.ist("2026-12-14T13:42:00+05:30")));
+  assert.ok(/IST$/.test(F.ist("2026-12-14T13:42:00+05:30", null)));
 });
 check("ist is India time whatever the process zone, and today is judged in India", () => {
   const now = "2026-12-14T10:00:00+05:30";
@@ -94,8 +95,8 @@ check("ist is India time whatever the process zone, and today is judged in India
   for (const v of ["", "   ", {}, undefined]) assert.strictEqual(F.ist(v, now), "time not known");
 });
 check("freshness words", () => {
-  assert.ok(Fresh.html({state: "fresh", asOf: "2026-12-14T13:42:00+05:30"}).includes("Fresh · as of"));
-  assert.ok(Fresh.html({state: "stale", asOf: "2026-12-14T09:00:00+05:30", why: "stopped"}).includes("· stopped"));
+  assert.ok(Fresh.html({state: "fresh", asOf: "2026-12-14T13:42:00+05:30", now: null}).includes("Fresh · as of"));
+  assert.ok(Fresh.html({state: "stale", asOf: "2026-12-14T09:00:00+05:30", now: null, why: "stopped"}).includes("· stopped"));
   assert.ok(Fresh.html({state: "unavailable", why: "NSE did not answer"}).includes("Unavailable · NSE did not answer"));
   assert.ok(Fresh.html({state: "unknown"}).includes("Time not verified"));
   assert.ok(Fresh.html({state: "bogus"}).includes("Time not verified"));
@@ -104,7 +105,7 @@ check("fresh without a usable time is never called fresh; bad arguments do not t
   assert.ok(Fresh.html({state: "fresh"}).includes("Time not verified"));
   assert.ok(Fresh.html({state: "fresh", asOf: "junk"}).includes("Time not verified"));
   for (const v of [null, undefined, "x", 5]) assert.ok(Fresh.html(v).includes("Time not verified"));
-  assert.ok(!/data-tone="profit"/.test(Fresh.html({state: "stale", asOf: "2026-12-14T09:00:00+05:30"})));
+  assert.ok(!/data-tone="profit"/.test(Fresh.html({state: "stale", asOf: "2026-12-14T09:00:00+05:30", now: null})));
 });
 check("everything escapes engine text", () => {
   const outs = [Badge.html("ok", EVIL), Fresh.html({state: "stale", why: EVIL}), Card.html({label: EVIL, value: EVIL, sub: EVIL}),
@@ -148,7 +149,7 @@ check("analysis card shows only the confidence it was given", () => {
   assert.ok(Ana.html({...base, confidence: 0}).includes("<dd>0</dd>"));
   assert.ok(/data-tone="warning"/.test(h) && !/data-tone="profit"/.test(h));   // a failed filter is not profit
   assert.ok(!Ana.html({...base, filters: undefined}).includes("Not passed"));   // missing data is not a failed check
-  assert.ok(Ana.html({...base, asOf: "2026-12-14T13:42:00+05:30"}).includes("IST"));
+  assert.ok(Ana.html({...base, asOf: "2026-12-14T13:42:00+05:30", now: null}).includes("IST"));
 });
 check("analysis card: missing filter data and a missing reason read Not available; only an explicit failure reads Not passed", () => {
   const base = {symbol: "ITC", call: "BUY", permission: "p", order: "o"};
@@ -275,8 +276,8 @@ check("ist: epoch seconds, zero and negatives are not times; impossible dates do
 });
 check("freshness takes a numeric asOf exactly when ist does", () => {
   const ms = Date.UTC(2026, 11, 14, 8, 12);
-  assert.ok(Fresh.html({state: "fresh", asOf: ms}).includes("Fresh · as of"));
-  assert.ok(Fresh.html({state: "stale", asOf: ms}).includes("Stale · from"));
+  assert.ok(Fresh.html({state: "fresh", asOf: ms, now: null}).includes("Fresh · as of"));
+  assert.ok(Fresh.html({state: "stale", asOf: ms, now: null}).includes("Stale · from"));
   for (const v of [0, 1765700000, -5, NaN]) assert.ok(Fresh.html({state: "fresh", asOf: v}).includes("Time not verified"), String(v));
   assert.ok(Fresh.html({state: "fresh", asOf: "2026-02-30T10:00Z"}).includes("Time not verified"));
 });
@@ -1090,6 +1091,12 @@ function fakeLW() {
 }
 const withWindow = (w, fn) => { const saved = global.window; global.window = w; try { return fn(); } finally { if (saved === undefined) delete global.window; else global.window = saved; } };
 const pts3 = [{t: "2026-12-10", v: 1}, {t: "2026-12-11", v: 2}, {t: "2026-12-12", v: 3}];
+check("chart mount: the attribution logo is on unless the page says another chart already shows it (attribution: false)", () => {
+  for (const [opt, want] of [[{}, true], [{attribution: true}, true], [{attribution: false}, false]]) {
+    const lw = fakeLW(), el = chartShell();
+    withWindow({LightweightCharts: lw}, () => { C.mount(el, Object.assign({points: pts3}, opt)); assert.strictEqual(lw.charts[0].opts.layout.attributionLogo, want, JSON.stringify(opt)); });
+  }
+});
 check("chart mount: draws a line in the profit colour for a rise and the loss colour for a fall, with role img and a label", () => {
   const lw = fakeLW(), el = chartShell();
   withWindow({LightweightCharts: lw}, () => {
@@ -1135,6 +1142,86 @@ check("chart mount: an optional second line is drawn dashed in the muted colour,
     m.update(pts3, second); assert.strictEqual(lw.charts[2].series.length, 2);
     m.update(pts3, "junk"); assert.strictEqual(lw.charts[3].series.length, 1);
     m.update(pts3, [{t: "x", v: 1}]); assert.strictEqual(lw.charts[4].series.length, 1);   // nothing usable in it: no second line
+  });
+});
+check("chart mount: `lines` draws up to three named lines, each with its own style; points and compare are then ignored; the legend and the aria-label name each line in words", () => {
+  const lw = fakeLW(), el = chartShell(); lw.LineStyle = {Solid: 0, Dotted: 1, Dashed: 2};
+  const mk = (v) => [{t: "2026-12-10", v}, {t: "2026-12-11", v: v + 1}, {t: "2026-12-12", v: v + 2}];
+  withWindow({LightweightCharts: lw}, () => {
+    const lines = [{label: "Sample start", points: mk(10), style: "dashed"}, {label: "Sample one", points: mk(11), style: "solid"}, {label: "Sample two", points: mk(12), style: "dotted"}];
+    const m = C.mount(el, {title: "Race", points: pts3, compare: pts3, lines});
+    const c = lw.charts[0]; assert.strictEqual(c.series.length, 3, "three series, the points and compare ignored");
+    assert.deepStrictEqual(c.series.map((s) => s.data), lines.map((l) => C.series(l.points)));
+    assert.deepStrictEqual(c.series.map((s) => s.o.lineStyle), [2, 0, 1]);
+    const colours = c.series.map((s) => s.o.color); assert.strictEqual(new Set(colours).size, 3, "three different colours");
+    assert.ok(el.innerHTML.includes("chart-legend"), el.innerHTML);
+    for (const l of lines) assert.ok(el.innerHTML.includes(">" + l.label + "<"), "the legend names " + l.label);
+    assert.strictEqual((el.innerHTML.match(/class="legend-item"/g) || []).length, 3);
+    for (const [i, l] of lines.entries()) assert.ok(el.innerHTML.includes('data-style="' + l.style + '"'), "the legend says the style of line " + i);
+    for (const l of lines) assert.ok(el.box.attrs["aria-label"].includes(l.label), el.box.attrs["aria-label"]);
+    assert.ok(/dashed/.test(el.box.attrs["aria-label"]) && /dotted/.test(el.box.attrs["aria-label"]) && /solid/.test(el.box.attrs["aria-label"]));
+    m.destroy(); assert.ok(c.removed);
+  });
+});
+check("chart mount: lines: a fourth line is dropped, markup in a label is escaped, an unknown style takes the next unused one, a line with no usable points is not drawn, update() keeps the lines", () => {
+  const lw = fakeLW(), el = chartShell(); lw.LineStyle = {Solid: 0, Dotted: 1, Dashed: 2};
+  withWindow({LightweightCharts: lw}, () => {
+    const L = (label, style, pts) => ({label, style, points: pts === undefined ? pts3 : pts});
+    const m = C.mount(el, {title: "t", lines: [L(EVIL, "wavy"), L("b", "solid"), L("c", "dotted"), L("fourth", "dashed")]});
+    const c = lw.charts[0]; assert.strictEqual(c.series.length, 3); assert.ok(!el.innerHTML.includes("fourth"));
+    assert.ok(!el.innerHTML.includes("<img") && el.innerHTML.includes("&lt;img") && el.box.attrs["aria-label"].includes(EVIL), "the label is escaped in the legend html; in the aria-label (set with setAttribute) it is plain text");
+    assert.strictEqual(c.series[0].o.lineStyle, 2, "an unknown style takes the next unused one (solid and dotted are taken by the others, so dashed)");
+    m.update(); assert.strictEqual(lw.charts[1].series.length, 3, "update() with nothing new redraws the same lines");
+    const e3 = chartShell(); const m2 = C.mount(e3, {title: "t", lines: [L("a", "solid", [{t: "x", v: NaN}]), L("b", "solid")]}); assert.strictEqual(lw.charts[2].series.length, 1, "the empty line is not drawn");
+    assert.strictEqual((e3.innerHTML.match(/class="legend-item"/g) || []).length, 2, "but it stays in the legend"); m2.destroy();
+  });
+});
+check("chart mount: lines: a line with no usable points stays in the legend and the aria-label as No data to chart, keeps its own colour slot and style, and is not drawn", () => {
+  const lw = fakeLW(), el = chartShell(); lw.LineStyle = {Solid: 0, Dotted: 1, Dashed: 2};
+  withWindow({LightweightCharts: lw}, () => {
+    const empty = [{t: "x", v: NaN}];
+    C.mount(el, {title: "t", lines: [{label: "First", style: "solid", points: pts3}, {label: "Middle", style: "dashed", points: empty}, {label: "Last", style: "dotted", points: pts3}]});
+    const c = lw.charts[0]; assert.strictEqual(c.series.length, 2);
+    assert.deepStrictEqual(c.series.map((x) => x.o.color), ["#7AD7EE", "#E6F0F4"], "the third line keeps the third colour, not the second");
+    assert.deepStrictEqual(c.series.map((x) => x.o.lineStyle), [0, 1]);
+    assert.deepStrictEqual([...el.innerHTML.matchAll(/data-i="(\d)" data-style="(\w+)"/g)].map((m) => m[1] + m[2]), ["0solid", "1dashed", "2dotted"]);
+    assert.ok(el.innerHTML.includes(">Middle<"));
+    assert.ok(el.box.attrs["aria-label"].includes("Middle (dashed line): No data to chart"), el.box.attrs["aria-label"]);
+    const e2 = chartShell(); C.mount(e2, {title: "t", lines: [{label: "A", points: empty}, {label: "B", points: []}]});
+    assert.strictEqual(lw.charts.length, 1, "every line empty: nothing drawn"); assert.ok("data-empty" in e2.box.attrs && e2.box.innerHTML.includes("No data to chart"));
+    assert.ok(e2.innerHTML.includes(">A<") && e2.innerHTML.includes(">B<"), "the legend still names each line");
+  });
+});
+check("chart mount: lines: no two lines share a style; a missing, unknown or repeated style takes the next unused of solid, dashed, dotted", () => {
+  const lw = fakeLW(); lw.LineStyle = {Solid: 0, Dotted: 1, Dashed: 2};
+  const styles = (specs) => withWindow({LightweightCharts: lw}, () => { const el = chartShell(); C.mount(el, {title: "t", lines: specs.map((st, i) => ({label: "L" + i, points: pts3, style: st}))}); return [...el.innerHTML.matchAll(/data-style="(\w+)"/g)].map((m) => m[1]); });
+  assert.deepStrictEqual(styles(["solid", "solid", "solid"]), ["solid", "dashed", "dotted"]);
+  assert.deepStrictEqual(styles([undefined, undefined, undefined]), ["solid", "dashed", "dotted"]);
+  assert.deepStrictEqual(styles(["wavy", "dashed", "dashed"]), ["solid", "dashed", "dotted"]);
+  assert.deepStrictEqual(styles(["dotted", "dotted"]), ["dotted", "solid"]);
+  assert.deepStrictEqual(styles([undefined, "solid"]), ["dashed", "solid"], "an explicit style is honoured before a missing one is filled in");
+  for (const sp of [["dashed", "dashed"], ["x", "x", "x"], [null, "dotted", "dotted"]]) assert.strictEqual(new Set(styles(sp)).size, sp.length, JSON.stringify(sp));
+});
+check("chart mount: update(null, null, lines) keeps the pressed range button; on a panel mounted without lines the third argument does nothing", () => {
+  const lw = fakeLW(), el = chartShell(); lw.LineStyle = {Solid: 0, Dotted: 1, Dashed: 2};
+  const L = (n) => ({label: n, points: pts3, style: "solid"});
+  withWindow({LightweightCharts: lw}, () => {
+    const m = C.mount(el, {title: "t", ranges: ["1W", "1M"], range: "1M", lines: [L("a")]});
+    const pressed = () => [...el.innerHTML.matchAll(/data-range="([^"]*)"[^>]*aria-pressed="(\w+)"/g)].map((x) => x[1] + ":" + x[2]);
+    assert.deepStrictEqual(pressed(), ["1W:false", "1M:true"]);
+    el.fire("click", {closest: () => ({getAttribute: () => "1W"})});
+    m.update(null, null, [L("b"), L("c")]);
+    assert.deepStrictEqual(pressed(), ["1W:true", "1M:false"], el.innerHTML);
+    assert.ok(el.innerHTML.includes(">b<") && el.innerHTML.includes(">c<") && !el.innerHTML.includes(">a<"));
+    const e2 = chartShell(), m2 = C.mount(e2, {title: "t", points: pts3}); const n = lw.charts.length;
+    m2.update(null, null, [L("z")]); assert.ok(!e2.innerHTML.includes("chart-legend"), "no lines on a panel mounted without them");
+  });
+});
+check("chart mount: lines: [] reads No data to chart; without `lines` nothing changes (one legend-free line)", () => {
+  const lw = fakeLW(), el = chartShell();
+  withWindow({LightweightCharts: lw}, () => {
+    C.mount(el, {title: "t", lines: [], points: pts3}); assert.ok("data-empty" in el.box.attrs); assert.ok(el.box.innerHTML.includes("No data to chart")); assert.strictEqual(lw.charts.length, 0);
+    const e2 = chartShell(); C.mount(e2, {title: "t", points: pts3}); assert.ok(!e2.innerHTML.includes("chart-legend")); assert.strictEqual(lw.charts[0].series.length, 1);
   });
 });
 check("chart mount: an empty chart is a compact message (data-empty), a drawn one is not", () => {
@@ -1338,7 +1425,7 @@ check("section: a hostile id becomes section, a good id reaches the retry button
   assert.ok(!Sect.html({id: "x", title: "T", state: "ready", body: "", retry: true}).includes("<button"));
 });
 check("section: freshness appears when given and bad arguments do not throw", () => {
-  const h = Sect.html({id: "x", title: "T", state: "ready", body: "", freshness: {state: "stale", asOf: "2026-12-14T09:00:00+05:30", why: "saved copy"}});
+  const h = Sect.html({id: "x", title: "T", state: "ready", body: "", freshness: {state: "stale", asOf: "2026-12-14T09:00:00+05:30", now: null, why: "saved copy"}});
   assert.ok(h.includes("Stale · from") && h.includes("saved copy"));
   assert.ok(!Sect.html({id: "x", title: "T", state: "ready", body: ""}).includes("freshness"));
   assert.ok(Sect.html({id: "x", title: "T", state: "loading", freshness: {state: "fresh"}}).includes("Time not verified"));
@@ -1411,7 +1498,7 @@ check("chart panel: the attribution stays, its link is taken out of the Tab orde
   el.box.querySelectorAll = (sel) => (sel === "a" ? anchors : []);
   global.window = {LightweightCharts: {createChart: () => ({addSeries: () => ({setData() {}}), timeScale: () => ({fitContent() {}}), remove() {}}), LineSeries: {}, AreaSeries: {}, ColorType: {Solid: "s"}}};
   try { C.mount(el, {points: [{t: "2026-12-01", v: 1}, {t: "2026-12-02", v: 2}]}); } finally { delete global.window; }
-  assert.ok(anchors.every((a) => a.attrs.tabindex === "-1" && a.attrs.rel === "noopener noreferrer"), "an outside link carries rel noopener noreferrer"); assert.ok(/attributionLogo: true/.test(require("fs").readFileSync(path.join(dir, "chart-panel.js"), "utf8")));
+  assert.ok(anchors.every((a) => a.attrs.tabindex === "-1" && a.attrs.rel === "noopener noreferrer"), "an outside link carries rel noopener noreferrer"); assert.ok(/attributionLogo: o\.attribution !== false/.test(require("fs").readFileSync(path.join(dir, "chart-panel.js"), "utf8")));
 });
 check("icons: a fixed map, aria-hidden, currentColor, and an unknown key draws nothing", () => {
   const I = require(path.join(dir, "icons.js"));
@@ -1437,7 +1524,7 @@ check("metric card: the sub-line may wrap only between its dot-separated parts, 
   assert.ok(Card.html({label: "L", value: 1, sub: "<i> · x"}).includes('<span class="nb">&lt;i&gt;</span>') && !Card.html({label: "L", value: 1, sub: ""}).includes("metric-sub"));
 });
 check("analysis card: compact keeps the five things apart, shows the call as a badge, and leaves the default alone", () => {
-  const o = {symbol: "SAMPLE-A", reason: "why", call: "Buy", confidence: undefined, filters: null, permission: "Needs your approval", order: "No order linked", asOf: "2026-12-15T05:00:00+00:00"};
+  const o = {symbol: "SAMPLE-A", reason: "why", call: "Buy", confidence: undefined, filters: null, permission: "Needs your approval", order: "No order linked", asOf: "2026-12-15T05:00:00+00:00", now: null};
   const c = Ana.html({...o, compact: true});
   assert.ok(c.includes("analysis-compact") && /<span class="badge" data-kind="ok">Buy<\/span>/.test(c) && c.includes("Not supplied") && c.includes("Buy filters") && c.includes("Not available") && c.includes("Needs your approval") && c.includes("No order linked"));
   assert.ok(!c.includes("Claude's call")); assert.ok(/data-kind="bad">Sell</.test(Ana.html({...o, call: "Sell", compact: true}))); assert.ok(/data-kind="muted">Hold</.test(Ana.html({...o, call: "Hold", compact: true})));
@@ -1498,6 +1585,35 @@ acheck("drawer: scroll lock is put back to what it was, however the drawer close
     const doc = domFake(); doc.body.style = {overflow: before}; const d = Drawer.open({title: "t", html: ""}); assert.strictEqual(doc.body.style.overflow, "hidden"); Drawer.closeOpen(); assert.strictEqual(doc.body.style.overflow, before); d.close(); assert.strictEqual(doc.body.style.overflow, before);
   }
   const doc = domFake(); doc.body.style = {overflow: "auto"}; Drawer.open({title: "a", html: ""}); const b = Drawer.open({title: "b", html: ""}); assert.strictEqual(doc.body.style.overflow, "hidden"); b.close(); assert.strictEqual(doc.body.style.overflow, "auto", "the second drawer saved what the page had, not the first drawer's lock");
+});
+
+check("ist never reads the real clock: with no clock (none, null or not a time) it gives the full date, whatever today is; with the page's clock it is relative to it", () => {
+  const t = "2026-12-14T13:42:00+05:30";
+  for (const none of [null, NaN, {}, true]) assert.strictEqual(F.ist(t, none), "14 Dec 2026, 13:42 IST", String(none));
+  assert.throws(() => F.ist(t), /no clock/, "a missing clock fails under the harness"); assert.throws(() => F.ist(t, undefined), /no clock/); F.requireClock(false); assert.strictEqual(F.ist(t), "14 Dec 2026, 13:42 IST", "outside the harness a missing clock still never reads the real clock"); F.requireClock(true);
+  assert.strictEqual(F.ist(t, Date.UTC(2026, 11, 14, 9, 0)), "13:42 IST"); assert.strictEqual(F.ist(t, Date.UTC(2031, 0, 5, 9, 0)), "14 Dec 2026, 13:42 IST", "another day is judged by the clock given");
+  const real = Date.now; Date.now = () => { throw new Error("the real clock was read"); };
+  const RealDate = global.Date; global.Date = class extends RealDate { constructor(...a) { if (!a.length) throw new Error("the real clock was read"); super(...a); } static now() { throw new Error("the real clock was read"); } };
+  try { assert.strictEqual(F.ist(t, null), "14 Dec 2026, 13:42 IST"); } finally { global.Date = RealDate; Date.now = real; }
+});
+check("a missing clock fails the harness in the components that format a time; null is the only way to say there is none", () => {
+  const at = "2026-12-14T13:42:00+05:30";
+  assert.throws(() => Fresh.html({state: "fresh", asOf: at}), /no clock/); assert.throws(() => Fresh.html({state: "stale", asOf: at}), /no clock/);
+  assert.throws(() => Ana.html({symbol: "S", asOf: at}), /no clock/); assert.throws(() => Ana.html({symbol: "S", asOf: at, compact: true}), /no clock/);
+  assert.throws(() => Sect.html({id: "x", title: "T", state: "ready", body: "", freshness: {state: "fresh", asOf: at}}), /no clock/);
+  assert.ok(Ana.html({symbol: "S", asOf: at, now: null}).includes("As of 14 Dec 2026, 13:42 IST")); assert.ok(Ana.html({symbol: "S", asOf: at, now: Date.UTC(2026, 11, 14, 9, 0)}).includes("As of 13:42 IST"));
+  assert.doesNotThrow(() => Fresh.html({state: "unknown"})); assert.doesNotThrow(() => Fresh.html({state: "fresh", asOf: "junk"}));   // no time to format: no clock needed
+});
+check("freshness: without the page's clock the time carries its date; with it, the clock decides", () => {
+  const at = "2026-12-14T13:42:00+05:30";
+  assert.ok(Fresh.html({state: "fresh", asOf: at, now: null}).includes("Fresh · as of 14 Dec 2026, 13:42 IST")); assert.ok(Fresh.html({state: "stale", asOf: at, now: null}).includes("Stale · from 14 Dec 2026, 13:42 IST"));
+  assert.ok(Fresh.html({state: "fresh", asOf: at, now: Date.UTC(2026, 11, 14, 9, 0)}).includes("Fresh · as of 13:42 IST"));
+});
+
+check("format: day is the one calendar-day formatter (a real day or null), MONTHS the one month list", () => {
+  assert.strictEqual(F.day("2026-12-15"), "15 Dec 2026"); assert.strictEqual(F.day("2026-01-05T10:00:00+05:30"), "5 Jan 2026"); assert.strictEqual(F.day("2028-02-29"), "29 Feb 2028");
+  for (const bad of ["2026-02-30", "2026-13-01", "2026-00-10", "15 Dec 2026", "", null, undefined, 5, {}, "2026-12"]) assert.strictEqual(F.day(bad), null, String(bad));
+  assert.deepStrictEqual(F.MONTHS, ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]);
 });
 
 (async () => {

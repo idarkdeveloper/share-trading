@@ -135,7 +135,7 @@
     var pl = noneWorth ? {text: NA, tone: "none"} : F.signed(d.pl, "inr"), pct = noneWorth ? {text: NA} : F.signed(d.pl_pct, "pct");
 
     var value = {label: "Value of holdings", icon: "value", value: noneWorth ? NA : F.inr(d.value), tone: "none", sub: HT.unpricedSub(unpriced),
-      freshness: fresh.state === "stale" ? {state: "stale", asOf: fresh.asOf} : fresh};
+      freshness: fresh.state === "stale" ? {state: "stale", asOf: fresh.asOf, now: fresh.now} : fresh};
     var invested = {label: "Invested", icon: "holdings", value: F.inr(d.invested), sub: "what you paid, all holdings", tone: "none"};
     var change = {label: "Profit or loss", icon: "change", value: pl.text, tone: pl.tone, sub: HT.plSub(pl.text, pct.text)};
     var c = HT.cash(d, now), cash = {label: "Cash", icon: "cash", value: c.value, sub: c.sub, tone: "none"};
@@ -238,7 +238,7 @@
   var SAFE_LINK = /^https?:\/\/[A-Za-z0-9][^\s\/?#@]*(?:[\/?#]\S*)?$/i;
   function safeLink(v) { return typeof v === "string" && SAFE_LINK.test(v) ? v : null; }
   function news(raw, now, opts) {
-    now = typeof now === "number" ? now : Date.now();
+    now = typeof now === "number" ? now : null;   // no clock: the full date, never the real one
     var hide = isObj(opts) && opts.hideChange === true;   // the day change compares the holdings price with the previous close: only meaningful on a fresh read
     var d = dataOf(isObj(raw) ? raw.news : null);
     if (!d || !Array.isArray(d.items)) return {state: "error", message: ERROR_TEXT, items: [], note: "", asOf: null};
@@ -278,7 +278,7 @@
   var NEED_PNL = "Import your Groww Stocks P&L report (xlsx) to see this.", NEED_DIV = "Import your Groww Dividend Report (PDF) to see this.";
 
   function reports(raw, now) {
-    now = typeof now === "number" ? now : Date.now();
+    now = typeof now === "number" ? now : null;
     var d = dataOf(isObj(raw) ? raw.reports : null);
     var tile = function (value, sub, tone) { return {label: "Realised profit", icon: "change", value: value, sub: sub, tone: tone || "none"}; };
     if (!d) {

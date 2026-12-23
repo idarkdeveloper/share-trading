@@ -13,6 +13,9 @@
 //    said (or Unknown) and never a fresh Place button;
 //  - the words REAL and Practice, the buttons' labels and their reasons come from the model, never from this file.
 // Engine text is escaped by every draw function. create(deps) is for tests; the browser registers one instance as "deals".
+// While Practice is the account shown (deps.account() says "practice") the approvals section and the order history are NOT drawn: they are the real agent's, and an approval can
+// place a real order, so under the PRACTICE badge there is no Review, Place or Reject to press, no approvals read, no timer and no dialog. One line says so and leads to the Live
+// view; the disclosed deals and the two books (market and research data, the same in both accounts) are drawn as in Live. In Live nothing differs.
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
@@ -23,6 +26,9 @@
   var SLOTS = ["dl-approvals", "dl-orders", "dl-deals", "dl-insider", "dl-funds"];   // the four after the first are drawn by deals-sections.js
   var UNKNOWN_GONE_MS = 300000, STATE_MAX_AGE_MS = 60000, STATE_POLL_MAX_AGE_MS = 20000, UNKNOWN_FAST_MS = 120000, TICK_MS = 5000, SLOW_EVERY = 4;   // a redraw every 5 seconds from what is held; a new read every 20 seconds, every 5 while an order is being placed
   var ID_RE = /^[0-9a-f]{12}$/;
+  var PRACTICE = "practice", SHARED_SLOTS = ["dl-deals", "dl-insider", "dl-funds"];
+  var LIVE_ONLY_NOTE = "Live only: offers waiting for your approval and the order history belong to your real Groww account, so they are not shown in the Practice view.";
+  var LIVE_LINK = "Open them in the Live view", PRACTICE_ORDERS = "The practice account's own orders are on the ", SHARED_NOTE = "Disclosed deals and the two books below are the same in Live and Practice.";
   var SENT = "This page has already sent this order. It is not sent again unless the engine refused it and the offers read again still show it waiting.";
   var BUSY_FLOW = "Another order is being confirmed or sent. Wait for it.";
   var BUSY_DIALOG = "A confirmation is open. Close it first.";
@@ -290,7 +296,7 @@
       Object.keys(rec.unknown).forEach(function (id) {
         var u = rec.unknownAt[id];
         if (!u || !(u.n <= mark)) return;
-        var st = inRecent[id], final = inOpen[id] !== true && (st === "done" || st === "failed" || st === "rejected" || st === "expired");
+        var st = inRecent[id], final = inOpen[id] !== true && (st === "done" || st === "failed" || st === "rejected" || st === "expired" || st === "unknown");
         var gone = inOpen[id] !== true && !Object.prototype.hasOwnProperty.call(inRecent, id) && typeof rec.expiry[id] === "number" && isFinite(t) && t > rec.expiry[id] + UNKNOWN_GONE_MS;
         if (final || gone) { delete rec.unknown[id]; delete rec.unknownAt[id]; delete rec.results[id]; }
       });
@@ -490,6 +496,7 @@
 
     function render(el) {
       teardown();
+      if (typeof deps.account === "function" && deps.account() === PRACTICE) return renderPractice(el);
       alive = true; root = el; raw = null; readAt = null; lastHtml = null; ticks = 0; cancelWhy = null; seq++;
       pollLoader = deps.Loader.create(); flowLoader = deps.Loader.create();
       el.innerHTML = '<div class="dl-page">' + SLOTS.map(function (s) { return '<div data-slot="' + s + '"></div>'; }).join("") + "</div>";
@@ -516,6 +523,14 @@
       return load();
     }
 
+    // The Practice view: nothing of the approvals is drawn, read or wired. The page stays "not alive", so no draw, load, tick or shell repaint of the approvals part can run.
+    function renderPractice(el) {
+      el.innerHTML = '<div class="dl-page" data-account="practice"><p class="practice-notice dl-liveonly">' + F.esc(LIVE_ONLY_NOTE) + ' <a href="#deals?account=live">' + F.esc(LIVE_LINK) + "</a>. " +
+        F.esc(PRACTICE_ORDERS) + '<a href="#portfolio">Portfolio</a> page. ' + F.esc(SHARED_NOTE) + "</p>" + SHARED_SLOTS.map(function (s) { return '<div data-slot="' + s + '"></div>'; }).join("") + "</div>";
+      if (deps.Sections && typeof deps.Sections.mount === "function") { try { sections = deps.Sections.mount(el, {win: deps.win, doc: deps.doc, history: deps.history, now: deps.now, setInterval: deps.setInterval, clearInterval: deps.clearInterval, orders: false}); } catch (e) { sections = null; } }
+      return Promise.resolve();
+    }
+
     return {render: render, leave: teardown};
   }
 
@@ -527,7 +542,7 @@
     var I = window.IDEV;
     if (I.App && I.ApprovalsService && I.MarketService && I.Loader && I.ApprovalsModel && I.ConfirmationDialog && I.Toast) {
       I.App.register("deals", create({Approvals: I.ApprovalsService, Market: I.MarketService, Loader: I.Loader, ApprovalsModel: I.ApprovalsModel, State: function (o) { return I.App.state(o); }, Dialog: I.ConfirmationDialog, Toast: I.Toast, Sections: I.DealsSections,
-        Shell: {view: function () { return I.App.shellView(); }, subscribe: function (f) { return I.App.onShellView(f); }, setOffers: function (n) { I.App.setPageOffers(n); }}, doc: document, win: window, history: window.history, now: function () { return Date.now(); },
+        Shell: {view: function () { return I.App.shellView(); }, subscribe: function (f) { return I.App.onShellView(f); }, setOffers: function (n) { I.App.setPageOffers(n); }}, doc: document, win: window, history: window.history, now: function () { return Date.now(); }, account: function () { return I.App.account(); },
         setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }}));
     }
   }

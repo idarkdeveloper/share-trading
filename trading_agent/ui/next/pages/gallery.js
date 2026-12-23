@@ -112,7 +112,7 @@
       section("risk", "Risk panel", risk) +
       section("empty", "Empty states", '<div class="gallery-grid">' + empties + "</div>") +
       section("table", "Filter bar and a wide table", '<div id="g-filters"></div><div id="g-table"></div><div id="g-table-empty"></div>') +
-      section("chart", "Chart panel", '<div id="g-chart"></div><div id="g-chart-empty"></div>') +
+      section("chart", "Chart panel", '<div id="g-chart"></div><div id="g-chart-lines"></div><div id="g-chart-empty"></div>') +
       section("bars", "Bar lists", bars) +
       section("spark", "Sparklines", sparks) +
       section("sections", "Sections", sections) +
@@ -139,6 +139,10 @@
     var panel = Chart.mount($("g-chart"), {title: "Sample value (invented)", points: points, ranges: ["1W", "2W", "1M"], range: "1M",
       onRange: function (r) { panel.update(points.slice(-({"1W": 7, "2W": 14, "1M": 30}[r] || 30))); }});
     mounts.push(panel);
+    mounts.push(Chart.mount($("g-chart-lines"), {title: "Three named lines (invented)", attribution: false, lines: [
+      {label: "Sample start", style: "dashed", points: points.map(function (p) { return {t: p.t, v: 1000}; })},
+      {label: "Sample investor one", style: "solid", points: points},
+      {label: "Sample investor two", style: "dotted", points: points.map(function (p, i) { return {t: p.t, v: p.v * 0.97 + (i % 5)}; })}]}));
     mounts.push(Chart.mount($("g-chart-empty"), {title: "A chart with no data", points: [], ranges: [], range: null}));
 
     function say(text, tone) { Toast.show(text, tone); }

@@ -11,11 +11,16 @@ Design: `docs/superpowers/specs/2026-12-14-idev25-rebuild-design.md` (approved b
 | 4 | [Android app, stop and approve](2026-12-14-rebuild-4-android-stop-approve.md) | Written | Stages 2 and 3 | The owner's Windows PC and phone |
 | 5 | [Laptop: Overview and Portfolio](2026-12-15-rebuild-5-overview-portfolio.md) | Built; the owner approved the pages (2026-12-15) | Stages 0 and 1 | Cloud session |
 | 6 | [Laptop: Deals and orders, AI research](2026-12-15-rebuild-6-deals-orders-research.md) | Built; the owner approved the pages (2026-12-15) | Stages 0 and 1 | Cloud session |
-| 7 | [Laptop: Strategy lab](2026-12-16-rebuild-7-strategy-lab.md) | Written | Stages 0 and 1 | Cloud session |
-| 8 | Laptop: Replay and Screener in the new shell | Not written | Stages 0 and 1 | Cloud session |
-| 9 | Laptop: System health and Settings | Not written | Stages 0 and 1 | Cloud session |
-| 9b | Laptop: the practice side, the Ask bar, dismiss and restore, the rest of the stock page | Not written | Stages 6 and 9 | Cloud session |
+| 7 | [Laptop: Strategy lab](2026-12-16-rebuild-7-strategy-lab.md) | Built; the owner approved the page (2026-12-16). Read-only: the Run buttons for the four research tools are a separate step to build before stage 10 (the owner's decision, 2026-12-16) | Stages 0 and 1 | Cloud session |
+| 8a | [Laptop: Replay in the new shell](2026-12-16-rebuild-8-replay.md) | Built; the owner approved the page (2026-12-21). Replay POSTs on their own frozen list of seven (owner decision D1, 2026-12-16); Ask Claude behind a paid-call confirmation (D3); browser check `--stage8`, 27 pictures in `docs/design/rebuild/stage8/` | Stages 0 and 1 | Cloud session |
+| 8b | [Laptop: Screener in the new shell](2026-12-18-rebuild-8b-screener.md) | Built; the owner approved the page (2026-12-19), after the followed-investors list and preset were removed and the phone layout fixed. Read only: no new sending addresses (owner decision D1, 2026-12-18); big lists on a press (D2); browser check --stage8b, 32 pictures in docs/design/rebuild/stage8b/ | Stages 0, 1, 8a | Cloud session |
+| 9 | [Laptop: System health and Settings](2026-12-19-rebuild-9-health-settings.md) | Built; the owner approved the pages (2026-12-21). Settings on a third frozen list of seven sending addresses; the real-order controls on their own cards with today's words; while stopped no Enable, raise, automatic trading or safeguard off (D1, 2026-12-19); OFF for a safeguard off (D3); browser checks --stage9 and --stage9s | Stages 0 and 1 | Cloud session |
+| 9b | [Laptop: the practice side, the Ask bar, dismiss and restore, the rest of the stock page](2026-12-22-rebuild-9b-practice-side.md) | Part 1 (the practice side): Built (2026-12-22); not approved, the owner has not looked at it yet (`docs/design/rebuild/stage9b/`). Part 2 (dismiss and restore, the paper order of a card, the hand-offs, position size and trade cost): Built (2026-12-23), not approved, the owner has not looked at it yet ([plan](2026-12-22-rebuild-9b-part2-dismiss-handoffs.md), `docs/design/rebuild/stage9b-2/`); Part 3 (search, Ask and voice): Built (2026-12-23), not approved, the owner has not looked at it yet ([plan](2026-12-23-rebuild-9b-part3-search-ask-voice.md), `docs/design/rebuild/stage9b-3/`); its three decisions were answered by the owner on 2026-12-23 (voice: both; search: shares and pages; Ask follows the Practice view). Part 4 not planned | Stages 6 and 9 | Cloud session |
 | 10 | Swap, then remove the old dashboard | Not written | Stages 5 to 9 | Cloud session; the owner runs the server steps |
+
+Stage 9, decided by the owner on 2026-12-19 (plan decisions D8, D9, D10; safety rules S51, S63, S65): Stop cancels a waiting raise of the approvals budget or per-order limit; a pre-market failure file that cannot be read blocks buys; a Groww login log that cannot be read stops token requests. One question about stage 9 is still open: a pre-market run whose steps were all skipped still counts as a pass for the buy block.
+
+The phone's system feed now carries the health statuses `unknown` and `unreadable` and the engine's `needs_you` count (stage 9 Part A; a test shows they pass through the feed's scrubber). The Android app is not in this repository, so how it shows them has not been checked.
 
 ## Why stages 5 to 10 have no plan yet
 
@@ -102,10 +107,10 @@ Stage 6 left these out. They are built in stage 9b, before the old dashboard is 
 - **Dismiss and Restore** of a recommendation.
 - **Paper buy and look-up hand-offs** (from a look-up or a card to a practice order).
 - **Stock-page parts:** financials, shareholding, technicals, similar stocks, the NSE/BSE switch, and foreign look-ups (US, UK, Japan).
+- **Strategy lab, left out of stage 7 (2026-12-16):** the Monte Carlo fan chart (the engine already supplies `monte_carlo.fan`; it needs a multi-band chart component; the loss-limit share would need an engine change) and Export JSON / Open in Screener (the plan's owner decision 3; the Screener has the factor-screen preset). The owner decides where each goes before stage 10.
 
 ## Engine changes the owner asked for outside the stages
 
 - **2026-12-15: a Groww timeout while placing is recorded as "check Groww", not "NOT placed".** Today the engine marks any error from the place
-  call as failed and says the order was not placed, although a request that timed out may have reached Groww. Planned as its own small,
-  separately reviewed change (plan to be written). The owner has not asked for the other engine change raised with it (a two-minute limit on
+  call as failed and says the order was not placed, although a request that timed out may have reached Groww. Plan: [2026-12-16-engine-place-outcome-unknown.md](2026-12-16-engine-place-outcome-unknown.md), approved by the owner on 2026-12-16; built (engine tasks 1 to 5, reviewed); the runbook (section 8, "If an order's outcome is not known") says what to do, and its "Before relying on this" list must be done once with one real order before real approvals are switched on. The owner has not asked for the other engine change raised with it (a two-minute limit on
   the age of a review, enforced by the engine).

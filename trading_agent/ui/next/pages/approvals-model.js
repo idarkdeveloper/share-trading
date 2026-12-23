@@ -21,6 +21,8 @@
   var REVIEW_MAX_AGE_MS = 120000;
   var has = Object.prototype.hasOwnProperty;
   var ID_RE = /^[0-9a-f]{12}$/, CODE_RE = /^[0-9A-F]{4}$/;
+  var LATE_FOUND = "Found at Groww after it was marked not placed. Check Groww now.";   // live_offers._finish: the order was found after the owner marked it not placed
+  var OUTCOME_NOT_KNOWN = "This offer's order may have reached Groww and its outcome is not known. Check Groww.";   // live_offers.UNKNOWN_SENTENCE
   var EXCEPTION_WORDS = /^(?=[^:\s]*[a-z])[A-Za-z_][\w.]*: /;
   var BUDGET_NOTE = "Change the budget and the per-order limit on the current dashboard.";
   var SCORECARD_NOTE = "Switching real orders on stays on the current dashboard.";
@@ -59,18 +61,20 @@
   // ---- what the engine's order states read as ----------------------------------------------------------------------------------
   function orderStatus(o) {
     var st = o.status;
+    var late = (st === "placed" || st === "done") && o.error === LATE_FOUND ? ". " + o.error : "";   // the engine's note on an order found at Groww after it was marked not placed
     if (st === "pending") return {word: "Awaiting approval", tone: "warning"};
     if (st === "executing") return {word: "Submitted: placing", tone: "warning"};
-    if (st === "placed") return {word: "Submitted: placed, not filled yet", tone: "warning"};
+    if (st === "placed") return {word: "Submitted: placed, not filled yet" + late, tone: "warning"};
     if (st === "done") {
       if (isNum(o.filled) && o.filled > 0) {
         var w = "Confirmed: filled " + F.number(o.filled) + " × " + F.inr(o.fill_price);
         if (isNum(o.qty) && o.filled < o.qty) w += " (part: " + F.number(o.filled) + " of " + F.number(o.qty) + ")";
-        return {word: w, tone: "profit"};
+        return {word: w + late, tone: late ? "warning" : "profit"};
       }
-      return {word: "Submitted: placed but nothing filled", tone: "warning"};
+      return {word: "Submitted: placed but nothing filled" + late, tone: "warning"};
     }
     if (st === "failed") return {word: (o.mode === "dry" ? "Not placed in the practice account" : "Rejected by the broker: NOT placed") + (text(o.error) ? ". " + o.error : ""), tone: "loss"};   // failed: the order was not placed (live_offers._place)
+    if (st === "unknown") return {word: "Outcome not known: check Groww" + (text(o.error) ? ". " + o.error : ""), tone: "warning"};   // the order may have reached Groww (live_offers._place): never worded as placed or as not placed
     if (st === "rejected") return {word: "Rejected: nothing placed", tone: "none"};
     if (st === "expired") return {word: "Expired: nothing placed", tone: "none"};
     return {word: "Unknown: " + (text(st) || NA), tone: "warning"};
@@ -108,10 +112,14 @@
     var s = st.settings;
     if (!(isObj(s) && typeof s.real_orders_persisted === "boolean" && typeof s.auto_trade_persisted === "boolean" && has.call(st, "halt") && st.halt === null)) return NO_STATE;
     if (st.page !== "live") return "Approvals are on the Live page only. Review and Place are off.";
+    if (typeof ap.approvals_error === "string" && ap.approvals_error) return ap.approvals_error;   // a money file cannot be read: the engine's own sentence
     var auto = "AUTO_TRADE is on. Approvals do not work while the agent places orders itself; Review and Place are off.";
     if (ap.auto_trade === true) return auto;
     if (ap.auto_trade !== false) return "It is not known whether AUTO_TRADE is on, so Review and Place are off.";
     if (s.auto_trade_persisted === true || (has.call(s, "auto_trade") && s.auto_trade !== false)) return auto;
+    if (s.auto_trade_mixed === true) return "The saved AUTO_TRADE lines disagree, so automatic trading may be on for the agent; Review and Place are off.";   // the engine says so: treated as automatic
+    // null = the engine could not read the saved .env: treated like mixed, for safety. A MISSING field is not (Deals fixtures from before the field exist say nothing).
+    if (s.auto_trade_mixed === null) return "The saved .env could not be read, so it is not known whether automatic trading is on; Review and Place are off.";
     if (ap.mode === "live") {
       if (ap.live_orders_flag !== true || ap.live_enabled !== true) return "Real orders are not switched on at the engine, so Review and Place are off.";
     } else if (ap.mode !== "dry") return "The engine's approval mode is not known, so Review and Place are off.";
@@ -171,6 +179,7 @@
     var real = realOffer(o, ctx.mode), v = verdict(entry, o, ctx.mode);
 
     var why = ctx.blocked;                                                   // the reasons Review and Place are off, first match wins
+    if (!why && ctx.buysOff && o.side === "buy") why = ctx.buysOff;           // a damaged budget or day-brake file: buys are off, sells are not
     if (!why && !ctx.clock) why = NO_CLOCK;
     if (!why && unknown) why = UNKNOWN;
     if (!why && busy) why = BUSY;
@@ -281,6 +290,7 @@
       ap.recent.some(function (r) { return r.status === "executing"; });   // an order is being placed or its result is not known: no second one
     var ctx = {now: now, clock: clockOk(now), mode: ap.mode, blocked: badLocal ? BAD_LOCAL : blockedReason(sr, ap, local), badLocal: badLocal, approving: approving, busy: busy,
       unknown: unknownMap, reviews: plain(local.reviews) ? local.reviews : {}};
+    ctx.buysOff = typeof ap.buys_off === "string" && ap.buys_off ? ap.buys_off : null;
     var offers = ap.open.map(function (o) { try { return offerView(o, ctx); } catch (e) { return closedOffer(o); } });
     return {state: "ready", mode: ap.mode === "dry" ? MODE_DRY : MODE_REAL, blocked: ctx.blocked, budget: budgetRows(ap, now), budgetNote: BUDGET_NOTE, offers: offers,
       noOffers: offers.length === 0 ? "No offer is waiting for your approval." : null,
@@ -352,7 +362,8 @@
           // The engine turns an exception raised after the order was claimed into a 400 worded "<ExceptionName>: message" (live_approval.api_approve);
           // none of its own refusal sentences starts that way, so such a 400 may be an order that went: Unknown. An all-capitals first word
           // (a stock symbol, GROWW_DDPI_CONFIRMED) or one with a space or hyphen before the colon is not an exception name.
-          if (EXCEPTION_WORDS.test(msg)) {
+          if (msg === OUTCOME_NOT_KNOWN) return {kind: "unknown", text: "Outcome not known: check Groww. " + msg, tone: "warning"};   // a second Place on an offer the engine holds as unknown
+                    if (EXCEPTION_WORDS.test(msg)) {
             var shownMsg = msg.replace(/[:\s]+$/, "");   // an exception with no message ends "Name: ": drop the dangling colon
             return {kind: "unknown", text: "The engine hit an error while handling this order: " + shownMsg + ". " + went + " This page is checking the offer and will not send it again.", tone: "warning"};
           }
@@ -369,6 +380,7 @@
         if (o.status === "done") kind = "done";
         else if (o.status === "placed" || o.status === "executing") kind = "placing";
         else if (o.status === "failed" || o.status === "rejected" || o.status === "expired") kind = "refused";
+        else if (o.status === "unknown") kind = "unknown";   // the engine's own "outcome not known": its words, never "placed" and never "refused"
         else return UNKNOWN_OUT;
         return {kind: kind, text: st.word, tone: st.tone};
       }

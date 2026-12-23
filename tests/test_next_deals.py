@@ -5,6 +5,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from tests.next_fixture_compare import assert_same
+
 import pytest
 
 HERE = Path(__file__).parent
@@ -20,7 +22,7 @@ def test_deals_services_in_node_harness(tz):
     assert r.returncode == 0, r.stderr + r.stdout
     out = json.loads(r.stdout)
     assert out["failures"] == [], out["failures"]
-    assert out["n"] >= 8
+    assert out["n"] >= 180
 
 
 # ---- the approvals fixtures (stage 6, task 2): built by the engine's own code, and checked against it -------------------------------
@@ -36,7 +38,7 @@ def test_deals_approvals_fixture_is_what_the_engine_builds(tmp_path):
     """The saved file is rebuilt from live_offers.Approvals and live_approval's own API functions over invented input, to the last digit."""
     from tests import next_deals_answers as built
     want = built.build(tmp_path)["deals-approvals"]
-    assert _fx() == json.loads(json.dumps(want))
+    assert_same(_fx(), json.loads(json.dumps(want)))
 
 
 def test_the_approvals_fixture_shapes_are_the_engines_shapes(tmp_path):
@@ -120,14 +122,14 @@ def test_the_order_words_are_the_specs_and_the_engines_statuses_are_all_covered(
     import re
     src = MODEL.read_text(encoding="utf-8")
     for word in ("Awaiting approval", "Pending checks", "Blocked: ", "Submitted: placing", "Submitted: placed, not filled yet", "Confirmed: filled ", "Submitted: placed but nothing filled",
-                 "Rejected by the broker: NOT placed", "Not placed in the practice account", "Rejected: nothing placed", "Expired: nothing placed", "Unknown: ", "Unknown: checking",
+                 "Rejected by the broker: NOT placed", "Not placed in the practice account", "Rejected: nothing placed", "Expired: nothing placed", "Outcome not known: check Groww", "Unknown: ", "Unknown: checking",
                  "The engine did not say whether the order went.", "and in your messages"):
         assert word in src, word
     assert "Telegram" not in src and "No answer from the engine" not in src
     # the engine has no single list of statuses: they are the words assigned to an offer's `status` in live_offers.py
     eng = (HERE.parent / "trading_agent" / "live_offers.py").read_text(encoding="utf-8")
     found = set(re.findall(r'(?:status\s*=\s*|"status":\s*)"(\w+)"', eng)) | set(re.findall(r'"done" if .* else "(\w+)"', eng))
-    assert found == {"pending", "executing", "placed", "done", "failed", "rejected", "expired"}, found
+    assert found == {"pending", "executing", "placed", "done", "failed", "rejected", "expired", "unknown"}, found
     for status in found:
         assert re.search(rf'"{status}"', src), status
     assert "Paper trading only" not in src
@@ -139,8 +141,8 @@ def test_every_engine_refusal_of_approve_is_in_the_fixture_and_the_exception_cas
     assert len(refusals) >= 17 and all(v["__error"]["status"] == 400 for v in refusals.values())
     assert len({v["__error"]["message"] for v in refusals.values()}) == len(refusals)
     err = fx["approve_exception"]["__error"]
-    assert err["status"] == 400 and err["message"].startswith("PermissionError: ") and fx["approve_exception_offer"]["status"] == "done"
-    assert fx["approve_exception_offer"]["filled"] == fx["approve_exception_offer"]["qty"]   # the order went, the engine said 400
+    assert err["status"] == 400 and err["message"].startswith("PermissionError: ") and fx["approve_exception_offer"]["status"] == "executing"
+    assert not fx["approve_exception_offer"]["filled"]   # the order went, the one write that records it failed, the engine said 400
     assert [o["status"] for o in fx["executing"]["recent"]] == ["executing"]
     assert fx["approve_halted"]["__error"]["status"] == 403 and fx["approve_halted"]["__error"]["message"].startswith("HALT is set since ")
 

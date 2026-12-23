@@ -6,7 +6,7 @@
   var F = isNode ? require("./format.js") : window.IDEV.Format;
   var Empty = isNode ? require("./empty-state.js") : window.IDEV.EmptyState;
   var TYPES = ["text", "number", "date"], ALIGNS = ["left", "right", "center"];
-  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var MONTHS = F.MONTHS;
   var DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
   var has = Object.prototype.hasOwnProperty;
 
@@ -85,7 +85,7 @@
       return F.shown(out);
     }
     if (t === "number") return F.number(v);
-    if (t === "date") return dayMs(v) !== null ? +v.slice(8) + " " + MONTHS[+v.slice(5, 7) - 1] + " " + v.slice(0, 4) : F.ist(v);
+    if (t === "date") return dayMs(v) !== null ? +v.slice(8) + " " + MONTHS[+v.slice(5, 7) - 1] + " " + v.slice(0, 4) : F.ist(v, null);
     return F.shown(v);
   }
 

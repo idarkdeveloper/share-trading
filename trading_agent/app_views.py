@@ -144,6 +144,55 @@ def _text(v: Any, limit: int = 300) -> str | None:
     return v[:limit] if isinstance(v, str) else None
 
 
+MOOD_TTL_S = 900         # the market mood, like the dashboard's own regime tile
+NEWS_TTL_S = 1800        # holdings news: each read asks every holding's feed, so not often
+MAX_SCREEN_ROWS = 600
+MAX_REPLAYS = 12
+RACE_POINTS = 120        # points of a replay's value curve kept for the phone
+SLOW_TTL_S = 1800        # the sector split and the index closes are read at most this often
+RECORD_TTL_S = 6 * 3600   # scoring every past call is slow and changes once a day
+ANNOUNCEMENTS_TTL_S = 1800   # NSE is asked for a share's announcements at most this often, however often a pass runs
+
+
+def _rows(v: Any, limit: int) -> list[dict[str, Any]]:
+    return [_plain(r) for r in v if isinstance(r, dict)][:limit] if isinstance(v, list) else []
+
+
+def _stock_research(st: Any) -> dict[str, Any]:
+    """The research the dashboard's stock page has already fetched for this share (the day's range, valuation, results,
+    the business, who owns it, the indicators), as plain cleaned values for the phone. Read-only: it adds no request and
+    carries no link. A part the page could not read is simply empty."""
+    if not isinstance(st, dict):
+        return {}
+
+    def part(key: str) -> dict[str, Any]:
+        v = st.get(key)
+        return v if isinstance(v, dict) else {}
+    price, fin, about, sh, week = part("price"), part("financials"), part("about"), part("shareholding"), part("week52")
+    raw_growth = fin.get("growth")
+    growth: dict[str, Any] = raw_growth if isinstance(raw_growth, dict) else {}
+    n = st.get("industry_pe_n")
+    summary = about.get("summary")
+    out = _scrub_tree({
+        "day": {"open": _num(price.get("open")), "low": _num(price.get("day_low")), "high": _num(price.get("day_high")),
+                "volume": _num(price.get("volume"))},
+        "week52": {"low": _num(week.get("low")), "high": _num(week.get("high"))},
+        "circuit": _plain(part("circuit")),
+        "fundamentals": _plain(part("fundamentals")),
+        "industry_pe_n": n if isinstance(n, int) and not isinstance(n, bool) else None,
+        "financials": {"quarterly": _rows(fin.get("quarterly"), 8), "yearly": _rows(fin.get("yearly"), 8),
+                       "growth": {k: _plain(growth.get(k)) for k in ("revenue", "profit")}},
+        "about": {"summary": None, "sector": _text(about.get("sector"), 80),
+                  "industry": _text(about.get("industry"), 80), "nse_industry": _text(about.get("nse_industry"), 80)},
+        "shareholding": {"state": _text(sh.get("state"), 20), "quarters": _rows(sh.get("quarters"), 5)},
+        "technicals": _plain(part("technicals")),
+        "source": _text(st.get("source"), 60),
+    })
+    # the business description is long: cleaned like every text, but allowed its length
+    out["about"]["summary"] = _clean_text(summary, limit=2000) if isinstance(summary, str) and summary.strip() else None
+    return out
+
+
 class Views:
     """``app`` is the dashboard's ``ui.App`` (built with ``dotenv=None``) or a stand-in with the same read methods.
     ``dotenv`` is the path of the real ``.env``: it is only read, and only for the two saved flags of the badge.
@@ -153,7 +202,8 @@ class Views:
     answers Stop. A file written by a look-up during a pass is not pruned by that pass."""
 
     FILES = {"mode": app_feed.MODE_FILE, "offers": app_feed.OFFERS_FILE, "ideas": app_feed.IDEAS_FILE,
-             "practice": app_feed.PRACTICE_FILE, "system": app_feed.SYSTEM_FILE, "companies": app_feed.COMPANIES_FILE}
+             "practice": app_feed.PRACTICE_FILE, "system": app_feed.SYSTEM_FILE, "companies": app_feed.COMPANIES_FILE,
+             "replays": app_feed.REPLAYS_FILE}
 
     def __init__(self, settings: Any, app: Any, *, clock: Callable[[], datetime], dotenv: Path | None = None):
         self.settings = settings
@@ -166,6 +216,11 @@ class Views:
         self._lock = threading.Lock()   # guards _looked_up (and so what a pass prunes); never held while a source is read
         self._tl = threading.local()    # per thread: whether it runs a pass, and that pass's offers (api_state)
         self._mode_lock = threading.Lock()   # one writer of mode.json at a time, each reading the kill switch inside the lock
+        self._ann: dict[str, tuple[datetime, list[dict[str, Any]]]] = {}   # share -> (when read, its announcements)
+        self._memo: dict[str, tuple[datetime, Any]] = {}   # a slow read -> (when, its answer): see _cached
+        self._reading: set[str] = set()   # slow reads running on their own thread right now
+        self._context: Any | None = None  # the market-regime reader, built on first use
+        self._spawn: Callable[[Callable[[], None]], None] = lambda fn: threading.Thread(target=fn, daemon=True).start()
 
     # -- helpers --------------------------------------------------------------------------------------------------
     def _app_dir(self) -> Path:
@@ -273,6 +328,10 @@ class Views:
             "remaining": _num(offers.get("remaining")) if on else None,
             "open": [_public_offer(o) for o in offers.get("open") or []] if on else [],
             "recent": [_public_offer(o) for o in offers.get("recent") or []] if on else []}
+        if isinstance(offers.get("approvals_error"), str) and offers["approvals_error"]:   # only when a money file is damaged
+            doc["approvals_error"] = _text(offers["approvals_error"])
+        if isinstance(offers.get("buys_off"), str) and offers["buys_off"]:   # only while a budget or day-brake file is damaged
+            doc["buys_off"] = _text(offers["buys_off"])
         self._put(app_feed.OFFERS_FILE, doc)
         return doc
 
@@ -314,6 +373,146 @@ class Views:
         d["who"] = followed_names(trade.investor, self.settings.investors)
         return d
 
+    def _brief(self) -> dict[str, Any] | None:
+        """What the digest scheduler kept from the last daily emails, cleaned like every text the phone sees: the written
+        summary with which email it topped and who wrote it, and the rule-made parts of the emails' data (the morning's
+        market mood, screen ideas and holdings to watch; the evening's news on your holdings). None when there is
+        nothing. Read-only."""
+        try:
+            raw = json.loads((Path(self.settings.state_dir) / app_feed.BRIEF_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(raw, dict):
+            return None
+        summary, kind = raw.get("summary"), raw.get("kind")
+        has_summary = isinstance(summary, str) and bool(summary.strip())
+        out: dict[str, Any] = {"kind": kind if kind in ("morning", "evening") else None, "day": _text(raw.get("day"), 10),
+                               "writer": _text(raw.get("writer"), 20),
+                               "summary": _clean_text(str(summary), limit=1200) if has_summary else None}
+        for name in ("morning", "evening"):
+            part = raw.get(f"{name}_data")
+            if isinstance(part, dict) and part:
+                out[name] = _scrub_tree(part)
+        return out if has_summary or "morning" in out or "evening" in out else None
+
+    def _cached(self, key: str, ttl_s: float, now: datetime | None, read: Callable[[], Any], *, background: bool = False) -> Any:
+        """``read()``, asked for at most every ``ttl_s`` however often a pass runs. A failed read keeps the last answer
+        (None before the first), so one slow or broken source never empties the phone's page. With ``background`` a
+        read that can take many seconds runs on its own thread and the pass gets the last answer meanwhile, so it
+        never holds up the views the phone approves orders from."""
+        when = now or self.clock()
+        with self._lock:
+            hit = self._memo.get(key)
+            if hit is not None and 0 <= (when - hit[0]).total_seconds() < ttl_s:
+                return hit[1]
+            if background:
+                if key in self._reading:
+                    return hit[1] if hit is not None else None
+                self._reading.add(key)
+
+        def run() -> Any:
+            try:
+                value = read()
+            except _FAILURES as e:
+                log.warning("%s for the phone unavailable (%s)", key, type(e).__name__)
+                return hit[1] if hit is not None else None
+            finally:
+                with self._lock:
+                    self._reading.discard(key)
+            with self._lock:
+                self._memo[key] = (when, value)
+            return value
+        if not background:
+            return run()
+        self._spawn(run)
+        with self._lock:   # a read that finished at once (the tests' own spawn) is already here
+            hit = self._memo.get(key)
+        return hit[1] if hit is not None else None
+
+    def _mood(self) -> dict[str, Any] | None:
+        """The market mood right now, by the same rules as the morning email's (digest._mood): the regime from index
+        prices, and whether those rules pause new buys. Prices only; no model writes any of it."""
+        if self._context is None:
+            ctx = getattr(self.app, "context", None)
+            if ctx is None:
+                from .price_archive import archive_for
+                from .prices import YahooPrices
+                from .regime import GlobalContext
+                ctx = GlobalContext(YahooPrices(suffix="", cache_dir=Path(self.settings.state_dir) / "cache", cache_ttl=900,
+                                                archive=archive_for(self.settings)))
+            self._context = ctx
+        r = self._context.fetch()
+        if not isinstance(r, dict) or not r.get("regime"):
+            return None
+        nifty = (r.get("markets") or {}).get("nifty50") or {}
+        below, down = nifty.get("above_200dma") is False, r.get("trend") == "down"
+        risk_off = r.get("regime") == "risk_off"
+        why = [w for on, w in ((risk_off, "the market regime is risk-off"), (below, "Nifty is below its 200-day average"),
+                               (down, "Nifty is in a downtrend")) if on]
+        return _scrub_tree({"regime": _text(r.get("regime"), 20), "score": r.get("score"), "trend": _text(r.get("trend"), 20),
+                            "summary": _clean_text(r.get("summary") or "", limit=500), "no_new_buys": bool(risk_off or below or down),
+                            "why": why, "nifty": {"last": _num(nifty.get("last")), "ret_1d": _num(nifty.get("ret_1d")),
+                                                  "above_200dma": nifty.get("above_200dma")}})
+
+    def _news(self) -> dict[str, Any] | None:
+        """Today's tagged headlines on the shares you hold, from the dashboard's own news reader (saved holdings, public
+        feeds, the tags the alerts already made). No link is passed on: the phone shows the headline and its source."""
+        got = self.app.news_today("portfolio", None, "phone-feed")
+        if not isinstance(got, dict):
+            return None
+        keep = ("symbol", "name", "title", "source", "time_ist", "published")
+        rows = [{**{k: r.get(k) for k in keep}, "sentiment": r.get("tag")} for r in (got.get("items") or [])[:20]
+                if isinstance(r, dict)]
+        return _scrub_tree({"items": rows, "note": got.get("note"), "as_of": got.get("as_of")})
+
+    def _analysis(self) -> dict[str, Any] | None:
+        """Your holdings by asset class, market-cap size and sector: the dashboard's own grouping, over the holdings the
+        engine last saved for the phone (never a Groww call). The lists of which share is which come from NSE."""
+        from .portfolio_analysis import analyse
+        feed = app_feed.load_feed(self.settings.state_dir) or {}
+        rows = []
+        for h in feed.get("holdings") or []:
+            if not isinstance(h, dict) or not h.get("symbol"):
+                continue
+            qty, avg = _num(h.get("qty")), _num(h.get("avg_price"))
+            rows.append({"symbol": str(h["symbol"]), "kind": h.get("kind"), "value": _num(h.get("value")),
+                         "invested": qty * avg if qty is not None and avg is not None else None})
+        if not rows:
+            return None
+        sectors = (self.app.portfolio_sectors() or {}).get("sectors") or {}
+        got = analyse(rows, caps=self.app._cap_classes(), sectors=sectors if isinstance(sectors, dict) else {})
+        keep = ("name", "count", "current", "invested", "share_current", "share_invested")
+        return _scrub_tree({**{k: [{f: r.get(f) for f in keep} for r in got.get(k) or []][:20] for k in ("asset", "cap", "sector")},
+                            "caps_known": bool(got.get("caps_known")), "sectors_known": bool(got.get("sectors_known"))})
+
+    def _nifty(self) -> list[dict[str, Any]] | None:
+        """NIFTY 50's daily closes for the last year, for the phone to draw beside the portfolio's value."""
+        bars = self.app.prices.history_ohlc("^NSEI", "1y")
+        out = [{"date": str(b.get("date"))[:10], "close": round(c, 2)} for b in bars if isinstance(b, dict)
+               for c in [_num(b.get("close"))] if c is not None and c > 0]
+        return out[-260:] or None
+
+    def _stops(self) -> list[dict[str, Any]]:
+        """The stop-losses the engine last recorded at Groww (state.json), as it saved them. Read-only: the phone can look
+        at a stop, never set, move or cancel one."""
+        gtt = self._state().data.get("gtt_stops")
+        return [{"symbol": str(sym)[:20], "qty": _num(r.get("qty")), "trigger": _num(r.get("trigger")),
+                 "status": _text(r.get("status"), 40)}
+                for sym, r in sorted((gtt if isinstance(gtt, dict) else {}).items()) if isinstance(r, dict)][:50]
+
+    def _track_record(self) -> dict[str, Any] | None:
+        """How Claude's past calls did against their index fund: the dashboard's own scorecard, as its summary only."""
+        got = self.app.scorecard()
+        s = got.get("summary") if isinstance(got, dict) else None
+        if not isinstance(s, dict):
+            return None
+        raw_by = s.get("by_action")
+        by: dict[str, Any] = raw_by if isinstance(raw_by, dict) else {}
+        return _scrub_tree({"recommendations": s.get("recommendations"), "pending": s.get("pending"),
+                            "benchmark": _text(s.get("benchmark"), 40), "horizons": s.get("horizons"),
+                            "by_action": {str(a): {str(h): _plain(v) for h, v in hs.items()} for a, hs in by.items()
+                                          if isinstance(hs, dict)}})
+
     def write_ideas(self, now: datetime | None = None) -> dict[str, Any]:
         st = self._state()
         seen = st.data.get("seen") or {}
@@ -326,7 +525,16 @@ class Views:
         regular = [d for d in deals if d["source"] != "insider"]
         doc = {"as_of": self._as_of(now), "recommendations": rows, "deals": regular,
                "insider": [d for d in deals if d["source"] == "insider"],
-               "funds": [d for d in regular if d["client_type"] == INSTITUTION]}
+               "funds": [d for d in regular if d["client_type"] == INSTITUTION], "brief": self._brief(),
+               "analysis": self._cached("analysis", SLOW_TTL_S, now, self._analysis, background=True),
+               "nifty": self._cached("nifty", SLOW_TTL_S, now, self._nifty, background=True),
+               "track_record": self._cached("track record", RECORD_TTL_S, now, self._track_record, background=True),
+               "mood": self._cached("mood", MOOD_TTL_S, now, self._mood, background=True),
+               "news": self._cached("news", NEWS_TTL_S, now, self._news, background=True)}
+        try:
+            doc["stops"] = self._stops()
+        except _FAILURES:
+            doc["stops"] = []
         self._put(app_feed.IDEAS_FILE, doc)
         return doc
 
@@ -448,8 +656,70 @@ class Views:
         except _FAILURES:
             return []
 
+    def _momentum(self, code: str) -> dict[str, Any] | None:
+        """The engine's own momentum figures and verdict (strong / neutral / weak) for the share, or None."""
+        try:
+            m = self.app.momentum.stats(code)
+        except _FAILURES:
+            return None
+        if not isinstance(m, dict) or m.get("error"):
+            return None
+        above = m.get("above_200dma")
+        return {**{k: _num(m.get(k)) for k in ("ret_1m", "ret_3m", "ret_6m", "ret_12m", "ret_12_1", "ma200",
+                                                "pct_from_52w_high")},
+                "above_200dma": above if isinstance(above, bool) else None, "verdict": _text(m.get("verdict"), 20),
+                "as_of": _text(str(m.get("as_of") or "")[:10], 10) or None}
+
+    def _announcements(self, code: str, now: datetime | None) -> list[dict[str, Any]]:
+        """The share's latest exchange announcements (when, kind, text; no file link), read at most every
+        ANNOUNCEMENTS_TTL_S. A failed read keeps what was read before. A pass over many shares never waits for the
+        exchange: it takes what ``_refresh_announcements`` has read; a look-up of one share reads it here."""
+        when = now or self.clock()
+        if getattr(self._tl, "in_pass", False):
+            with self._lock:
+                known = self._ann.get(code)
+            return known[1] if known is not None else []
+        return self._read_announcements(code, when)
+
+    def _refresh_announcements(self, codes: list[str], when: datetime) -> None:
+        """Reads the shares' announcements one after another on one thread of their own; one run at a time."""
+        with self._lock:
+            if "announcements" in self._reading:
+                return
+            self._reading.add("announcements")
+
+        def run() -> None:
+            try:
+                for code in codes:
+                    self._read_announcements(code, when)
+            finally:
+                with self._lock:
+                    self._reading.discard("announcements")
+        self._spawn(run)
+
+    def _read_announcements(self, code: str, when: datetime) -> list[dict[str, Any]]:
+        with self._lock:
+            hit = self._ann.get(code)
+        if hit is not None and 0 <= (when - hit[0]).total_seconds() < ANNOUNCEMENTS_TTL_S:
+            return hit[1]
+        try:
+            got = self.app.announcements(code)
+            raw = got.get("announcements") if isinstance(got, dict) else None
+            rows = [{"at": _text(r.get("at"), 40), "category": _clean_text(_text(r.get("category"), 120) or ""),
+                     "text": _clean_text(_text(r.get("text"), 600) or "", limit=600)}
+                    for r in (raw if isinstance(raw, list) else []) if isinstance(r, dict)][:8]
+        except _FAILURES:
+            return hit[1] if hit is not None else []
+        with self._lock:
+            self._ann[code] = (when, rows)
+            if len(self._ann) > 400:   # look-ups of many shares must not grow this for ever
+                for old in sorted(self._ann, key=lambda k: self._ann[k][0])[:100]:
+                    del self._ann[old]
+        return rows
+
     def _stock_doc(self, code: str, now: datetime | None) -> dict[str, Any]:
         name = price = prev = error = None
+        st: Any = None
         try:
             st = self.app.stock(code)
             block = st.get("price") if isinstance(st.get("price"), dict) else {}
@@ -463,6 +733,9 @@ class Views:
         doc: dict[str, Any] = {"as_of": self._as_of(now), "symbol": code, "name": name, "price": price, "prev_close": prev,
                                "candles": self._candles(code), "holding": self._holding(code), "claude": self._claude(code),
                                "deals": self._deals_for(code), "offer": offer if isinstance(offer, str) else None}
+        doc.update(_stock_research(st))
+        doc["momentum"] = self._momentum(code)
+        doc["announcements"] = self._announcements(code, now)
         if error:
             doc["error"] = error
         return doc
@@ -511,7 +784,10 @@ class Views:
         when = now or self.clock()
         wrote: list[str] = []
         self._stocks_dir(create=True)   # always there, owner-only, even when nothing is wanted yet
-        for code in self._wanted_stocks():
+        codes = self._wanted_stocks()
+        if getattr(self._tl, "in_pass", False):
+            self._refresh_announcements(codes, when)
+        for code in codes:
             try:
                 self._put_stock(code, self._stock_doc(code, when))
                 wrote.append(code)
@@ -548,6 +824,82 @@ class Views:
                 except OSError:
                     pass
 
+    # -- the screener, one universe at a time, only when the phone asks ---------------------------------------------
+    SCREEN_FIELDS = ("symbol", "name", "industry", "price", "chg_1d", "ret_1w", "ret_1m", "ret_6m", "ret_1y", "market_cap_cr",
+                     "pe", "div_yield", "pct_from_high", "above_200", "rsi", "rel_volume", "mom_score", "mom_eligible",
+                     "held", "deal")
+
+    def write_screen(self, universe: str, now: datetime | None = None) -> dict[str, Any]:
+        """One universe's screen, as the dashboard's screener has it right now: the rows it has, and how many shares it
+        is still fetching (``pending``; the phone asks again until that is 0). Raises ValueError for a name that is not
+        one of the fixed universes. Public market data and saved holdings only; nothing here is a recommendation."""
+        if universe not in app_feed.SCREEN_UNIVERSES:
+            raise ValueError("not a screener universe")
+        got = self.app.screener_data(universe)
+        rows = [{k: r.get(k) for k in self.SCREEN_FIELDS} for r in (got.get("rows") or [])[:MAX_SCREEN_ROWS] if isinstance(r, dict)]
+        doc = {"as_of": self._as_of(now), "universe": universe, "total": got.get("total"), "pending": got.get("pending"),
+               "loading": bool(got.get("loading")), "error": _text(got.get("error"), 200) if got.get("error") else None,
+               "rows": _scrub_tree(rows)}
+        folder = self._app_dir() / app_feed.SCREENS_DIR
+        self._app_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
+        if folder.is_symlink():
+            raise NotADirectoryError("screens is not a plain folder")
+        folder.mkdir(mode=0o700, exist_ok=True)
+        app_feed._write_private(folder / f"{universe}.json", app_feed._finite(doc))
+        return doc
+
+    # -- replays, to look at ------------------------------------------------------------------------------------
+    def write_replays(self, now: datetime | None = None) -> dict[str, Any]:
+        """The replays saved on the server, newest first, read from their own files as they are: each one's dates, its
+        three value curves (you, the agent, the index fund), what each holds, and the scorecard of one that has ended.
+        Nothing is loaded, stepped or changed: starting and playing a replay stays on the dashboard."""
+        from .replay.trial import PORTFOLIOS, list_trials
+        root = Path(self.settings.state_dir) / "replay"
+        out: list[dict[str, Any]] = []
+        for row in list_trials(root)[:MAX_REPLAYS]:
+            slug = str(row.get("slug") or "")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", slug):
+                continue
+            try:
+                d = json.loads((root / slug / "trial.json").read_text(encoding="utf-8"))
+                eq = [p for p in d.get("equity") or [] if isinstance(p, dict)]
+                step = max(1, -(-len(eq) // RACE_POINTS))
+                pts = eq[::step] + ([eq[-1]] if eq and (len(eq) - 1) % step else [])
+                cash = float(d["cash"])
+                tiles: dict[str, Any] = {}
+                for w in PORTFOLIOS:
+                    vals = [float(p[w]) for p in eq if _num(p.get(w)) is not None]
+                    peak, worst = (vals[0] if vals else 0.0), 0.0
+                    for v in vals:
+                        peak = max(peak, v)
+                        worst = min(worst, v / peak - 1) if peak else worst
+                    tiles[w] = {"value": vals[-1], "return": vals[-1] / cash - 1, "worst_fall": worst} if vals and cash else None
+                card = d.get("scorecard") if d.get("ended") and isinstance(d.get("scorecard"), dict) else None
+                keep = ("final", "return", "cagr", "max_drawdown", "charges", "trades", "hit_rate")
+                out.append({"slug": slug, "name": _text(d.get("name"), 80), "start": _text(d.get("start"), 10),
+                            "clock": _text(d.get("clock"), 10), "universe": _text(d.get("universe"), 30),
+                            "ended": _text(d.get("ended"), 10) if d.get("ended") else None, "cash": cash, "tiles": tiles,
+                            "race": {"dates": [_text(p.get("date"), 10) for p in pts],
+                                     **{w: [_num(p.get(w)) for p in pts] for w in PORTFOLIOS}},
+                            "holdings": {w: self._replay_holdings(root / slug / f"{w}.json") for w in ("you", "agent")},
+                            "scorecard": {w: {k: _num(card[w].get(k)) for k in keep} for w in PORTFOLIOS
+                                          if isinstance(card.get(w), dict)} if card else None})
+            except (OSError, ValueError, KeyError, TypeError, IndexError, ZeroDivisionError):
+                continue   # unreadable or half-written: leave it out
+        doc = {"as_of": self._as_of(now), "replays": _scrub_tree(out)}
+        self._put(app_feed.REPLAYS_FILE, doc)
+        return doc
+
+    @staticmethod
+    def _replay_holdings(path: Path) -> list[dict[str, Any]]:
+        try:
+            pos = json.loads(path.read_text(encoding="utf-8")).get("positions") or {}
+        except (OSError, ValueError, AttributeError):
+            return []
+        rows = [{"symbol": str(s)[:20], "qty": _num(p.get("qty"))} for s, p in sorted(pos.items())
+                if isinstance(p, dict) and (_num(p.get("qty")) or 0) > 0]
+        return rows[:60]
+
     # -- everything -----------------------------------------------------------------------------------------------
     def _record_failure(self, name: str, e: BaseException, now: datetime) -> None:
         """Replaces the view's file by ``{"as_of", "error"}`` (the company list keeps its last good file instead)."""
@@ -568,7 +920,7 @@ class Views:
         try:
             for name, write in (("mode", self.write_mode), ("offers", self.write_offers), ("ideas", self.write_ideas),
                                 ("practice", self.write_practice), ("system", self.write_system),
-                                ("companies", self.write_companies)):
+                                ("companies", self.write_companies), ("replays", self.write_replays)):
                 try:
                     write(when)
                 except _FAILURES as e:

@@ -8,6 +8,8 @@
 // from GET /api/state, the worst dips from GET /api/trade-worst (asked once, after the trades table first drew), the books from GET /api/insider
 // and GET /api/big-money. No control here orders anything. The view, the funds' side and the deal filters live in the address (state/address.js,
 // replaced in place, never in browser storage). Engine text is escaped by every draw function here.
+// In the Practice view deals.js mounts this with ctx.orders false: the order history (the real account's) is not drawn and GET /api/trade-worst is not asked; the three other
+// sections are market and research data, the same in both accounts, and are drawn as in Live.
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
@@ -75,6 +77,7 @@
     function mount(root, ctx) {
       ctx = isObj(ctx) ? ctx : {};
       var alive = true, ticks = 0, timer = null, listening = false;
+      var showOrders = ctx.orders !== false;   // false in the Practice view: the order history is the real account's, so it is not drawn there and its worst dips are never asked for
       var loaders = {state: deps.Loader.create(), insider: deps.Loader.create(), funds: deps.Loader.create(), worst: deps.Loader.create()};
       var seq = {state: 0, insider: 0, funds: 0, worst: 0};
       var held = {orders: null, deals: null, insider: null, funds: null, worst: null};      // the last good answer of each read (a Loader result), kept until a newer good one
@@ -86,7 +89,7 @@
       var from = Model.fromAddress(ctx.win && ctx.win.location ? Addr.parse(String(ctx.win.location.hash)).params : {});
       var view = from.view, fundsSide = from.funds, filters = from.filters, limit = Model.PAGE, ordersLimit = Model.PAGE, allInsider = false, allFunds = false;
 
-      function now() { return typeof ctx.now === "function" ? ctx.now() : Date.now(); }
+      function now() { return typeof ctx.now === "function" ? ctx.now() : null; }
       function slot(name) { return root && typeof root.querySelector === "function" ? root.querySelector('[data-slot="' + name + '"]') : null; }
       function toast(t, tn) { try { Toast.show(t, tn); } catch (e) { /* a toast never stops the page */ } }
       function section(id, o) { return Sec.html(Object.assign({id: id, title: TITLES[id], retry: true}, o)); }
@@ -156,6 +159,7 @@
       // ---- order history ----
       function ordersModel() { return held.orders === null ? null : Model.orders({state: held.orders, worst: held.worst}, view, now(), ordersLimit); }
       function drawOrders() {
+        if (!showOrders) return;
         if (held.orders === null) { put(ORD, firstFail.orders ? failureHtml(ORD) : section(ORD, {state: "loading"})); return; }
         var m = ordersModel();
         var tabs = tabsHtml("Show", "dx-view", [["trades", "Trades"], ["all", "All orders"]], view);
@@ -275,7 +279,7 @@
         return tv.map(function (t) { return isObj(t) && typeof t.key === "string" ? t.key : null; }).filter(Boolean);
       }
       function maybeWorst() {
-        if (!alive || view !== "trades") return;
+        if (!alive || !showOrders || view !== "trades") return;
         var m = ordersModel();
         if (!m || m.state !== "ready" || !m.rows.length) return;
         var t = now(), w = held.worst && held.worst.ok === true && isObj(held.worst.data) && isObj(held.worst.data.worst) ? held.worst.data.worst : null;

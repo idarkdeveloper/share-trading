@@ -103,3 +103,28 @@ def test_enable_over_http_refuses_while_the_scorecard_is_not_green(live):
     assert code == 400 and "not green yet" in err["error"]
     assert la.read_switch(settings.state_dir).get("live_enabled") is not True
     assert _post(base + "/api/approvals/enable", {"enabled": False})[0] == 200
+
+
+def test_an_order_that_may_have_reached_groww_is_unknown_on_every_dashboard_route(live):
+    from trading_agent.broker import OrderOutcomeUnknown
+    base, app, settings, w, ap = live
+    o = ap.make_offer(rec(notional=7_600))
+    w.fail_with = OrderOutcomeUnknown("AP-ABCDEF123456", TimeoutError("x"))
+    code, res = _post(base + "/api/approvals/approve", {"id": o["id"]})
+    assert code == 200 and res["started"] is False and res["offer"]["status"] == "unknown"
+    assert "may have reached Groww" in res["offer"]["error"]
+    w.fail_with = None
+    code, err = _post(base + "/api/approvals/approve", {"id": o["id"]})        # the other channel pressed too
+    assert code == 400 and "outcome is not known" in err["error"] and "NOT placed" not in err["error"] and w.placed == []
+    st = _get(base + "/api/approvals")[1]
+    assert st["recent"][0]["status"] == "unknown" and st["open"] == [] and st["positions"] == {}
+    code, r = _post(base + "/api/approvals/review", {"id": o["id"]})
+    assert code == 200 and r["ok"] is False and [c["ok"] for c in r["checks"]] == [False]
+    assert _post(base + "/api/approvals/reject", {"id": o["id"]})[0] == 400
+
+
+def test_the_legacy_page_words_an_unknown_order_and_never_says_done():
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[1] / "trading_agent" / "ui" / "index.html").read_text(encoding="utf-8")
+    assert 'unknown: "outcome NOT KNOWN: check Groww"' in html
+    assert 'r.offer.status === "unknown" ? "Outcome not known: the order may have reached Groww. Check Groww now. It will not be sent again."' in html

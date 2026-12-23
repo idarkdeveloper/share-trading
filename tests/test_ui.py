@@ -187,6 +187,8 @@ def test_calculators_orders_close_and_groww_test(server):
 def test_settings_market_switch_and_cash(server):
     base, app = server
     status, j = _post(base + "/api/settings", {"market": "us", "paper_starting_cash": "250000"})
+    assert status == 400 and j["needs_word"] == "OFF"   # market us switches the Indian filters off (stage 9): needs OFF
+    status, j = _post(base + "/api/settings", {"market": "us", "paper_starting_cash": "250000", "confirm_off": "OFF"})
     assert status == 200 and j["applied"] == {"MARKET": "us", "PAPER_STARTING_CASH": "250000"}
     _, st = _get(base + "/api/state")
     assert st["settings"]["market"] == "us" and st["settings"]["paper_starting_cash"] == 250000
@@ -547,8 +549,37 @@ def test_demo_uses_the_practice_account_and_shares_recommendations(two_pages):
     assert [r["ticker"] for r in demo["recommendations"]] == [r["ticker"] for r in live["recommendations"]] == ["SENCO"]
     assert len(demo["deals"]) == len(live["deals"]) > 0
     assert demo["connections"]["groww_live_orders"] is False and demo["settings"]["demo"] is False
-    assert demo["settings"]["notify_webhook_url"] == "" and demo["settings"]["notify_email_to"] == ""
+    assert "notify_webhook_url" not in demo["settings"] and demo["settings"]["notify_webhook_set"] is False and demo["settings"]["notify_email_to"] == ""
     assert app.demo.dotenv is None and app.demo.settings.state_dir == settings.state_dir
+
+
+def test_state_carries_open_totals_for_the_practice_account_only(two_pages):
+    base, app, fake, settings = two_pages
+    _, demo = _get(base + "/demo/api/state")
+    assert demo["open_totals"] == {"positions": 1, "priced": 1, "unpriced": 0, "invested": 1000.0, "value": 1000.0,
+                                   "open_pnl": 0.0, "open_pnl_pct": 0.0}
+    # the totals are of the very positions in the same answer
+    assert demo["open_totals"]["value"] == sum(p["market_value"] for p in demo["positions"])
+    _, live = _get(base + "/api/state")   # not a practice account: no totals are made for it
+    assert "open_totals" in live and live["open_totals"] is None
+
+
+def test_state_prices_nothing_more_for_open_totals(two_pages, monkeypatch):
+    """The totals come from the positions the state already read: a state read fetches the same prices with them as without."""
+    base, app, fake, settings = two_pages
+    calls = []
+    real = LocalPaperBroker.latest_price
+
+    def counted(self, symbol):
+        calls.append(symbol)
+        return real(self, symbol)
+    monkeypatch.setattr(LocalPaperBroker, "latest_price", counted)
+    _get(base + "/demo/api/state")
+    with_totals = len(calls)
+    del calls[:]
+    monkeypatch.setattr(LocalPaperBroker, "open_totals", lambda self, positions=None: None)
+    _get(base + "/demo/api/state")
+    assert with_totals == len(calls) > 0
 
 
 def test_demo_order_fills_on_practice_even_with_live_orders_on(two_pages):
@@ -628,8 +659,101 @@ def test_demo_reset_touches_only_the_practice_account(two_pages):
 def test_live_reset_forgets_deals_but_never_the_practice_account(two_pages):
     base, app, fake, settings = two_pages
     status, j = _post(base + "/api/reset", {})
-    assert status == 200 and j["removed"] == ["state.json"]
+    assert status == 200 and j["removed"] == ["recommendations"]
     assert (settings.state_dir / "paper_broker.json").exists()
+
+
+def test_live_reset_keeps_the_stop_loss_records_and_the_real_order_history(two_pages):
+    """"Forget seen deals" forgets the seen deals, the recommendations, the runs and the Live curve, and nothing that
+    records real money: the GTT stop-loss records, the real order history and the rest of state.json stay as they were."""
+    base, app, fake, settings = two_pages
+    path = settings.state_dir / "state.json"
+    kept = {
+        "gtt_stops": {"SENCO": {"gtt_id": "G1", "qty": 5, "trigger": 310.0, "status": "active"}},
+        "gtt_history": [{"at": "2026-12-01T04:00:00+00:00", "symbol": "SENCO", "event": "placed", "gtt_id": "G1"}],
+        "gtt_suspended": {"LAURUSLABS": {"since": "2026-12-02", "reason": "corporate action"}},
+        "gtt_corp_done": {"LAURUSLABS": ["2026-12-02"]},
+        "live_orders": [{"at": "2026-12-01T03:50:00+00:00", "symbol": "SENCO", "side": "buy", "qty": 5, "order_id": "O1"}],
+        "stop_alerts": {"SENCO": "2026-12-03"}, "stop_told": {"SENCO": "2026-12-03"},
+        "seen_news": {"n1": "2026-12-03"}, "seen_announcements": {"a1": "2026-12-03"},
+        "groww_checks": [{"at": "2026-12-01T03:00:00+00:00", "ok": True}],
+        "practice_equity": [{"at": "2026-12-01T00:00:00+00:00", "equity": 100000.0, "cash": 99000.0, "positions": 1}],
+        "practice_stop_fills": [{"symbol": "LAURUSLABS", "qty": 1}],
+    }
+    forgotten = {
+        "seen": {"k1": {"at": "2026-12-01T00:00:00+00:00", "summary": "s"}},
+        "recommendations": [{"ticker": "SENCO", "action": "buy", "at": "2026-12-01T00:00:00+00:00"}],
+        "runs": [{"at": "2026-12-01T00:00:00+00:00", "new": 1}],
+        "equity_history": [{"at": "2026-12-01T00:00:00+00:00", "equity": 5.0, "cash": 5.0, "positions": 0}],
+    }
+    path.write_text(json.dumps({**kept, **forgotten}))
+    assert app.reset() == ["seen deals", "recommendations", "past runs", "Live account curve"]   # what was forgotten, by name
+    after = json.loads(path.read_text())
+    for k, v in kept.items():
+        assert after.get(k) == v, k
+    assert after["seen"] == {} and after["recommendations"] == [] and after["runs"] == []
+    assert not after.get("equity_history")
+    assert set(after) <= set(kept) | set(forgotten)
+    assert (settings.state_dir / "paper_broker.json").exists() and fake.writes == []
+    stamp = path.stat().st_mtime_ns
+    assert app.reset() == [] and path.stat().st_mtime_ns == stamp   # a second press finds nothing to forget and writes nothing
+
+
+def test_live_reset_waits_for_a_stop_loss_sync_and_forgets_nothing_if_it_is_still_running(two_pages, monkeypatch):
+    from trading_agent.state import gtt_lock
+    base, app, fake, settings = two_pages
+    path = settings.state_dir / "state.json"
+    before = path.read_bytes()
+    monkeypatch.setattr("trading_agent.state.SAVE_LOCK_WAIT_S", 0.05)
+    held, done = threading.Event(), threading.Event()
+
+    def sync():
+        with gtt_lock(settings.state_dir):
+            held.set()
+            done.wait(10)
+    t = threading.Thread(target=sync, daemon=True)
+    t.start()
+    assert held.wait(5)
+    try:
+        status, j = _post(base + "/api/reset", {})
+    finally:
+        done.set()
+        t.join(5)
+    assert status == 409 and "nothing was forgotten" in j["error"] and path.read_bytes() == before
+    assert _post(base + "/api/reset", {}) == (200, {"ok": True, "removed": ["recommendations"]})
+
+
+def test_the_reset_command_keeps_the_stop_loss_records_and_the_real_order_history(tmp_path, monkeypatch, capsys):
+    from trading_agent import cli
+    sd = tmp_path / "state"
+    sd.mkdir()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("STATE_DIR", str(sd))
+    kept = {"gtt_stops": {"SENCO": {"gtt_id": "G1", "qty": 5}}, "gtt_history": [{"symbol": "SENCO", "event": "placed"}],
+            "gtt_suspended": {"X": {"since": "2026-12-02"}}, "gtt_corp_done": {"X": ["2026-12-02"]},
+            "live_orders": [{"symbol": "SENCO", "side": "buy", "qty": 5, "order_id": "O1"}],
+            "stop_alerts": {"SENCO": "2026-12-03"}, "seen_news": {"n1": "2026-12-03"}}
+    gone = {"seen": {"k1": {"at": "a", "summary": "s"}}, "recommendations": [{"ticker": "SENCO"}], "runs": [{"new": 1}],
+            "equity_history": [{"at": "a", "equity": 5.0}], "practice_equity": [{"at": "a", "equity": 9.0}],
+            "practice_stop_fills": [{"symbol": "X", "qty": 1}]}
+    (sd / "state.json").write_text(json.dumps({**kept, **gone}))
+    (sd / "paper_broker.json").write_text("{}")
+    assert cli.main(["reset"]) == 0
+    out = capsys.readouterr().out
+    assert "seen deals" in out and "paper_broker.json" in out and "Kept in state.json" in out
+    after = json.loads((sd / "state.json").read_text())
+    assert {k: after.get(k) for k in kept} == kept
+    assert after["seen"] == {} and after["recommendations"] == [] and after["runs"] == []
+    assert not any(after.get(k) for k in gone) and not (sd / "paper_broker.json").exists()
+    assert cli.main(["reset"]) == 0 and "nothing to remove" in capsys.readouterr().out
+    assert json.loads((sd / "state.json").read_text()) == after
+
+
+def test_live_reset_with_no_state_file_writes_nothing(two_pages):
+    base, app, fake, settings = two_pages
+    path = settings.state_dir / "state.json"
+    path.unlink()
+    assert app.reset() == [] and not path.exists()
 
 
 def test_demo_refuses_what_controls_the_real_agent(two_pages):
@@ -2105,9 +2229,12 @@ class _CountingData(_FakeData):
     def __init__(self, trades):
         super().__init__(trades)
         self.calls, self.fail = 0, False
+        self.hold = None   # an Event: while it is set up and not set, a fetch waits (so a test can look at the stale list before the refresh lands)
 
     def trades_for_investor(self, investor, source, **kw):
         self.calls += 1
+        if self.hold is not None:
+            self.hold.wait(10)
         if self.fail:
             raise RuntimeError("BSE refused")
         return self.trades
@@ -2134,8 +2261,9 @@ def test_stale_deals_are_served_at_once_and_refreshed_behind_the_page(settings, 
 
     data.trades = trades[:1]
     app._deals_at = time.time() - ui_mod.DEALS_TTL_SECONDS - 1                      # stale
-    t0 = time.time()
-    assert len(app.deals()) == 3 and time.time() - t0 < 1.0                          # the old list, at once
+    data.hold = threading.Event()                                                    # the refresh runs behind the page but cannot land before the stale list has been looked at
+    assert len(app.deals()) == 3                                                     # the old list, at once (the refresh is held back, so this does not depend on timing)
+    data.hold.set()
     _settle(app)
     assert data.calls > first and len(app.deals()) == 1                             # the background fetch landed
 
@@ -2347,9 +2475,11 @@ def test_no_sequence_of_requests_arms_real_trading_without_the_word(server, monk
     base, app = server
     steps, arming = SEQUENCES[name]
     env = _live_env(app)
+    def off(step):   # a move to market us is a safeguard off (stage 9): it carries OFF; REAL is judged as before
+        return dict(step, confirm_off="OFF") if step.get("market") == "us" else step
     for i, step in enumerate(steps):
         before = _env_text(env)
-        status, j = _post(base + "/api/settings", step)
+        status, j = _post(base + "/api/settings", off(step))
         if i == arming:
             assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL and _env_text(env) == before
         else:
@@ -2360,7 +2490,7 @@ def test_no_sequence_of_requests_arms_real_trading_without_the_word(server, monk
     app.settings.market = "in"
     for i, step in enumerate(steps):
         body = dict(step, confirm_real="REAL") if i >= arming else step
-        status, j = _post(base + "/api/settings", body)
+        status, j = _post(base + "/api/settings", off(body))
         assert status == 200, (i, j)
     assert _watch_would_load(env, monkeypatch) is True
 
@@ -2390,8 +2520,12 @@ def test_while_the_file_is_armed_every_save_needs_the_word(server, body):
     env = _live_env(app, auto="true")
     data, mem = env.read_bytes(), (app.settings.bse_deals, app.settings.price_band_filter)
     status, j = _post(base + "/api/settings", body)
-    assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL
+    assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL and j["needs_word"] == "REAL"
     assert env.read_bytes() == data and (app.settings.bse_deals, app.settings.price_band_filter) == mem
+    if "price_band_filter" in body:   # a safeguard off needs OFF as well (stage 9): REAL alone is not enough
+        status, j = _post(base + "/api/settings", dict(body, confirm_real="REAL"))
+        assert status == 400 and j["needs_word"] == "OFF" and env.read_bytes() == data
+        body = dict(body, confirm_off="OFF")
     status, j = _post(base + "/api/settings", dict(body, confirm_real="REAL"))
     assert status == 200 and env.read_bytes() != data
 
@@ -2415,6 +2549,9 @@ def test_repairing_an_unloadable_armed_file_needs_the_word(server, monkeypatch, 
     status, j = _post(base + "/api/settings", body)
     assert status == 400 and j["error"] == REAL_ORDERS_REFUSAL and env.read_bytes() == data
     status, j = _post(base + "/api/settings", dict(body, confirm_real="REAL"))
+    if body.get("market") == "us":   # moving to market us also needs OFF (stage 9); REAL alone is not enough
+        assert status == 400 and j["needs_word"] == "OFF", j
+        status, j = _post(base + "/api/settings", dict(body, confirm_real="REAL", confirm_off="OFF"))
     assert status == 200, j
     assert _watch_would_load(env, monkeypatch) is True
 
@@ -2422,9 +2559,12 @@ def test_repairing_an_unloadable_armed_file_needs_the_word(server, monkeypatch, 
 def test_while_not_armed_every_save_works_without_the_word(server):
     base, app = server
     _live_env(app)                                  # live orders on, automatic trading off and staying off
-    for body in ({"bse_deals": False}, {"price_band_filter": False}, {"auto_trade": False}, {"market": "us"}):
+    for body in ({"bse_deals": False}, {"price_band_filter": False, "confirm_off": "OFF"}, {"auto_trade": False},
+                 {"market": "us", "confirm_off": "OFF"}):
         status, j = _post(base + "/api/settings", body)
         assert status == 200, (body, j)
+    status, j = _post(base + "/api/settings", {"asm_gsm_filter": False})   # not armed, but a safeguard off still needs OFF
+    assert status == 400 and j["needs_word"] == "OFF"
     _live_env(app, auto="true", text="MARKET=in\nGROWW_ACCESS_TOKEN=tok\nGROWW_LIVE_ORDERS=false\nAUTO_TRADE=true\n")
     status, j = _post(base + "/api/settings", {"bse_deals": True})   # automatic trading on, live orders off
     assert status == 200
@@ -2460,9 +2600,9 @@ def test_a_value_longer_than_4000_characters_is_refused(server):
     base, app = server
     env = _live_env(app)
     data = env.read_bytes()
-    status, j = _post(base + "/api/settings", {"notify_email_to": "a" * 4001})
-    assert status == 400 and "NOTIFY_EMAIL_TO" in j["error"] and "4000" in j["error"] and env.read_bytes() == data
-    status, j = _post(base + "/api/settings", {"notify_email_to": "a" * 4000})
+    status, j = _post(base + "/api/settings", {"watch_investors": "a" * 4001})   # (was the alert email, which now has its own check)
+    assert status == 400 and "INVESTORS" in j["error"] and "4000" in j["error"] and env.read_bytes() == data
+    status, j = _post(base + "/api/settings", {"watch_investors": "a" * 4000})
     assert status == 200
 
 
@@ -2473,7 +2613,7 @@ def test_a_memory_change_that_fails_after_the_write_is_reported_as_saved(server,
     def broken(market):
         raise OSError("cache folder unavailable")
     monkeypatch.setattr(app, "_switch_market", broken)
-    status, j = _post(base + "/api/settings", {"market": "us", "bse_deals": False})
+    status, j = _post(base + "/api/settings", {"market": "us", "bse_deals": False, "confirm_off": "OFF"})
     assert status == 200 and j["ok"] is True and "MARKET=us" in _env_text(env)
     assert "saved" in j["warning"].lower() and "restart" in j["warning"].lower() and "OSError" in j["warning"]
     assert app.settings.bse_deals is False   # the other memory changes still applied
@@ -2501,7 +2641,7 @@ def test_snapshot_reports_real_orders_persisted(server):
     flags = lambda: {k: _get(base + "/api/state")[1]["settings"][k] for k in ("real_orders_persisted", "auto_trade_persisted")}  # noqa: E731
     _live_env(app)
     assert flags() == {"real_orders_persisted": True, "auto_trade_persisted": False}
-    status, _ = _post(base + "/api/settings", {"market": "us"})   # a switch in memory drops the broker, not the file
+    status, _ = _post(base + "/api/settings", {"market": "us", "confirm_off": "OFF"})   # a switch in memory drops the broker, not the file
     assert status == 200 and app.settings.broker == "local"
     assert flags()["real_orders_persisted"] is True
     _live_env(app, auto="true")
@@ -2754,7 +2894,7 @@ def test_a_turn_off_answered_ok_is_not_overwritten_by_a_save_paused_between_its_
             results[name] = app.save_settings(body)
         except Exception as e:  # noqa: BLE001 - a failure is reported by the assertions below
             results[name] = e
-    b = threading.Thread(target=run, args=("B", {"price_band_filter": False, "confirm_real": "REAL"}), name="B")
+    b = threading.Thread(target=run, args=("B", {"price_band_filter": False, "confirm_real": "REAL", "confirm_off": "OFF"}), name="B")
     a = threading.Thread(target=run, args=("A", {"auto_trade": False}), name="A")
     b.start()
     try:
@@ -2795,7 +2935,7 @@ def test_two_hundred_concurrent_with_word_saves_and_turn_offs_always_end_off(ser
                 results[name] = app.save_settings(body)
             except Exception as e:  # noqa: BLE001 - reported by the assertions below
                 results[name] = e
-        ts = [threading.Thread(target=run, args=("B", {"price_band_filter": bool(i % 2), "confirm_real": "REAL"})),
+        ts = [threading.Thread(target=run, args=("B", {"price_band_filter": bool(i % 2), "confirm_real": "REAL", "confirm_off": "OFF"})),
               threading.Thread(target=run, args=("A", {"auto_trade": False}))]
         for t in ts:
             t.start()

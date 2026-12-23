@@ -37,6 +37,18 @@ class AlreadyCopied(Exception):
         self.last_copy_at = last_copy_at
 
 
+class OrderOutcomeUnknown(RuntimeError):
+    """An order request may have reached the broker and did not end in a clear answer, so it is NOT KNOWN whether the
+    order exists. It is not a refusal and not a success: never treat it as "not placed", never send the order again.
+    A RuntimeError, so every caller that already catches a failed place call still catches it."""
+
+    def __init__(self, reference: str, cause: BaseException | None = None, *, groww_order_id: str | None = None):
+        self.reference = reference
+        self.groww_order_id = str(groww_order_id) if groww_order_id else None   # set when Groww had answered with an id
+        self.cause_type = type(cause).__name__ if cause is not None else "unknown"
+        super().__init__(f"order {reference} may have reached Groww; its outcome is not known ({self.cause_type})")
+
+
 @dataclass
 class Position:
     symbol: str
@@ -701,6 +713,22 @@ class LocalPaperBroker:
 
     def credits(self) -> list[dict[str, Any]]:
         return list(self._state.get("credits", []))
+
+    def open_totals(self, positions: list[Position] | None = None) -> dict[str, Any]:
+        """What the open positions cost, what they are worth and the profit or loss on them, for the page (which adds
+        nothing up itself). Pass the positions already read to price nothing a second time. A position with no current
+        price makes the value, the profit or loss and its percentage None: never a part-sum shown as the total;
+        ``unpriced`` says how many. Shares copied in from Groww count at their average entry price like any other."""
+        held = self.positions() if positions is None else positions
+        priced = [p for p in held if p.current_price is not None]
+        invested = round(sum(p.qty * p.avg_entry_price for p in held), 2)
+        value = open_pnl = open_pnl_pct = None
+        if len(priced) == len(held):
+            value = round(sum(p.qty * (p.current_price or 0.0) for p in priced), 2)
+            open_pnl = round(value - invested, 2)
+            open_pnl_pct = round(open_pnl / invested * 100, 2) if invested and held else None
+        return {"positions": len(held), "priced": len(priced), "unpriced": len(held) - len(priced),
+                "invested": invested, "value": value, "open_pnl": open_pnl, "open_pnl_pct": open_pnl_pct}
 
     def performance(self) -> dict[str, Any]:
         acct = self.account()

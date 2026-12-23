@@ -6,6 +6,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from tests.next_fixture_compare import assert_same
+
 import pytest
 
 from trading_agent import report_analysis
@@ -23,7 +25,7 @@ def test_page_services_and_loader_in_node_harness(tz):
     assert r.returncode == 0, r.stderr + r.stdout
     out = json.loads(r.stdout)
     assert out["failures"] == [], out["failures"]
-    assert out["n"] >= 10
+    assert out["n"] >= 150
 
 
 # ---- the fixtures under tests/fixtures/next ----------------------------------------------------------------------------------
@@ -61,27 +63,70 @@ def _load(p):
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+SCREENER_MARKUP = r"( <img src=x onerror=alert\(1\)>)?"
+SCREENER_SYMBOL = re.compile(r"^(SAMPLE-[A-Z]|SAMPLEUS[A-Z]?\.US)$")
+SCREENER_COMPANY = re.compile(r"^Sample Company [A-Z]" + SCREENER_MARKUP + "$")
+SCREENER_INDUSTRY = re.compile(r"^Sample (Industry|Sector) (One|Two)$|^Sample Industry <img src=x onerror=alert\(1\)>$")
+SCREENER_INVESTOR = re.compile(r"^Sample Investor One" + SCREENER_MARKUP + "$")
+
+
+def _screener_names(path, key, value):
+    """The names in tests/fixtures/next/screener.json: the symbols (SAMPLE-A to SAMPLE-F, SAMPLE-X, SAMPLEUS.US), the companies, the industries and the followed investors
+    are invented; the one markup string is the one the page must show as text. The market block's own currency sign is the engine's."""
+    if "market" in path[-1:] and key in ("symbol", "code"):   # the market block (screener_markets.market_info): the currency sign and the market's own code
+        assert value in ("$", "£", "¥", "US", "UK", "JP"), value
+    elif key in ("symbol", "code") and value not in ("", None):
+        assert isinstance(value, str) and SCREENER_SYMBOL.match(value), f"screener.json: {key}={value!r}"
+    elif key == "name" and "rows" in path:
+        assert isinstance(value, str) and SCREENER_COMPANY.match(value), f"screener.json: name={value!r}"
+    elif key in ("industry", "tv_sector", "tv_industry") and value not in ("", None):
+        assert isinstance(value, str) and SCREENER_INDUSTRY.match(value), f"screener.json: {key}={value!r}"
+    elif key == "deal_who":
+        assert all(SCREENER_INVESTOR.match(v) for v in value), f"screener.json: deal_who={value!r}"
+
+
 def test_every_fixture_holds_only_invented_names_and_no_outside_address():
+    from trading_agent.factor_backtest import INDEX_FUNDS
     assert {p.name for p in FIXTURES} >= {"overview-live.json", "overview-saved.json", "overview-unlinked.json", "portfolio-live.json", "portfolio-saved.json",
-                                          "portfolio-cooldown.json", "portfolio-error.json", "portfolio-analysis.json", "portfolio-reports.json", "deals-approvals.json", "deals-feeds.json"}
+                                          "portfolio-cooldown.json", "portfolio-error.json", "portfolio-analysis.json", "portfolio-reports.json", "deals-approvals.json", "deals-feeds.json",
+                                          "strategy-accounts.json", "strategy-backtest.json", "strategy-tools.json", "replay-home.json", "replay-trial.json", "replay-tools.json", "screener.json", "health.json", "settings.json", "practice-state.json", "practice-answers.json"}
     for p in FIXTURES:
         data = _load(p)
         for path, key, value in _walk(data):
+            if p.name == "screener.json":
+                _screener_names(path, key, value)
+                continue
             if key == "ticker" and value == "PORTFOLIO" and p.name == "research.json" and path[:2] == ("state", "recommendations"):
                 continue   # the engine's own word for a general note (agent.py send_recommendation), allowed in a stored recommendation record only
-            if key in NAME_KEYS and value not in ("", None) and not ("benchmarks" in path and value in {sym for sym, _ in report_analysis.BENCHMARKS}):   # a benchmark is a public index fund the engine names (report_analysis.BENCHMARKS), not a holding
+            if key == "ticker" and p.name == "ask.json" and (path, value) in ((("stock_foreign", "args"), "SAMPLEUS.US"), (("stock_as_typed", "args"), "ZZQQ")):
+                continue   # stage 9b, part 3: the two answers of the question box that open a code no Indian list holds, each in its own answer only: an invented US listing under the engine's own suffix, and one unknown word the engine takes as a code as typed
+            if key in NAME_KEYS and value not in ("", None) and not ("benchmarks" in path and value in {sym for sym, _ in report_analysis.BENCHMARKS}) and not ("comparison" in path and value in set(INDEX_FUNDS.values()) | {"NIFTYBEES"}) and not ("scorecard" in path and "nifty" in path and value in set(INDEX_FUNDS.values()) | {"NIFTYBEES"}) and not (key == "investor" and value == "All followed" and path and path[-1] in ("summary", "result")):   # the engine's own label for a backtest of every followed investor (App.start_backtest), under a backtest's summary (and the job record that holds it) only   # the comparison of a luck check names the universe's own index fund (factor_backtest.INDEX_FUNDS) or NIFTYBEES, public funds of the engine's own   # a benchmark is a public index fund the engine names (report_analysis.BENCHMARKS), not a holding
                 assert isinstance(value, str) and NAME_KEYS[key].match(value), f"{p.name}: {key}={value!r}"
             if key == "investors" or (key == "who" and isinstance(value, list)):   # a deal's `who` is a list of followed names; an insider row's `who` is the engine's role word ("Director")
+                if p.name == "settings.json" and path[:1] == ("state_hostile",):   # the one followed name that carries markup on purpose (the hostile-text state of the Settings page), in that state only
+                    value = [v for v in value if v != "<img src=x onerror=alert(1)>"]
                 assert all(INVESTOR.match(v) for v in value), f"{p.name}: {key}={value!r}"
             if key == "name" and "holdings" in path:
                 assert COMPANY.match(value), f"{p.name}: holding name {value!r}"
             if key == "company" or (key == "name" and path and path[-1] == "items"):
                 assert COMPANY.match(value), f"{p.name}: company {value!r}"
         for s in _strings(data):
+            if p.name == "settings.json":   # the engine's own refusal of a bad alert address gives an example; that one sentence is the only address-shaped text allowed, in this file only
+                s = s.replace("for example you@example.com", "for example <an address>")
             assert not re.search(r"\S+@\S+\.\S+", s), f"{p.name}: an address-like string {s!r}"
             for m in re.finditer(r"https?://[^\s\"']*", s):
                 host = m.group(0).split("//", 1)[1].split("/")[0]
                 assert host == "example.invalid" or host.endswith(".example.invalid"), f"{p.name}: {m.group(0)}"
+
+
+class _Cfg:   # the one setting the health functions read from a settings object
+    def __init__(self, state_dir):
+        self.state_dir = state_dir
+
+
+class _WeekdayCal:
+    def is_trading_day(self, d):
+        return d.weekday() < 5
 
 
 def test_fixture_shapes_are_the_engines_shapes(tmp_path):
@@ -106,10 +151,18 @@ def test_fixture_shapes_are_the_engines_shapes(tmp_path):
     assert set(live["regime"]) == set(regime.compute_regime({})) | {"errors"} and set(live["regime"]["markets"]) == set(regime.SYMBOLS)
     assert set(live["equity"]) == {"days"} and all(set(d) == {"day", "value", "invested"} for d in live["equity"]["days"])
     (tmp_path / safety.WATCH_FILE).write_text("{}", encoding="utf-8")
-    assert set(live["freshness"]) == set(safety.freshness(tmp_path, now)) and set(live["freshness"]["watch"]) == set(safety.watch_info(tmp_path, now, True))
+    assert set(live["freshness"]) == set(safety.freshness(tmp_path, now)) | {"watch_status"} and set(live["freshness"]["watch"]) == set(safety.watch_info(tmp_path, now, True))
+    assert set(live["freshness"]["watch_status"]) == set(health.watch_status(_Cfg(tmp_path), now))
     assert set(live["integration"]["line"]) == set(integration.status_line(tmp_path, now))
     row = health._row("x", "X", [], now=now)
     assert all(set(s) == set(row) for s in live["health"]["sources"]) and set(live["health"]["counts"]) == set(health.STATUS_ORDER)
+    for fx in (live, saved, unlinked):   # the engine's own figures: the check's counts and line, the watch status, and needs_you
+        assert fx["health"]["needs_you"] == sum(fx["health"]["counts"][k] for k in health.NEEDS_YOU)
+        assert fx["integration"]["counts"] == integration.step_counts(fx["integration"]["last"]) and fx["integration"]["unreadable"] is False
+        (tmp_path / integration.RESULT_FILE).write_text(json.dumps(fx["integration"]["last"]), encoding="utf-8")
+        assert_same(fx["integration"]["line"], integration.status_line(tmp_path, now))
+        (tmp_path / safety.WATCH_FILE).write_text(json.dumps({k: fx["freshness"]["watch"][k] for k in ("at", "every", "last_error", "tick_finished")}), encoding="utf-8")
+        assert_same(fx["freshness"]["watch_status"], health.watch_status(_Cfg(tmp_path), now, _WeekdayCal()))
     for fx in (live, saved, unlinked):   # the counts are the sources' own statuses
         counted = {k: sum(1 for s in fx["health"]["sources"] if s["status"] == k) for k in health.STATUS_ORDER}
         assert counted == fx["health"]["counts"]
@@ -206,7 +259,11 @@ def test_the_off_hours_saved_state_fixture_is_the_engines_freshness_and_value_hi
     assert now.date().isoformat() == "2026-12-15" and safety.market_open(now) is False and fr["market_open"] is False
     assert fr["prices"]["last_close"] == safety.last_close(now).isoformat() == "2026-12-14T15:30:00+05:30"
     assert datetime.fromisoformat(saved["saved_at"]) < datetime.fromisoformat(fr["prices"]["last_close"]) and saved["market_closed"] is True
-    assert set(fr) == set(safety.freshness(tmp_path, now)) and set(fr["watch"]) == set(safety.watch_info(tmp_path, now, False)) and fr["watch"]["level"] == "idle"
+    assert set(fr) == set(safety.freshness(tmp_path, now)) | {"watch_status"} and set(fr["watch"]) == set(safety.watch_info(tmp_path, now, False)) and fr["watch"]["level"] == "idle"
+    from trading_agent import health
+    (tmp_path / safety.WATCH_FILE).write_text(json.dumps({k: fr["watch"][k] for k in ("at", "every", "last_error", "tick_finished")}), encoding="utf-8")
+    assert_same(fr["watch_status"], health.watch_status(_Cfg(tmp_path), now, _WeekdayCal()))
+    assert fr["watch_status"]["status"] == "late" and fr["watch_status"]["text"].startswith("No heartbeat since 14 Dec 15:29 IST")   # 17 hours old before the open
     days = fx["equity"]["days"]
     for d in days:
         equity_history.record_day(tmp_path, d["day"], d["value"], d["invested"])
@@ -300,7 +357,7 @@ def test_allocation_news_and_report_fixtures_are_what_the_engine_builds(tmp_path
     from tests import next_portfolio_answers as built
     want = built.build(tmp_path)
     for name, body in want.items():
-        assert _load(PF / f"{name}.json") == json.loads(json.dumps(body)), name
+        assert_same(_load(PF / f"{name}.json"), json.loads(json.dumps(body)), name)
 
 
 def test_the_report_import_limit_is_inside_what_the_engine_accepts():

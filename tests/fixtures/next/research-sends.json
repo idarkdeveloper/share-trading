@@ -1,0 +1,472 @@
+{
+ "state": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "page": "live",
+  "halt": null,
+  "live_orders": false,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "broker": "local-paper",
+   "mode": "recommend",
+   "auto_trade": false,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false
+  },
+  "account": {
+   "cash": 100000.0,
+   "equity": 100000.0,
+   "currency": "INR",
+   "paper": true
+  },
+  "recommendations": [
+   {
+    "at": "2026-12-08T04:00:00+00:00",
+    "action": "watch",
+    "ticker": "SAMPLE-F",
+    "headline": "SAMPLE-F is worth watching",
+    "rationale": "An invented reason. Nothing to do yet.",
+    "confidence": "low",
+    "suggested_notional_usd": 0.0,
+    "currency": "INR",
+    "investor": "",
+    "index": 5
+   },
+   {
+    "at": "2026-12-05T04:00:00+00:00",
+    "action": "buy",
+    "ticker": "SAMPLE-E",
+    "headline": "Sample Investor Two bought SAMPLE-E",
+    "rationale": "An invented reason. Dismissed by the owner.",
+    "confidence": "medium",
+    "suggested_notional_usd": 30000.0,
+    "currency": "INR",
+    "investor": "Sample Investor Two",
+    "dismissed": true,
+    "index": 4
+   },
+   {
+    "at": "2026-12-04T04:00:00+00:00",
+    "action": "sell",
+    "ticker": "SAMPLE-A",
+    "headline": "Sample Investor Two sold SAMPLE-A",
+    "rationale": "An invented reason. No size was suggested.",
+    "confidence": "low",
+    "suggested_notional_usd": 0.0,
+    "currency": "INR",
+    "investor": "Sample Investor Two",
+    "index": 3
+   },
+   {
+    "at": "2026-12-03T04:00:00+00:00",
+    "action": "buy",
+    "ticker": "SAMPLE-B",
+    "headline": "Sample Investor One bought SAMPLE-B",
+    "rationale": "An invented reason. No size was suggested.",
+    "confidence": "low",
+    "suggested_notional_usd": 0.0,
+    "currency": "INR",
+    "investor": "Sample Investor One",
+    "index": 2
+   },
+   {
+    "at": "2026-12-02T04:00:00+00:00",
+    "action": "sell",
+    "ticker": "SAMPLE-D",
+    "headline": "Sample Investor Two sold SAMPLE-D",
+    "rationale": "An invented reason.",
+    "confidence": "medium",
+    "suggested_notional_usd": 15000.0,
+    "currency": "INR",
+    "investor": "Sample Investor Two",
+    "index": 1
+   },
+   {
+    "at": "2026-12-01T04:00:00+00:00",
+    "action": "buy",
+    "ticker": "SAMPLE-A",
+    "headline": "Sample Investor One bought SAMPLE-A",
+    "rationale": "An invented reason.",
+    "confidence": "high",
+    "suggested_notional_usd": 25000.0,
+    "currency": "INR",
+    "investor": "Sample Investor One",
+    "index": 0
+   }
+  ]
+ },
+ "dismiss_ok": {
+  "ok": true
+ },
+ "state_dismissed": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "page": "live",
+  "halt": null,
+  "live_orders": false,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "broker": "local-paper",
+   "mode": "recommend",
+   "auto_trade": false,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false
+  },
+  "account": {
+   "cash": 100000.0,
+   "equity": 100000.0,
+   "currency": "INR",
+   "paper": true
+  },
+  "recommendations": [
+   {
+    "at": "2026-12-08T04:00:00+00:00",
+    "action": "watch",
+    "ticker": "SAMPLE-F",
+    "headline": "SAMPLE-F is worth watching",
+    "rationale": "An invented reason. Nothing to do yet.",
+    "confidence": "low",
+    "suggested_notional_usd": 0.0,
+    "currency": "INR",
+    "investor": "",
+    "index": 5
+   },
+   {
+    "at": "2026-12-05T04:00:00+00:00",
+    "action": "buy",
+    "ticker": "SAMPLE-E",
+    "headline": "Sample Investor Two bought SAMPLE-E",
+    "rationale": "An invented reason. Dismissed by the owner.",
+    "confidence": "medium",
+    "suggested_notional_usd": 30000.0,
+    "currency": "INR",
+    "investor": "Sample Investor Two",
+    "dismissed": true,
+    "index": 4
+   },
+   {
+    "at": "2026-12-04T04:00:00+00:00",
+    "action": "sell",
+    "ticker": "SAMPLE-A",
+    "headline": "Sample Investor Two sold SAMPLE-A",
+    "rationale": "An invented reason. No size was suggested.",
+    "confidence": "low",
+    "suggested_notional_usd": 0.0,
+    "currency": "INR",
+    "investor": "Sample Investor Two",
+    "index": 3
+   },
+   {
+    "at": "2026-12-03T04:00:00+00:00",
+    "action": "buy",
+    "ticker": "SAMPLE-B",
+    "headline": "Sample Investor One bought SAMPLE-B",
+    "rationale": "An invented reason. No size was suggested.",
+    "confidence": "low",
+    "suggested_notional_usd": 0.0,
+    "currency": "INR",
+    "investor": "Sample Investor One",
+    "index": 2
+   },
+   {
+    "at": "2026-12-02T04:00:00+00:00",
+    "action": "sell",
+    "ticker": "SAMPLE-D",
+    "headline": "Sample Investor Two sold SAMPLE-D",
+    "rationale": "An invented reason.",
+    "confidence": "medium",
+    "suggested_notional_usd": 15000.0,
+    "currency": "INR",
+    "investor": "Sample Investor Two",
+    "dismissed": true,
+    "index": 1
+   },
+   {
+    "at": "2026-12-01T04:00:00+00:00",
+    "action": "buy",
+    "ticker": "SAMPLE-A",
+    "headline": "Sample Investor One bought SAMPLE-A",
+    "rationale": "An invented reason.",
+    "confidence": "high",
+    "suggested_notional_usd": 25000.0,
+    "currency": "INR",
+    "investor": "Sample Investor One",
+    "index": 0
+   }
+  ]
+ },
+ "dismiss_again": {
+  "ok": true
+ },
+ "restore_ok": {
+  "ok": true
+ },
+ "state_restored": {
+  "now": "2026-12-15T05:30:00+00:00",
+  "page": "live",
+  "halt": null,
+  "live_orders": false,
+  "settings": {
+   "market": "in",
+   "currency": "INR",
+   "broker": "local-paper",
+   "mode": "recommend",
+   "auto_trade": false,
+   "real_orders_persisted": false,
+   "auto_trade_persisted": false
+  },
+  "account": {
+   "cash": 100000.0,
+   "equity": 100000.0,
+   "currency": "INR",
+   "paper": true
+  },
+  "recommendations": [
+   {
+    "at": "2026-12-08T04:00:00+00:00",
+    "action": "watch",
+    "ticker": "SAMPLE-F",
+    "headline": "SAMPLE-F is worth watching",
+    "rationale": "An invented reason. Nothing to do yet.",
+    "confidence": "low",
+    "suggested_notional_usd": 0.0,
+    "currency": "INR",
+    "investor": "",
+    "index": 5
+   },
+   {
+    "at": "2026-12-05T04:00:00+00:00",
+    "action": "buy",
+    "ticker": "SAMPLE-E",
+    "headline": "Sample Investor Two bought SAMPLE-E",
+    "rationale": "An invented reason. Dismissed by the owner.",
+    "confidence": "medium",
+    "suggested_notional_usd": 30000.0,
+    "currency": "INR",
+    "investor": "Sample Investor Two",
+    "dismissed": true,
+    "index": 4
+   },
+   {
+    "at": "2026-12-04T04:00:00+00:00",
+    "action": "sell",
+    "ticker": "SAMPLE-A",
+    "headline": "Sample Investor Two sold SAMPLE-A",
+    "rationale": "An invented reason. No size was suggested.",
+    "confidence": "low",
+    "suggested_notional_usd": 0.0,
+    "currency": "INR",
+    "investor": "Sample Investor Two",
+    "index": 3
+   },
+   {
+    "at": "2026-12-03T04:00:00+00:00",
+    "action": "buy",
+    "ticker": "SAMPLE-B",
+    "headline": "Sample Investor One bought SAMPLE-B",
+    "rationale": "An invented reason. No size was suggested.",
+    "confidence": "low",
+    "suggested_notional_usd": 0.0,
+    "currency": "INR",
+    "investor": "Sample Investor One",
+    "index": 2
+   },
+   {
+    "at": "2026-12-02T04:00:00+00:00",
+    "action": "sell",
+    "ticker": "SAMPLE-D",
+    "headline": "Sample Investor Two sold SAMPLE-D",
+    "rationale": "An invented reason.",
+    "confidence": "medium",
+    "suggested_notional_usd": 15000.0,
+    "currency": "INR",
+    "investor": "Sample Investor Two",
+    "index": 1
+   },
+   {
+    "at": "2026-12-01T04:00:00+00:00",
+    "action": "buy",
+    "ticker": "SAMPLE-A",
+    "headline": "Sample Investor One bought SAMPLE-A",
+    "rationale": "An invented reason.",
+    "confidence": "high",
+    "suggested_notional_usd": 25000.0,
+    "currency": "INR",
+    "investor": "Sample Investor One",
+    "index": 0
+   }
+  ]
+ },
+ "restore_not_dismissed": {
+  "ok": false
+ },
+ "dismiss_bad_index": {
+  "ok": false
+ },
+ "restore_bad_index": {
+  "ok": false
+ },
+ "dismiss_no_index": {
+  "__error": {
+   "status": 400,
+   "message": "'index'"
+  }
+ },
+ "size_ok": {
+  "qty": 40,
+  "notional": 10000.0,
+  "price": 250.0,
+  "atr": 6.0,
+  "atr_pct": 0.024,
+  "max_notional": 10000.0,
+  "stop": 232.0,
+  "basis": "risk 1.0% of equity on a 2x ATR move",
+  "ticker": "SAMPLE-A",
+  "equity": 100000.0,
+  "name": "Sample Company A",
+  "round_trip_cost": {
+   "amount": 10000.0,
+   "model": "india_delivery",
+   "buy": {
+    "brokerage": 10.0,
+    "stt": 10.0,
+    "exchange": 0.297,
+    "sebi": 0.01,
+    "stamp_duty": 1.4999999999999998,
+    "dp_charge": 0.0,
+    "gst": 1.85526,
+    "charges": 23.662260000000003,
+    "slippage": 15.0,
+    "total": 38.66226
+   },
+   "sell": {
+    "brokerage": 10.0,
+    "stt": 10.0,
+    "exchange": 0.297,
+    "sebi": 0.01,
+    "stamp_duty": 0.0,
+    "dp_charge": 20.0,
+    "gst": 5.45526,
+    "charges": 45.762260000000005,
+    "slippage": 15.0,
+    "total": 60.762260000000005
+   },
+   "charges": 69.42452,
+   "charges_bps": 69.42452,
+   "total": 99.42452,
+   "total_bps": 99.42452000000002,
+   "slippage_bps_one_way": 15.0
+  }
+ },
+ "size_zero": {
+  "qty": 0,
+  "notional": 0.0,
+  "price": 60000.0,
+  "atr": 6.0,
+  "atr_pct": 0.0001,
+  "max_notional": 10000.0,
+  "stop": 59982.0,
+  "basis": "risk 1.0% of equity on a 2x ATR move",
+  "ticker": "SAMPLE-C",
+  "equity": 100000.0,
+  "name": "Sample Company C"
+ },
+ "size_will_not": {
+  "qty": 0,
+  "notional": 0.0,
+  "reason": "no price or equity",
+  "ticker": "SAMPLE-H",
+  "equity": 100000.0,
+  "name": "Sample Company H"
+ },
+ "size_unknown": {
+  "__error": {
+   "status": 400,
+   "message": "No price known for SAMPLE-Z yet"
+  }
+ },
+ "size_no_ticker": {
+  "__error": {
+   "status": 400,
+   "message": "ticker required"
+  }
+ },
+ "costs_ok": {
+  "amount": 25000.0,
+  "model": "india_delivery",
+  "buy": {
+   "brokerage": 20.0,
+   "stt": 25.0,
+   "exchange": 0.7425,
+   "sebi": 0.024999999999999998,
+   "stamp_duty": 3.7499999999999996,
+   "dp_charge": 0.0,
+   "gst": 3.7381499999999996,
+   "charges": 53.255649999999996,
+   "slippage": 37.5,
+   "total": 90.75565
+  },
+  "sell": {
+   "brokerage": 20.0,
+   "stt": 25.0,
+   "exchange": 0.7425,
+   "sebi": 0.024999999999999998,
+   "stamp_duty": 0.0,
+   "dp_charge": 20.0,
+   "gst": 7.33815,
+   "charges": 73.10565,
+   "slippage": 37.5,
+   "total": 110.60565
+  },
+  "charges": 126.3613,
+  "charges_bps": 50.54452,
+  "total": 201.3613,
+  "total_bps": 80.54452,
+  "slippage_bps_one_way": 15.0
+ },
+ "costs_small": {
+  "amount": 500.0,
+  "model": "india_delivery",
+  "buy": {
+   "brokerage": 5.0,
+   "stt": 0.5,
+   "exchange": 0.01485,
+   "sebi": 0.0005,
+   "stamp_duty": 0.075,
+   "dp_charge": 0.0,
+   "gst": 0.9027629999999999,
+   "charges": 6.493113,
+   "slippage": 0.75,
+   "total": 7.243113
+  },
+  "sell": {
+   "brokerage": 5.0,
+   "stt": 0.5,
+   "exchange": 0.01485,
+   "sebi": 0.0005,
+   "stamp_duty": 0.0,
+   "dp_charge": 20.0,
+   "gst": 4.502763,
+   "charges": 30.018113,
+   "slippage": 0.75,
+   "total": 30.768113
+  },
+  "charges": 36.511226,
+  "charges_bps": 730.22452,
+  "total": 38.011226,
+  "total_bps": 760.2245200000001,
+  "slippage_bps_one_way": 15.0
+ },
+ "costs_zero": {
+  "__error": {
+   "status": 400,
+   "message": "amount must be positive"
+  }
+ },
+ "costs_not_a_number": {
+  "__error": {
+   "status": 400,
+   "message": "could not convert string to float: 'abc'"
+  }
+ }
+}

@@ -30,7 +30,7 @@
     var closedCopy = saved && !future && d.market_closed === true && lastClose !== null && savedMs !== null && savedMs >= lastClose;
     var age = d.age_trading_days, ageOk = ageIsKnown(age);
     var fresh;
-    if (closedCopy) fresh = {state: "fresh", asOf: d.saved_at, why: savedToday(d.saved_at, now) ? "from today's close" : "from the last close"};
+    if (closedCopy) fresh = {state: "fresh", asOf: d.saved_at, now: now, why: savedToday(d.saved_at, now) ? "from today's close" : "from the last close"};
     else if (saved) {
       var when = F.isTime(d.saved_at) ? "holdings saved " + F.ist(d.saved_at, now) : null, why;
       if (future) why = when || "saved figures, time not known";
@@ -38,8 +38,8 @@
       else if (age >= 1) why = "saved figures, " + ageWords(d);
       else if (when && d.market_closed === true && lastClose !== null && savedMs !== null) why = when + ", before the last close";
       else why = when || "saved figures, time not known";
-      fresh = {state: "stale", asOf: d.saved_at, why: why};
-    } else fresh = {state: F.isTime(d.at) ? "fresh" : "unverified", asOf: d.at};
+      fresh = {state: "stale", asOf: d.saved_at, now: now, why: why};
+    } else fresh = {state: F.isTime(d.at) ? "fresh" : "unverified", asOf: d.at, now: now};
     return {saved: saved, lastClose: lastClose, savedMs: savedMs, future: future, closedCopy: closedCopy, age: age, ageOk: ageOk, fresh: fresh};
   }
 

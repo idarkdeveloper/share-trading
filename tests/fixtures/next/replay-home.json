@@ -1,0 +1,123 @@
+{
+ "meta": {
+  "earliest": "2021-01-04",
+  "today": "2026-10-09",
+  "universes": [
+   "NIFTYMIDCAP150",
+   "NIFTY50",
+   "NIFTY100",
+   "NIFTY200",
+   "NIFTY500",
+   "NIFTYSMALLCAP250"
+  ],
+  "claude_ready": false
+ },
+ "meta_ready": {
+  "earliest": "2021-01-04",
+  "today": "2026-10-09",
+  "universes": [
+   "NIFTYMIDCAP150",
+   "NIFTY50",
+   "NIFTY100",
+   "NIFTY200",
+   "NIFTY500",
+   "NIFTYSMALLCAP250"
+  ],
+  "claude_ready": true
+ },
+ "trials_none": [],
+ "trials": [
+  {
+   "slug": "sample-replay-two",
+   "name": "Sample replay two",
+   "start": "2021-09-01",
+   "clock": "2021-09-01",
+   "universe": "NIFTY50",
+   "ended": null,
+   "you": 0.0,
+   "agent": -0.0016524999999999457,
+   "nifty": -0.0014182999999999835
+  },
+  {
+   "slug": "sample-replay-one",
+   "name": "Sample replay one",
+   "start": "2021-03-15",
+   "clock": "2021-04-15",
+   "universe": "NIFTYMIDCAP150",
+   "ended": null,
+   "you": 7.730000000005788e-05,
+   "agent": 0.018933300000000042,
+   "nifty": 0.010119299999999942
+  },
+  {
+   "slug": "img-src-x-onerror-alert-1",
+   "name": "<img src=x onerror=alert(1)>",
+   "start": "2021-02-01",
+   "clock": "2021-02-01",
+   "universe": "NIFTYMIDCAP150",
+   "ended": "2021-02-01",
+   "you": 0.0,
+   "agent": -0.001887500000000042,
+   "nifty": -0.0014192999999999012
+  }
+ ],
+ "trials_failed": {
+  "__error": {
+   "status": 500,
+   "message": "OSError: the replay folder could not be read (fixture)"
+  }
+ },
+ "create_job": {
+  "id": 5,
+  "kind": "replay_create",
+  "started_at": "2026-12-15T03:30:18+00:00",
+  "finished_at": null,
+  "ok": null,
+  "message": "Loading NIFTYMIDCAP150 membership and prices…",
+  "result": null
+ },
+ "create_done": {
+  "id": 1,
+  "kind": "replay_create",
+  "started_at": "2026-12-15T03:30:09+00:00",
+  "finished_at": "2026-12-15T03:30:10+00:00",
+  "ok": true,
+  "message": "Replay Sample replay one started on 2021-03-15",
+  "result": {
+   "slug": "sample-replay-one"
+  }
+ },
+ "create_failed": {
+  "id": 2,
+  "kind": "replay_create",
+  "started_at": "2026-12-15T03:30:11+00:00",
+  "finished_at": "2026-12-15T03:30:12+00:00",
+  "ok": false,
+  "message": "a replay called sample-replay-one already exists",
+  "result": null
+ },
+ "create_refused": {
+  "id": 5,
+  "kind": "replay_create",
+  "started_at": "2026-12-15T03:30:16+00:00",
+  "finished_at": "2026-12-15T03:30:16+00:00",
+  "ok": false,
+  "message": "A replay step is still running (started 03:30 UTC); try again when it finishes.",
+  "result": null
+ },
+ "create_bad_start": {
+  "id": 3,
+  "kind": "replay_create",
+  "started_at": "2026-12-15T03:30:13+00:00",
+  "finished_at": "2026-12-15T03:30:14+00:00",
+  "ok": false,
+  "message": "pick a start date in the past",
+  "result": null
+ },
+ "job_missing": {
+  "__error": {
+   "status": 404,
+   "message": "no such job"
+  }
+ }
+}

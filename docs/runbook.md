@@ -21,7 +21,10 @@ Claude Code, and how to operate the Oracle Cloud server. Commands are copy-paste
 | Repo | https://github.com/idarkdeveloper/share-trading (public; renamed from idev on 19 Oct 2026, the old address redirects) | same, pulled over HTTPS |
 
 Server: Oracle Cloud, region India West (Mumbai), Ubuntu 24.04 on Ampere A1 (2 cores, 12 GB), reserved public
-IP **130.210.18.7** (registered with Groww as the static IP). Login user `ubuntu`, SSH key `C:\Users\affaf\.ssh\oracle_agent`.
+IP **<server-ip>** (registered with Groww as the static IP). Login user `ubuntu`, SSH key `C:\Users\<you>\.ssh\oracle_agent`.
+`<server-ip>` is your server's reserved public address (Oracle console, Networking, Reserved public IPs); it is also the address registered with Groww. Wherever this runbook writes `<server-ip>`, type that address.
+
+**One-time step on the Windows laptop:** the two helper scripts in `deploy\windows` read the server address from a setting on your PC, so it is not stored in the code. Open PowerShell once and run `setx TRADING_SERVER_IP "<server-ip>"` (with your real address in place of `<server-ip>`), then close that window and open a new one. If you skip this, the scripts stop and tell you how to set it.
 
 ---
 
@@ -100,12 +103,15 @@ If the phone bridge is installed (section 18), add `trading-agent-app-bridge` to
 
 ### Safety switches (keep as shown until the live test)
 
+Switching a safeguard to its less safe position (the four buy filters, the pre-market check and the GTT stop-losses off; the T1 guard and the DDPI
+warning on; the market to US) needs the typed word `OFF`, and is refused while trading is stopped: section 16c.
+
 | Setting | Value | Meaning |
 |---|---|---|
 | `GROWW_LIVE_ORDERS` | `false` | `true` = orders go to Groww with real money |
 | `AUTO_TRADE` | `false` | `true` = the agent may place orders by itself. With `GROWW_LIVE_ORDERS=true` these are real orders, so any Settings save that would leave the saved `.env` placing real orders by itself needs you to type `REAL`: turning it on, and every other change while it stays on (a save that changes nothing, or that turns it off, needs no word). It decides from the bytes it would write to the `.env` file only (read two ways: exactly as on Linux, and with names in any case as on Windows; armed under either way needs the word): `AUTO_TRADE`, `GROWW_LIVE_ORDERS`, `BROKER` or Groww credentials set only in the service's own environment are not seen by it. Nor is the `--auto-trade` flag of `watch` and `check`. With Docker, Settings changes to `.env` do not reach the watch at all: the dashboard container has no `.env` mounted, so a save writes a file inside that container that is lost when it is recreated, while the watch takes the host's `../.env` through `env_file`; the check cannot see what the watch runs with, so under Docker edit `../.env` on the host and recreate the containers. The dashboard and the watch must use the same `.env`. A save judges and writes the exact bytes of the file (one at a time, replaced atomically, so a refused or failed save leaves the file as it was); a `.env` that is not UTF-8 is refused (nothing saved). A save replaces the file, so its owner becomes the dashboard's user and a hard link is broken (harmless when the dashboard and the watch run as the same user, as the shipped units do); the lock covers one dashboard process; a saved change applies at the next watch start. Real orders here means Groww only |
 | `GROWW_GTT_STOPS` | `false` | `true` = keep a stop-loss (GTT) at Groww for each live holding |
-| `GROWW_ALLOWED_IP` | `130.210.18.7` | live orders are refused from any other IP |
+| `GROWW_ALLOWED_IP` | `<server-ip>` | live orders are refused from any other IP |
 | `MAX_SLIPPAGE_PCT` | `0.5` | live limit orders are placed within this % of the last price |
 
 ### Strategy, alerts and daily emails
@@ -116,7 +122,7 @@ If the phone bridge is installed (section 18), add `trading-agent-app-bridge` to
 | `INVESTORS` | `ASHISH KACHOLIA, VIJAY KEDIA` | up to 10 names, comma separated |
 | `WATCH_SOURCE` | `deals` | `deals` (bulk + block), `bulk`, `block`, `insider` (instead of deals), `all` (deals + insider filings) |
 | `PAPER_STARTING_CASH` | `100000` | practice account size |
-| `NOTIFY_EMAIL_TO` / `NOTIFY_EMAIL_FROM` | `affafhashmi02@gmail.com` / `Trading Agent <onboarding@resend.dev>` | with Resend's test sender, mail only reaches your Resend account address; verify a domain at resend.com/domains to use any address |
+| `NOTIFY_EMAIL_TO` / `NOTIFY_EMAIL_FROM` | `you@example.com` / `Trading Agent <you@example.com>` | with Resend's test sender, mail only reaches your Resend account address; verify a domain at resend.com/domains to use any address. Settings saves one plausible address for `NOTIFY_EMAIL_TO`; `NOTIFY_WEBHOOK_URL` must be an `https` address that is not this computer or a private network (section 16c) |
 | `NEWS_TAGGER` | `auto` | Ollama if running, else none (Claude only if set to `claude`) |
 | `NEWS_ALERT_CHANNELS` | empty | Where each news alert goes: `telegram` (push only, no email), `email`, or `both`. Empty = Telegram when `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `TELEGRAM_ALERTS` are set, else email. A Telegram failure sends that one alert by email. By email at most one alert per stock per 30 min; all of them are in the digests' "News today". To stop the news emails: `NEWS_ALERT_CHANNELS=telegram` (or leave it empty with Telegram set up), then restart the watch service. |
 | `OLLAMA_URL` / `OLLAMA_MODEL` | `http://127.0.0.1:11434` / `qwen2.5:3b` | local language model for news tags and email summaries |
@@ -146,7 +152,7 @@ when you're done. To make a desktop icon: right-click the desktop → New → Sh
 **By hand** — on the **laptop**, not inside the server:
 
 ```powershell
-ssh -i $HOME\.ssh\oracle_agent -N -L 8788:127.0.0.1:8787 ubuntu@130.210.18.7
+ssh -i $HOME\.ssh\oracle_agent -N -L 8788:127.0.0.1:8787 ubuntu@<server-ip>
 ```
 
 The window stays silent; that is the tunnel. Browse to http://127.0.0.1:8788/, Ctrl+C to stop.
@@ -160,7 +166,7 @@ Which prompt am I at? `PS C:\...>` = laptop. `ubuntu@trading-agent:~$` = server 
 Log in (from the laptop):
 
 ```powershell
-ssh -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7
+ssh -i $HOME\.ssh\oracle_agent ubuntu@<server-ip>
 ```
 
 Everyday commands (on the server):
@@ -206,7 +212,7 @@ commit they run, and waits for Enter. To make a desktop icon: right-click the de
 The same as one line:
 
 ```powershell
-ssh -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7 "cd /opt/trading-agent && sudo -u agent git pull && sudo -u agent .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart trading-agent-watch trading-agent-dashboard"
+ssh -i $HOME\.ssh\oracle_agent ubuntu@<server-ip> "cd /opt/trading-agent && sudo -u agent git pull && sudo -u agent .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart trading-agent-watch trading-agent-dashboard"
 ```
 
 Use `.venv/bin/python -m pip`, not `.venv/bin/pip`: the Python 3.15 environment made by `deploy/upgrade-python.sh` has
@@ -232,7 +238,7 @@ Every update, refusal and roll back is one alert on the usual channels, with a s
 Install it once. The server must already run this code, so the line below is the usual update followed by the installer:
 
 ```powershell
-ssh -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7 "cd /opt/trading-agent && sudo -u agent git pull && sudo -u agent .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart trading-agent-watch trading-agent-dashboard && sudo bash deploy/install-self-update.sh"
+ssh -i $HOME\.ssh\oracle_agent ubuntu@<server-ip> "cd /opt/trading-agent && sudo -u agent git pull && sudo -u agent .venv/bin/python -m pip install -q -r requirements.txt && sudo systemctl restart trading-agent-watch trading-agent-dashboard && sudo bash deploy/install-self-update.sh"
 ```
 
 The installer adds a `sudo` rule that lets `agent` restart the watch, the dashboard and the three phone services (`trading-agent-app-api`, `-app-actions`, `-app-bridge`) and start the update unit, and nothing
@@ -278,15 +284,15 @@ as `SELF_UPDATE_GITHUB_TOKEN`, or the server will wait and tell you after two ho
 **Copy a file to the server** (example: a holdings snapshot):
 
 ```powershell
-scp -i $HOME\.ssh\oracle_agent $HOME\Downloads\groww_holdings.json ubuntu@130.210.18.7:/tmp/
-ssh -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7 "sudo install -o agent -g agent -m 600 /tmp/groww_holdings.json /opt/trading-agent/state/groww_holdings.json && rm /tmp/groww_holdings.json"
+scp -i $HOME\.ssh\oracle_agent $HOME\Downloads\groww_holdings.json ubuntu@<server-ip>:/tmp/
+ssh -i $HOME\.ssh\oracle_agent ubuntu@<server-ip> "sudo install -o agent -g agent -m 600 /tmp/groww_holdings.json /opt/trading-agent/state/groww_holdings.json && rm /tmp/groww_holdings.json"
 ```
 
 **Back up the server's state** to the laptop (accounts, saved holdings, logs; not `.env`):
 
 ```powershell
-ssh -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7 "sudo tar czf /tmp/agent-state.tgz -C /opt/trading-agent state && sudo chown ubuntu /tmp/agent-state.tgz"
-scp -i $HOME\.ssh\oracle_agent ubuntu@130.210.18.7:/tmp/agent-state.tgz $HOME\Downloads\
+ssh -i $HOME\.ssh\oracle_agent ubuntu@<server-ip> "sudo tar czf /tmp/agent-state.tgz -C /opt/trading-agent state && sudo chown ubuntu /tmp/agent-state.tgz"
+scp -i $HOME\.ssh\oracle_agent ubuntu@<server-ip>:/tmp/agent-state.tgz $HOME\Downloads\
 ```
 
 ### What runs on the server
@@ -303,7 +309,7 @@ Only port 22 (SSH) is open to the internet. Unit files: `deploy/systemd/*.servic
 
 ### Oracle Cloud console notes
 
-- Region **India West (Mumbai)**; instance **trading-agent**; reserved IP **trading-agent-ip = 130.210.18.7**.
+- Region **India West (Mumbai)**; instance **trading-agent**; reserved IP **trading-agent-ip = <server-ip>**.
 - Always Free: Ampere A1 up to 4 cores / 24 GB, 200 GB disk. Check Billing after changes.
 - Don't release the reserved IP: Groww allows changing the registered static IP only once every 7 days.
 - Rebooting the instance is safe; the services come back by themselves.
@@ -320,6 +326,16 @@ Only port 22 (SSH) is open to the internet. Unit files: `deploy/systemd/*.servic
 - When Groww is unavailable the dashboard and emails use the **saved holdings** (`state/groww_holdings.json`),
   priced from Yahoo and marked "saved".
 - TOTP login (`GROWW_API_KEY` + `GROWW_TOTP_SECRET`) needs no daily Approve; keep the server clock synced (it is).
+- Every token request is counted in `state/groww_logins.jsonl` before more are allowed. If that file cannot be read (a folder in its place,
+  no permission, not text) or a request could not be written down, **no token request is sent** and the dashboard and emails use the saved
+  holdings, with a sentence saying why. Repair or remove the file (and restart the watch if it said a request could not be written down).
+  A missing file just means no requests yet.
+  **One failed write of the login log stops further Groww logins in THAT process until that process is restarted**, even after the disk or the
+  file is fixed. The watch and the dashboard are two separate processes and each remembers on its own, so each may need restarting
+  (`sudo systemctl restart` the watch service and the dashboard service). The Health page cannot show this for the watch: it reads the file
+  (which can look fine) and the Groww panel's "this process" line shows only the dashboard's own state. A login log that could not be
+  trimmed after a request was written is not that: the request stays counted, nothing is blocked, every line is kept and the trim is tried
+  again at the next request (the dashboard's "this process" line says so while it is failing).
 
 ---
 
@@ -370,7 +386,7 @@ Markets are closed on weekends and NSE holidays; the agent knows the holiday lis
 
 ## 10. Before the first live trade
 
-1. `groww-check` works on the server (holdings read, IP 130.210.18.7).
+1. `groww-check` works on the server (holdings read, IP <server-ip>).
 2. During NSE hours, run once on the server:
    `sudo -u agent .venv/bin/python -m trading_agent groww-check --live-test TATASTEEL --i-understand-real-orders`
    (places and cancels a 1-share limit order below the market and a 1-share GTT).
@@ -477,7 +493,7 @@ the 20 Nov alert said). The process keeps running, so systemd does not restart i
   your own `APP_API_HOST` line).
 - **The watch counts its open files every tick.** From half the limit it logs what they are, at most every 30 minutes:
   `journalctl -u trading-agent-watch | grep "open files"`. A line like `open files 600 of 65536: socket CLOSE_WAIT to
-  104.16.1.1:443 x580, ...` names the leak: CLOSE_WAIT sockets are connections the other side has closed and this program
+  203.0.113.10:443 x580, ...` names the leak: CLOSE_WAIT sockets are connections the other side has closed and this program
   never did, and the address says which service they go to. From 70% it tries one garbage collection and sends **one alert a
   day** (Telegram or email, whichever is set), then the log lines above say what holds the files.
 - **The failure ping says what held them** when it can: `... Too many open files | open files 1019 of 1024: socket CLOSE_WAIT ...`
@@ -554,8 +570,9 @@ refused too (`Sec-Fetch-Site`).
 **Pre-market check (the canary).** At 08:30 IST on trading days the watch service reads NSE, BSE, Yahoo, NSE's archive
 files, the server clock, and (with an already cached token only) your Groww holdings, order list and available cash. It
 never places an order and never asks Groww for a new token. The result is `state/integration_check.json`; the dashboard
-shows `Integration: ok 08:30 · 9/9` beside the freshness chip, and the morning email carries `Pre-market check: ok 9/9`
-or `FAILED: ...`. If a step fails, or the check has not run by 09:10, `state/canary_failed.json` is written: **automated
+shows `Integration: ok 08:30 · 9 passed` beside the freshness chip (steps with nothing to check are said as skipped, for example
+`· 2 passed, 5 skipped`, and never counted as passed), and the morning email carries `Pre-market check: ok: 9 passed, 3 skipped`
+or `FAILED: ...` (a result file that cannot be read says so; section 16c). If a step fails, or the check has not run by 09:10, `state/canary_failed.json` is written: **automated
 buys are refused** (the agent's paper and live buys and any live Groww buy) with the reason `pre-market check failed:
 <steps>`, an amber banner shows on the dashboard, and one alert goes out by email, webhook and Telegram. Sells and stop
 exits are never blocked. It clears on the next passing run. To clear it after fixing the cause:
@@ -599,6 +616,131 @@ The new shell is served at `/next`, beside the current dashboard, which is uncha
 Stop is the real kill switch: it asks you to type HALT, then stops all trading by the agent. Stop-losses already placed at the
 broker stay in place. The shell cannot undo a stop. The only way to release it is `python -m trading_agent kill-switch --release`,
 run on the server.
+
+---
+
+## 16c. Stopping, the word OFF and what Health says (stage 9, part A)
+
+This section says in plain words what the engine now does. It is built in the server, so it holds on the current dashboard and
+will hold on the new one too. Nothing here switches anything on: after you update, the settings you had are the settings you have.
+
+### The typed word OFF
+
+Some settings guard you against a loss. Moving one of them to its less safe position needs the typed word **`OFF`** (capitals, no
+spaces; `off`, ` OFF` and `Off` are refused). The server checks it, not the page. The eight safeguards, and the market switch:
+
+| Safeguard (setting) | Less safe position, which needs `OFF` |
+|---|---|
+| Price-band filter (`PRICE_BAND_FILTER`) | switched **off** |
+| ASM/GSM filter (`ASM_GSM_FILTER`) | switched **off** |
+| Results blackout (`RESULTS_BLACKOUT_FILTER`) | switched **off** |
+| Pledge filter (`PLEDGE_FILTER`) | switched **off** |
+| Pre-market check and its buy block (`INTEGRATION_CHECK`) | switched **off** |
+| GTT stop-losses at Groww (`GROWW_GTT_STOPS`) | switched **off** |
+| T1 guard (`GROWW_SELL_T1`) | switched **on** (live sells may then include T1 shares: short-delivery risk) |
+| DDPI warning (`GROWW_DDPI_CONFIRMED`) | switched **on** (it silences the daily "sells may be rejected" warning) |
+| Market (`MARKET`) | changed from India to US (that drops the price-band list, the four Indian filters and the pre-market block) |
+
+Two of these are risky **when ON**, not when off: the T1 guard and the DDPI warning. Moving a safeguard to its safe position needs
+no word. In the dashboard's Settings, press Save; if a word is needed, a box "Type OFF to switch a safeguard off" appears with the
+server's sentence ("This save switches off ... Type OFF to confirm, or leave them on."); type the word and press Save again. The box
+is emptied every time it closes or a save fails, so an old word is never reused.
+
+How the server decides: from the saved `.env` file, not from what the page sent. A save that leaves every safeguard where the file
+already has it needs no word, so an unrelated save (a new email time) never asks. A file already in a less safe position is not
+"switched off again". The file is read the two ways the watch may read it (exactly, as on Linux; and with names in any case, as on
+Windows), and a change counts if either reading shows it. If real orders are on by themselves (section 3, the word `REAL`), `REAL` is
+asked for first and then `OFF`; one does not stand in for the other. `GROWW_LIVE_ORDERS` still cannot be changed from any dashboard.
+
+### While trading is stopped (the kill switch)
+
+When Stop (the kill switch) is on, the server refuses everything that would let more money be traded. The answer is the stop's own
+sentence ("HALT is set since ...: refusing to ... Release with: `python -m trading_agent kill-switch --release`"), and **no word lifts it**:
+
+- **Refused:** enabling real orders on the Approvals card (even with `ENABLE`); raising the approvals budget (even with `RAISE`);
+  raising the per-order limit; a Settings save that switches automatic trading on; a Settings save that moves any safeguard above (or
+  the market to US) to its less safe position (even with `OFF`). On top of this, as before: placing or approving an order, closing or
+  selling a practice position, copying or resetting the practice account, the Groww connection test, a Groww refresh, resetting the
+  seen deals, and starting the pre-market check.
+- **Still works:** the Stop button itself; disabling real orders (back to the practice run); lowering the budget or the per-order limit;
+  posting the current value to cancel a waiting raise; rejecting an offer; and every Settings save that does not add risk: switching
+  automatic trading off, moving a safeguard to its safe position, alerts, Telegram, the investors, the daily emails.
+- **Releasing a stop** is still only `python -m trading_agent kill-switch --release` on the server. The dashboard, the phone and
+  Telegram cannot do it.
+- A stop file that cannot be read still counts as a stop.
+
+**A raise that is already waiting when Stop is pressed is cancelled.** While trading is stopped, a waiting raise of the budget or of the
+per-order limit is never applied: the engine cancels it (when Stop is engaged, when it is released, and at every read of the budget while
+stopped). On Stop the cancel runs last, after everything that stops trading (the file, the watch, the Groww orders, the token, the alert), and waits at most one second for the budget file; if it cannot, the next read of the budget cancels the raise and leaves a plain note on the approvals card ("A waiting raise to ₹X was cancelled at <time> IST because trading was stopped. Ask
+again after release."). Stop never raises or lowers a limit, and after release nothing is restored: ask again if you still want it. One rare
+exception: if the budget file is damaged or locked both when Stop is pressed and when it is released, and nothing read the budget in between,
+the raise can still be waiting; look at the approvals card after releasing. Orders themselves stop too, because every order path refuses
+while stopped.
+
+### The approvals limits: RAISE and the 10-minute wait
+
+On the Approvals card (section 8): **lowering** the budget or the per-order limit is at once and needs no word. **Raising** either needs the
+typed word `RAISE` (the budget's word, and now the per-order limit's too) and takes effect only after **10 minutes**. While it waits the
+card says so ("raise to ... at ... IST" for the budget, "per-order raise to ...% (...) at ... IST" for the limit) and shows **Cancel the waiting per-order raise**; to cancel a waiting budget raise
+save the current budget. The per-order limit is never above 20 % of the budget: a raise that is above it when its wait ends lands at
+the cap, and the card says so. A damaged waiting raise (for example one with no time zone) makes the budget file unreadable: new buys
+are off and sells stay allowed, as for any damaged budget file.
+
+### What the Health page says now
+
+Health no longer looks fine because something is missing or broken. Each source has one of these words (the engine decides, the page
+only shows it):
+
+| Word | Meaning |
+|---|---|
+| failing | the last run failed, or the watch heartbeat is far too old while the market is open |
+| **unreadable** ("file unreadable") | a status file exists but cannot be read (damaged, not text, a folder). The row names the file |
+| **unknown** | nothing is known: for example the watch service has never written a heartbeat on this machine, or its heartbeat is dated more than 2 minutes in the future so its age cannot be told |
+| **late** | it ran, but not as recently as it should |
+| ok | fine |
+| not configured | switched off by you |
+
+The count of things **that need you** is `failing + unreadable + unknown + late`, worked out by the engine and shown on the Health
+tab, its badge and the "What needs you today" chip. Notes:
+
+- The **watch service** stays on the page after the market closes, as "Market closed. Last seen 19:58 IST (2 min ago)." It turns **late**
+  when its heartbeat is older than the red line (at least 15 minutes) even outside market hours, because it also runs the emails and
+  the evening data.
+- The **pre-market check** shows what it did: "2 passed, 5 skipped" (and "1 failed, 1 passed, 5 skipped"). Skipped steps (for example Groww
+  with no cached token, BSE off, the Claude step off) are shown as skipped and never counted as passed. A result file that cannot be
+  read shows "result file unreadable", never "not run yet".
+  A damaged result file counts as **no result** for the buy block: with real orders on, after 09:10 on a trading day, new buys stay off
+  ("pre-market check has not passed today") and the failure file is written, until a good check runs. This is on purpose (it fails closed).
+- **Current behaviour, not changed:** a run whose steps were *all* skipped still counts as a pass for the buy block, so it lifts a
+  pre-market buy block (it now reads "0 passed, 5 skipped"). The owner is deciding about that one.
+- A pre-market failure file that cannot be read **does** block buys exactly as a sound one does. The flag, sound or damaged, holds: the agent's own automated buys (its order tool, whether the account behind it is the practice account, paper or real), real Groww buys and approved offers; it never holds a sell. It does NOT hold a buy you place yourself on the practice account (the dashboard's practice form and Telegram go through `runner.practice_gate`, which checks only the stop, the day brake and the early opening window).
+  The reason reads: "the pre-market failure record could not be read; buys are held until the pre-market check passes
+  again or the file is repaired". A passing check removes it; if it is a folder or cannot be removed, the reason says to repair it by hand
+  (`rm -r state/canary_failed.json` or rename it). The health row says it is unreadable.
+- The Groww panel says only what the saved token's times show. Nothing on this page calls Groww to ask whether the token works.
+- The phone's system feed carries the same words.
+
+### Alert addresses are checked
+
+Settings saves one plausible email address for `NOTIFY_EMAIL_TO` and an `https` address for `NOTIFY_WEBHOOK_URL`. Both refuse hidden
+characters (control characters, zero-width marks, direction marks). The webhook also refuses a user name or password in the address and a
+host that is this computer or a private network, that is: `localhost`; names ending `.localhost`, `.local`, `.internal`, `.lan` or `.home.arpa` (and those words alone); any single-label name with no dot (a name on the local network, such as `router`); an IP address in a loopback, private, link-local, unspecified, multicast or carrier range (`100.64.0.0/10`, which includes every Tailscale `100.x` address) and the deprecated site-local IPv6 range; an IPv4 address written inside an IPv6 one (mapped, NAT64, 6to4, SIIT and IPv4-compatible forms) when that IPv4 address is one of those; the old whole-number and hex spellings of an IPv4 address; and any `%` in the host part.
+A tailnet `*.ts.net` name is accepted while a `100.x` tailnet address is refused: the check is on the text only, and a name that merely ends in `.ts.net` looks like any public name (nothing is looked up), whereas a `100.64.0.0/10` address is recognised as a private range on sight. So a `*.ts.net` name that points at a private address is **not** caught, exactly like any public name that does. These are text checks: a public name that points at a private address is **not**
+caught. A value already saved is accepted unchanged, so a file with an old odd value still loads and saves.
+
+### After merging this
+
+1. Let the server take it (section 5: the self-update runs every 15 minutes and waits out market hours), or run the update by hand
+   (the update script, or the one-line `git pull` and restart in section 5). Restart `trading-agent-watch` and `trading-agent-dashboard`, and
+   `trading-agent-app-bridge` too if the phone bridge is installed (section 18).
+2. **Once, on the Windows laptop:** the two scripts in `deploy\windows` need your server address. In PowerShell run
+   `setx TRADING_SERVER_IP "<server-ip>"` (your real address in place of `<server-ip>`), then close that window and open a new one.
+   Without it they stop and say so.
+3. Open the Health tab. Rows may now read **unknown** or **unreadable** where they used to look fine (for example a watch service that
+   has not written a heartbeat). That is the honest state; fix the cause, do not ignore it.
+4. In Settings, switching a filter off now asks for `OFF`. Nothing you saved earlier changes.
+5. Before real approvals are ever relied on, the section 8 checklist **"Before relying on this: place one tiny real order and record
+   Groww's real answers"** still applies, and trading must not be stopped while you do it (a stop refuses the order).
 
 ---
 
@@ -1142,7 +1284,9 @@ In this practice run, **Place** sends the order to a separate practice account (
 
 **Limits** (kept in `state/live_budget.json`, changed on the Approvals card): a budget of ₹1,00,000 (`LIVE_APPROVAL_BUDGET` is only
 the starting value); one order at most 20% of it; no fixed number of orders a day. Lowering the budget is immediate; raising needs
-the word RAISE and takes effect after 10 minutes. Sells only for positions bought through an offer (older holdings are sold in the
+the word RAISE and takes effect after 10 minutes. The per-order limit works the same way (lowering at once; raising needs RAISE
+and waits 10 minutes, shown on the card and cancelled by saving the current value). While trading is stopped (the kill switch),
+real orders cannot be enabled and neither the budget nor the per-order limit can be raised; disabling and lowering still work. Sells only for positions bought through an offer (older holdings are sold in the
 Groww app). An offer lasts 30 minutes (`LIVE_APPROVAL_TTL_MIN`), never past 15:15 IST, and works once: pressing Place in Telegram and
 in the app together places one order.
 
@@ -1155,3 +1299,94 @@ run** on the card switches it off again at any time. `GROWW_GTT_STOPS` is a sepa
 **Where state lives:** `state/live_offers.json` (offers and what the feature holds), `state/live_budget.json`,
 `state/live_approval.json` (the Enable switch), and the real orders also appear in the order history (source `approval`).
 
+
+**If an order's outcome is not known** (a message "outcome NOT KNOWN", or "Outcome not known: check Groww" on a page). The engine sent an
+approved order to Groww and did not get a clear answer: the request may have reached Groww. The engine never says "placed" and never says
+"NOT placed" for it, and it never sends that order again. Open the Groww app now and look for that stock, side and quantity
+(the message gives the reference, `AP-` and the offer's id in capitals). The offer keeps counting against the budget and blocks a new
+offer for the same stock and side until it is resolved; other stocks are not affected. Pressing Place again shows: "This offer's order may have reached Groww and its outcome is not known. Check Groww." (and sends nothing).
+
+- The watch looks the order up at Groww by its reference, read-only, at most once a minute and 30 times (about 30 minutes). Each
+  failed look-up (an outage, a token cool-down) also uses up one of the 30. When it is found, you get one message and the offer becomes
+  placed, done or (if Groww itself says it was rejected with nothing filled) failed. After the 30th look-up you get one message and nothing
+  more happens by itself.
+- Look again now, on the server: `python -m trading_agent offer-outcome 3F9A` (the offer's 4-character code or 12-character id). It only
+  reads. If Groww answers with something it cannot read or use, it says so; marking then needs `--without-lookup`.
+- Groww has no such order (you checked the app): `python -m trading_agent offer-outcome 3F9A --not-placed`. The budget and the stock are free
+  again. If the look-up failed, or its answer could not be used, add `--without-lookup` once you have checked the Groww app yourself.
+- It was placed and filled, and the look-up cannot show it: `python -m trading_agent offer-outcome 3F9A --placed 47 419.50` (quantity, then
+  average price). The quantity is a whole number from 1 to the offer's; a price more than 20% from the offer's needs `--price-checked`.
+  This records a fill; it cannot record an order that is still open at Groww. Nothing is sent to Groww.
+- These commands only work on the server's command line (not from the dashboards, the phone or Telegram) and are refused while the kill
+  switch is on. Each one prints what it did and adds a line (no amounts) to `state/offer_outcome.log`.
+- If you mark an order not placed and a look-up then finds it at Groww, the engine counts it again and tells you loudly ("found at Groww
+  AFTER it was marked not placed"): check Groww at once.
+- An order found open (not filled yet) stays `placed`: nothing updates it automatically, check the fill in Groww.
+- The kill switch looks each such order up once and cancels it only if Groww's answer is clearly this offer's open order; otherwise it
+  prints "NOT CONFIRMED ... CHECK THE GROWW APP". If Groww does not give the symbol and side in that answer, it never cancels by reference
+  (it reports NOT CONFIRMED instead). A Stop that reports one is not final: Stop again, and check the app.
+- The command may make one Groww login if the cached token has expired (it is a separate process).
+- Before rolling the server back to an older version, resolve every offer whose outcome is not known: the old code does not know the
+  status and would stop counting it.
+- If the approvals file cannot be read (damaged, wrong permissions), approvals switch off with the message "The approvals file could not be
+  read; approvals are off until it is repaired: <path>"; the file is never overwritten. Restore it from a backup or repair it by hand.
+- An offer stuck "being placed" (`executing`): the server stopped, or the result could not be written, after the order was sent. It keeps
+  counting as money at work and blocking its stock and side. Wait until it has been being placed for more than 15 minutes (`offer-outcome
+  --list` shows how long, and says "old enough for --stuck"), check the Groww app for that stock, side and quantity, then run
+  `python -m trading_agent offer-outcome 3F9A --stuck`. It moves the offer to "outcome not known" (it never talks to Groww and works while the
+  kill switch is on; a younger offer is refused with the time left). From then on the usual handling applies: the watch looks the order up by
+  its reference about once a minute, and `offer-outcome 3F9A`, `--not-placed` and `--placed` work as above. If the original approval was
+  still running and finishes afterwards, it changes nothing and tells you to check Groww.
+
+**Orders that stay open, and what blocks a stock.** A buy or sell that Groww accepted and did not finish (a LIMIT order that waits, or a
+buy whose timeout-cancel failed) is `placed and not fully filled yet`. While it is, a new offer for the same stock and side is not made,
+and an approve for one is refused, with the sentence "An offer to buy ITC is already open (#3F9A): placed and not fully filled yet."; a
+recommendation that could not become an offer for that reason is also told to you once a day for that stock. The watch reconciles such an
+order by itself: about once a minute it reads one placed order at Groww (read-only; by order id, else by reference), and when Groww shows it
+filled it records the fill (once), when Groww shows it rejected, cancelled or expired with nothing filled it marks the offer failed
+("Groww shows this order as REJECTED, with nothing filled."). A read that failed or does not match the offer changes nothing. Look now, or
+resolve it yourself, with the same command: `python -m trading_agent offer-outcome 3F9A` (it also takes an offer whose state is
+`placed`; `--not-placed` is refused while Groww shows the order or any of it is filled; `--placed QTY PRICE` records the final fill (if the engine already holds a larger fill, it says "The engine already holds a larger fill of N for this order; nothing was changed."), and is refused while Groww shows the order as still open: "Groww shows this order as OPEN: it is still open at Groww, so a final fill cannot be recorded (the rest can still fill). Cancel it in the Groww app, or wait until it has finished.").
+`python -m trading_agent offer-outcome --list` lists every live offer that is unknown, placed or executing, and says whether the approvals
+file can be read: that is the check before rolling back.
+
+**When a money file cannot be read** (damaged, truncated, wrong permissions): the engine never treats it as empty and never overwrites it.
+- The approvals file: "The approvals file could not be read; approvals are off until it is repaired: <path>". No offers, approvals or
+  rejections work until it is repaired; the pages show the sentence; you are told once (until the file changes).
+- The budget file `state/live_budget.json`: "The budget file could not be read; buys are off until it is repaired: <path>". Buys are off
+  (the default budget is NOT used); sells and the kill switch work. A MISSING budget file is a fresh install and uses
+  LIVE_APPROVAL_BUDGET (₹1,00,000 by default).
+- The day-brake file: "day brake: its file could not be read, so the brake counts as ON: no new buys until it is repaired: <path>". The
+  day-brake check never overwrites it. Repair it, or move it away (`mv state/day_brake.json state/day_brake.json.damaged`): the next check
+  creates a fresh one. Sells and the kill switch work meanwhile.
+- A damaged budget or day-brake file turns off BUYS only: the pages, the phone feed and the dashboard show "buys off" with the sentence
+  (`buys_off`), and a sell can still be reviewed and placed. A damaged approvals file switches everything off (`approvals_error`).
+- The last good copy of the approvals file is kept beside it as `state/live_offers.json.bak` (the copy from before the latest save; the
+  other files have none). It is never restored by itself. To restore: stop the watch, dashboard and app-bridge services; look at both files
+  (`python -m json.tool state/live_offers.json.bak > /dev/null` says whether the copy reads); keep the damaged file
+  (`cp state/live_offers.json state/live_offers.json.damaged`); `cp state/live_offers.json.bak state/live_offers.json`; start the services; run
+  `python -m trading_agent offer-outcome --list`. Anything decided since that copy (an offer made, a fill recorded) is not in it: check Groww
+  for orders from that time and resolve them with `offer-outcome`.
+- Offers files written by this version carry `"schema": 2`. An older version of the code ignores that marker and does not know the `unknown`
+  and `placed`-with-a-fill handling, which is why the rollback rule above matters.
+
+**Reading the commands correctly.** Exactly what each flag does: `--not-placed` marks the order not placed (refused whenever Groww showed it open, or any of it is filled,
+in this command or before: no flag overrides an answer Groww gave). `--without-lookup` only means "the look-up failed or could not be used,
+and I checked the Groww app myself"; it lets `--not-placed` or `--placed` go ahead after a failed, unreadable or mismatching look-up, and
+the command then prints "Nothing was checked at Groww for this order: you said you checked the Groww app yourself (--without-lookup)."
+`--price-checked` only confirms a `--placed` price more than 20% from the offer's. `offer-outcome` only READS Groww, but it writes locally: it counts a look-up and records a result it
+finds in `state/live_offers.json`. The Groww app may not show the reference (`AP-` and the offer id): match the order on stock, side,
+quantity and time. Marking an order NOT placed when it was in fact placed leaves the ledger without it; for a SELL that means the shares
+still look held and a second sell can be offered, so check the app's holdings before `--not-placed` on a sell. If a later look-up finds the
+order, the engine counts it again and tells you loudly.
+
+**Before relying on this: place one tiny real order and record Groww's real answers.** The engine was written from Groww's documented
+answers and fakes. Place ONE small real order (the cheapest share, through an approved offer), then, on the server in the project folder with the
+token cached (`python -m trading_agent groww-token` if needed), run these read-only checks and keep the output (hide nothing but the account):
+
+1. While the order is open, then again after it has filled: `python -c "from trading_agent.config import load_settings; from trading_agent.runner import make_groww, free_prices; s=load_settings(); g=make_groww(s, free_prices(s)); print(g.order_status_by_reference('AP-<OFFER ID IN CAPITALS>'))"`
+2. A reference Groww does not know: the same command with `AP-NOSUCHORDER1`. Note the HTTP status and body: the engine treats HTTP 404 or an empty answer as "no such order"; anything else needs `--without-lookup`.
+3. Whether the answer carries `trading_symbol`, `transaction_type`, `order_reference_id`, `filled_quantity` and `average_fill_price`. If it omits the symbol or side, the kill switch will report NOT CONFIRMED rather than cancel by reference; if it omits `average_fill_price` the fill cannot be recorded from the look-up (use `--placed`).
+4. The next day, repeat step 1 for yesterday's reference: does Groww still find an order from an earlier day?
+
+If any answer differs from these assumptions, tell the engineer before real approvals are switched on.

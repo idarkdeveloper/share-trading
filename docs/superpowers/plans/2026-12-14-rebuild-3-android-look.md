@@ -202,12 +202,12 @@ test('parsePairLink refuses anything else', () {
   for (final bad in ['', 'https://evil.example', 'idev25://pair?name=p&secret=short&$ok',
       'idev25://pair?name=p&secret=${'a' * 43}&server=http://a.ts.net&api=http://100.101.102.103:8788',
       'idev25://pair?name=p&secret=${'a' * 43}&server=http://evil.example&api=http://100.101.102.103:8788',
-      'idev25://pair?name=p&secret=${'a' * 43}&server=http://8.8.8.8:8789&api=http://100.101.102.103:8788',
-      'idev25://pair?name=p&secret=${'a' * 43}&server=http://100.128.0.1:8789&api=http://100.101.102.103:8788',
+      'idev25://pair?name=p&secret=${'a' * 43}&server=http://203.0.113.8:8789&api=http://100.101.102.103:8788',
+      'idev25://pair?name=p&secret=${'a' * 43}&server=http://198.51.100.1:8789&api=http://100.101.102.103:8788',
       'idev25://pair?name=p&secret=${'a' * 43}&server=https://a.ts.net&api=http://100.101.102.103:8788',
       // the link must carry BOTH addresses, and both must be inside the tailnet
       'idev25://pair?name=p&secret=${'a' * 43}&server=http://100.101.102.103:8789',
-      'idev25://pair?name=p&secret=${'a' * 43}&server=http://100.101.102.103:8789&api=http://8.8.8.8:8788',
+      'idev25://pair?name=p&secret=${'a' * 43}&server=http://100.101.102.103:8789&api=http://203.0.113.8:8788',
       'idev25://pair?name=p&secret=${'a' * 43}&server=http://100.101.102.103:8789&api=https://a.ts.net',
       'idev25://pair?name=${'n' * 41}&secret=${'a' * 43}&$ok',
       'idev25://approve?name=p', 'idev25://pair?secret=${'a' * 43}&$ok']) {

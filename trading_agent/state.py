@@ -68,6 +68,10 @@ def touch_gtt_lock(state_dir: Path) -> None:
         os.utime(_gtt_lock_path(state_dir), None)
 
 
+DURABLE_FILES = ("live_offers.json",)
+BACKED_UP_FILES = ("state.json", "live_offers.json")   # the last good copy is kept beside them as <name>.bak; never restored automatically
+
+
 def _keep_backup(path: Path) -> None:
     """Before state.json is replaced, keep the current file as state.json.bak (copied beside it, then swapped in)."""
     if not path.exists():
@@ -87,7 +91,10 @@ def atomic_write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text(text, encoding="utf-8")
-    if path.name == "state.json":
+    if path.name in DURABLE_FILES:   # the approvals file: on disk before it replaces the old one (a power cut never leaves it half written)
+        with open(tmp, "rb") as fh:
+            os.fsync(fh.fileno())
+    if path.name in BACKED_UP_FILES:
         _keep_backup(path)
     attempts = 20  # Windows: a reader (or antivirus) can hold the file open briefly; ~2 s in total, then give up
     for attempt in range(attempts):
@@ -224,6 +231,33 @@ class State:
     @property
     def seen_count(self) -> int:
         return len(self.data["seen"])
+
+
+# What a reset forgets (the dashboard's "Forget seen deals" and the `reset` command): the key in state.json and its
+# name in the answer. Everything else in the file is kept: the GTT stop-loss records, the real order history and the
+# other records are not a reset's to delete.
+RESET_FORGETS = {"seen": "seen deals", "recommendations": "recommendations", "runs": "past runs",
+                 "equity_history": "Live account curve"}
+
+
+def forget_in_place(path: Path, forgets: dict[str, str]) -> list[str]:
+    """Remove the keys of ``forgets`` from state.json in place and answer the names of those that held something
+    (nothing held, or no file: an empty list and no write). Every other key stays as it is on disk. The GTT lock
+    first, then STATE_LOCK (the order this module sets): no GTT sync is half way through its own write, and save()
+    takes the GTT records from the file. Raises TimeoutError, with nothing changed, when a GTT sync holds its lock
+    longer than SAVE_LOCK_WAIT_S."""
+    path = Path(path)
+    with gtt_lock(path.parent, wait=SAVE_LOCK_WAIT_S), STATE_LOCK:
+        if not path.exists():
+            return []
+        st = State(path)
+        said = [name for k, name in forgets.items() if st.data.get(k)]
+        if said:
+            for k in forgets:
+                st.data.pop(k, None)
+            st.data.update({k: v for k, v in (("seen", {}), ("runs", []), ("recommendations", [])) if k in forgets})
+            st.save()
+        return said
 
 
 def equity_stats(hist: list[dict[str, Any]]) -> dict[str, Any] | None:

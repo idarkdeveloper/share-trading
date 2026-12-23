@@ -61,6 +61,7 @@ from typing import Any, Callable
 
 from . import app_auth, app_feed, app_keys, app_requests, app_views, killswitch, live_approval
 from .app_views import _clean_text, _plain, _public_offer
+from .killswitch import UNKNOWN_HOW
 from .live_offers import Refused
 from .timezones import IST
 
@@ -110,6 +111,8 @@ STOP_FAILED = "Trading could not be stopped from here. Run python -m trading_age
 STOPPED_UNSURE = ("Trading is stopped, but cancelling open orders at Groww may not have finished. Open orders may remain: "
                   "check the Groww app.")
 ORDER_FAILED = "The order did not go through. Check the Groww app before doing anything else."
+ORDER_UNKNOWN = "Not known whether the order reached Groww. Check the Groww app now. It will not be sent again."
+UNKNOWN_FILE = "the approvals file could not be read: orders of unknown outcome cannot be listed: CHECK THE GROWW APP"
 GROWW_TROUBLE = "could not reach Groww or list its orders: CHECK THE GROWW APP FOR OPEN ORDERS"
 WATCH_NOTE = "a separate watch service idles from its next tick"
 GTT_STATE = "GTT records not updated; the next GTT sync finds these GTTs cancelled at Groww"
@@ -211,8 +214,12 @@ def _safe_report(rep: Any) -> dict[str, Any]:
         "groww": groww or None, "token": token, "alerted": [],
         "gtts_error": "could not list GTTs" if rep.get("gtts_error") else None,
         "gtts_state_error": GTT_STATE if rep.get("gtts_state_error") else None}
-    for key in ("orders_cancelled", "orders_other", "gtts", "gtts_cancelled", "gtts_other"):
+    for key in ("orders_cancelled", "orders_other", "orders_unknown", "gtts", "gtts_cancelled", "gtts_other"):
         out[key] = many(key, _line)
+    out["unknown_error"] = UNKNOWN_FILE if rep.get("unknown_error") else None
+    hows = rep.get("orders_unknown_how")
+    out["orders_unknown_how"] = [h if isinstance(h, str) and h in UNKNOWN_HOW else "not_found_open"
+                                 for h in (hows if isinstance(hows, list) else [])][:MAX_ROWS]
     for key in ("orders_failed", "gtts_failed"):
         out[key] = many(key, _failed_line)
     return out
@@ -225,6 +232,8 @@ def _clean_engage(report: Any) -> bool:
     if not isinstance(report, dict):
         return False
     if report.get("orders_failed") or report.get("gtts_failed") or report.get("gtts_error") or report.get("gtts_state_error"):
+        return False
+    if report.get("orders_unknown") or report.get("unknown_error"):   # an order that may be open was not confirmed: Stop again
         return False
     groww = report.get("groww")
     if groww and not str(groww).startswith("live orders are off"):
@@ -245,6 +254,9 @@ def _stop_summary(report: dict[str, Any]) -> str:
     else:
         count = str(len(failed) if isinstance(failed, list) else 0)
     extra = f" Open orders not placed by the agent and left alone: {len(other)}." if isinstance(other, list) and other else ""
+    unconfirmed = report.get("orders_unknown")
+    if isinstance(unconfirmed, list) and unconfirmed:
+        extra += f" Orders not confirmed (outcome not known): {len(unconfirmed)}."
     lines.insert(1, f"Open orders that could not be cancelled: {count}.{extra}")
     return "\n".join(lines)
 
@@ -255,6 +267,7 @@ class _Lookup:
 
     def __init__(self, req: dict[str, Any], symbol: str, created: datetime, deliver: Callable[[dict[str, Any]], None]):
         self.req, self.symbol, self.created, self.deliver = req, symbol, created, deliver
+        self.screen = False   # True: ``symbol`` is a screener universe, not a share
         self._claim = threading.Lock()
         self.done = False
 
@@ -716,10 +729,21 @@ class Bridge:
             except Refused as e:
                 self._request_refresh()
                 return _refusal(e)
+            except _FAILURES as e:
+                # Anything else raised after the offer was claimed may have come after the order was sent: it is not a refusal.
+                # Only an offer still pending (never claimed) is a plain failure; one that cannot be read is not known either.
+                log.warning("approve: the engine raised (%s)", type(e).__name__)
+                cur = self._book_offer(ap, offer)
+                if isinstance(cur, dict) and cur.get("status") == "pending":
+                    raise
+                self._request_refresh()
+                return {"ok": False, "unknown": ORDER_UNKNOWN, "offer": _public_offer(cur if isinstance(cur, dict) else {"id": offer})}
         self._request_refresh()
         public = _public_offer(placed)
         if public.get("status") == "failed":
             return {**_refuse(ORDER_FAILED), "offer": public}
+        if public.get("status") == "unknown":   # the order may have gone: neither a success nor "did not go through"
+            return {"ok": False, "unknown": ORDER_UNKNOWN, "offer": public}
         return {"ok": True, "offer": public}
 
     @staticmethod
@@ -825,7 +849,10 @@ class Bridge:
     # -- look-ups --------------------------------------------------------------------------------------------------
     def _lookup(self, req: dict[str, Any], device: str, args: dict[str, Any], now: datetime,
                 deliver: Callable[[dict[str, Any]], None]) -> dict[str, Any] | _Lookup:
-        symbol = args.get("symbol")
+        screen = args.get("screen")   # a look-up of one screener universe instead of one share: same queue, same limits
+        symbol = screen if screen is not None else args.get("symbol")
+        if screen is not None and screen not in app_feed.SCREEN_UNIVERSES:
+            return _refuse(NOT_A_SHARE)
         if not (isinstance(symbol, str) and symbol.isascii() and _SYMBOL.fullmatch(symbol)):
             return _refuse(NOT_A_SHARE)
         with self._lock:
@@ -835,6 +862,7 @@ class Bridge:
             if len(times) >= LOOKUPS_PER_WINDOW:
                 return _refuse(TOO_MANY_LOOKUPS)
         job = _Lookup(req, symbol, now, deliver)
+        job.screen = screen is not None
         with self._cv:
             if self._closing or len(self._jobs) >= QUEUE_MAX:
                 return _refuse(BUSY)
@@ -863,8 +891,13 @@ class Bridge:
         if job.done:
             return
         try:
-            self.views.write_stock(job.symbol)
-            body: dict[str, Any] = {"ok": True, "symbol": job.symbol}
+            body: dict[str, Any]
+            if job.screen:
+                self.views.write_screen(job.symbol)
+                body = {"ok": True, "screen": job.symbol}
+            else:
+                self.views.write_stock(job.symbol)
+                body = {"ok": True, "symbol": job.symbol}
         except ValueError:
             body = _refuse(NOT_A_SHARE)
         except _FAILURES as e:  # noqa: BLE001
@@ -1064,9 +1097,14 @@ class Bridge:
 # would be met for the first time hours after the start, and if an update had replaced the code files in between (the bridge
 # only restarts when the update's own step does) it would be loaded from NEW files into an OLD running process. Measured by
 # running each request kind and a full views pass on a fresh interpreter (tests/test_app_bridge.py checks it stays so).
-_PRELOAD = ("bands", "bse", "bse_announcements", "collar", "day_brake", "factor_backtest", "forward", "forward_schedule",
-            "forward_telemetry", "groww", "groww_logins", "health", "indian_filters", "instruments", "integration", "markets",
-            "membership", "news", "nse", "paper_gate", "runner", "screen", "self_update", "telegram_bot")
+# That run has no network, so what only a successful read imports (bulletin, claude_tools, fundamentals, index_history,
+# price_archive, quote) was found by reading the code.
+_PRELOAD = ("ask", "backtest", "bands", "bse", "bse_announcements", "bulletin", "claude_tools", "collar", "day_brake",
+            "factor_backtest", "filing_time", "forward", "forward_schedule", "forward_telemetry", "fundamentals", "groww",
+            "groww_logins", "health", "history_cache", "index_history", "indian_filters", "instruments", "integration",
+            "markets", "membership", "news", "nse", "paper_gate", "portfolio_analysis", "price_archive", "quote", "replay",
+            "replay.clock", "replay.trial", "runner", "scorecard", "screen", "screener", "screener_markets", "self_update",
+            "telegram_bot", "tvscreener")
 
 
 def _preload() -> None:
@@ -1080,7 +1118,8 @@ def _engage_for(settings: Any) -> Callable[..., dict[str, Any]]:
 
     def engage(*, by: str, cancel_gtt: bool) -> dict[str, Any]:
         return killswitch.engage(settings, by=by, cancel_gtt=cancel_gtt,
-                                 broker_fn=lambda: make_groww(settings, halt_ok=True), notifier=make_notifier(settings))
+                                 broker_fn=lambda: make_groww(settings, halt_ok=True), notifier=make_notifier(settings),
+                                 defer_lookups=True)   # the answer goes out once the stop is on disk and the usual steps are done
     return engage
 
 

@@ -193,6 +193,20 @@ check("model: a state that is not a clean answer is 'not known', so Review and P
   const ok = AP("dry"); delete ok.state.data.halt;   // a state with no halt key at all is not "not halted"
   assert.ok(mb(ok).blocked);
 });
+check("model: when the saved AUTO_TRADE lines disagree (auto_trade_mixed true) it counts as automatic: Review and Place are off, in words that say so; Reject stays", () => {
+  for (const real of [false, true]) {
+    const raw = AP("dry"); raw.state.data.settings.auto_trade_mixed = true; raw.state.data.settings.real_orders_persisted = real;
+    const v = mb(raw, NOW, L(rv(OPEN0, fxd("review_ok"))));
+    assert.ok(v.blocked && /AUTO_TRADE/.test(v.blocked) && /disagree/.test(v.blocked), String(v.blocked)); assert.strictEqual(v.offers[0].actions.place.enabled, false); assert.strictEqual(v.offers[0].actions.review.enabled, false); assert.ok(v.offers[0].actions.reject.enabled);
+  }
+  const fine = AP("dry"); fine.state.data.settings.auto_trade_mixed = false; assert.strictEqual(mb(fine, NOW, L(rv(OPEN0, fxd("review_ok")))).blocked, null, "a state that says the lines agree is not blocked");
+});
+check("model: auto_trade_mixed null (the saved .env could not be read) switches Review and Place off with an honest sentence; a MISSING field does not", () => {
+  const raw = AP("dry"); raw.state.data.settings.auto_trade_mixed = null;
+  const v = mb(raw, NOW, L(rv(OPEN0, fxd("review_ok"))));
+  assert.ok(v.blocked && /could not be read/.test(v.blocked), String(v.blocked)); assert.strictEqual(v.offers[0].actions.place.enabled, false); assert.strictEqual(v.offers[0].actions.review.enabled, false); assert.ok(v.offers[0].actions.reject.enabled);
+  const gone = AP("dry"); delete gone.state.data.settings.auto_trade_mixed; assert.strictEqual(mb(gone, NOW, L(rv(OPEN0, fxd("review_ok")))).blocked, null, "older fixtures have no field: not read as mixed");
+});
 check("model: AUTO_TRADE is read strictly: a non-boolean, the saved flag, or the running flag in the state each switch Review and Place off", () => {
   for (const edit of [(a) => { a.approvals.data.auto_trade = true; }, (a) => { a.approvals.data.auto_trade = "false"; }, (a) => { delete a.approvals.data.auto_trade; },
     (a) => { a.approvals.data.auto_trade = null; }, (a) => { a.state.data.settings.auto_trade_persisted = true; }, (a) => { a.state.data.settings.auto_trade = true; }]) {
@@ -274,10 +288,13 @@ check("model: the review age is judged against the page clock passed in: 119 999
   assert.strictEqual(okPlace(raw, NOW, L({[OPEN0]: {answer: ans}})).enabled, false);
 });
 check("model: the page clock must be a usable time, else everything but Reject is off", () => {
-  for (const now of [undefined, null, NaN, Infinity, "x", 0, -5]) {
-    const v = ApprovalsModel.build(AP("dry"), now, L(rv(OPEN0, fxd("review_ok"))));
-    assert.strictEqual(v.offers[0].actions.place.enabled, false, String(now)); assert.strictEqual(v.offers[0].actions.review.enabled, false); assert.ok(v.offers[0].actions.reject.enabled);
-  }
+  Format.requireClock(false);   // this test hands the model an unusable clock on purpose (undefined among them); every other check runs with a missing clock as a failure
+  try {
+    for (const now of [undefined, null, NaN, Infinity, "x", 0, -5]) {
+      const v = ApprovalsModel.build(AP("dry"), now, L(rv(OPEN0, fxd("review_ok"))));
+      assert.strictEqual(v.offers[0].actions.place.enabled, false, String(now)); assert.strictEqual(v.offers[0].actions.review.enabled, false); assert.ok(v.offers[0].actions.reject.enabled);
+    }
+  } finally { Format.requireClock(true); }
 });
 check("model: when the engine's own reviewed_at is supplied it is held to the same rule: zoned, not in the future, under two minutes, in any zone", () => {
   const base = fxd("review_ok"), want = (reviewed, on, label) => {
@@ -412,6 +429,8 @@ check("model: the order words, one for every state the engine produces", () => {
   assert.deepStrictEqual(w({status: "failed", error: null}), {word: "Not placed in the practice account", tone: "loss"});
   assert.deepStrictEqual(w({mode: "live", status: "failed", error: "X: y"}), {word: "Rejected by the broker: NOT placed. X: y", tone: "loss"});
   assert.deepStrictEqual(w({mode: undefined, status: "failed", error: null}), {word: "Rejected by the broker: NOT placed", tone: "loss"});   // not known to be practice: the stricter word
+  assert.deepStrictEqual(w({mode: "live", status: "unknown", error: "E1 text"}), {word: "Outcome not known: check Groww. E1 text", tone: "warning"});
+  assert.deepStrictEqual(w({mode: "live", status: "unknown", error: null}), {word: "Outcome not known: check Groww", tone: "warning"});
   assert.deepStrictEqual(w({status: "rejected"}), {word: "Rejected: nothing placed", tone: "none"});
   assert.deepStrictEqual(w({status: "expired"}), {word: "Expired: nothing placed", tone: "none"});
   assert.deepStrictEqual(w({status: "weird"}), {word: "Unknown: weird", tone: "warning"});
@@ -476,6 +495,7 @@ check("model: outcome of the four answers, and nothing unclear is ever 'refused'
   const failed = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "failed", error: "X: y", filled: null})}; assert.strictEqual(o(failed, null).kind, "refused");
   const placed = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "placed", filled: null})}; assert.strictEqual(o(placed, null).kind, "placing");
   const weird = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "weird"})}; assert.strictEqual(o(weird, null).kind, "unknown");
+  const unk = {started: false, offer: Object.assign(fxd("approve_done").offer, {status: "unknown"})}; const ou = o(unk, null); assert.strictEqual(ou.kind, "unknown"); assert.ok(ou.text.indexOf("Outcome not known: check Groww") === 0 && ou.tone === "warning");   // the engine's own "outcome not known": its words, never placed, never refused
 });
 check("model: the mode sentences and wording rules: never 'Paper trading only', never Execute, REAL in words", () => {
   const texts = [];
@@ -525,7 +545,7 @@ check("outcome: every refusal the engine can give Approve (built by the engine) 
 });
 check("outcome: an exception after the order was claimed (the engine's 400 'PermissionError: ...') is Unknown, never refused", () => {
   const e = FXD.approve_exception.__error;
-  assert.strictEqual(e.status, 400); assert.strictEqual(FXD.approve_exception_offer.status, "done"); assert.ok(FXD.approve_exception_offer.filled > 0);   // the engine really did fill it
+  assert.strictEqual(e.status, 400); assert.strictEqual(FXD.approve_exception_offer.status, "executing"); assert.ok(!FXD.approve_exception_offer.filled);   // the order went; the one write that records it failed: the offer stays "executing" (counted)
   const r = ApprovalsModel.outcome(null, e);
   assert.deepStrictEqual(r, {kind: "unknown", text: "The engine hit an error while handling this order: " + e.message + ". It may have gone to Groww. This page is checking the offer and will not send it again.", tone: "warning"});
   for (const m of ["ValueError: x", "OSError: ", "KeyError: 'x'", "Halted: HALT is set since x", "json.decoder.JSONDecodeError: Expecting value", "_Odd_error: x", "TimeoutError: slow", "RuntimeError: practice account"])
@@ -591,8 +611,9 @@ check("model: the engine's status words are all handled (the engine has no singl
   const re = /(?:status\s*=\s*|"status":\s*)"(\w+)"/g, re2 = /else "(\w+)"\s*$/gm;
   while ((m = re.exec(eng))) found.add(m[1]);
   while ((m = re2.exec(eng))) if (/"done" if/.test(eng.slice(Math.max(0, m.index - 200), m.index))) found.add(m[1]);
-  assert.deepStrictEqual([...found].sort(), ["done", "executing", "expired", "failed", "pending", "placed", "rejected"]);
+  assert.deepStrictEqual([...found].sort(), ["done", "executing", "expired", "failed", "pending", "placed", "rejected", "unknown"]);
   for (const st of found) { const w = ApprovalsModel.build({approvals: res(Object.assign(fxd("dry"), {recent: [Object.assign({}, FXD.dry.recent[0], {status: st})]})), state: res(fxd("state_live"))}, NOW, EMPTY()).recent[0].status.word; assert.ok(!/^Unknown/.test(w), st + ": " + w); }
+  assert.strictEqual(ApprovalsModel.build({approvals: res(Object.assign(fxd("dry"), {recent: [Object.assign({}, FXD.dry.recent[0], {status: "unknown"})]})), state: res(fxd("state_live"))}, NOW, EMPTY()).recent[0].status.word.indexOf("Outcome not known: check Groww"), 0);
 });
 
 
@@ -633,6 +654,7 @@ check("model: an unknown entry that is truthy but not exactly true still blocks 
 const DealsPage = require(path.join(dir, "pages", "deals.js"));
 const Loader = require(path.join(dir, "state", "loader.js"));
 const Format = require(path.join(dir, "components", "format.js"));
+Format.requireClock(true);   // a time label made with no clock (undefined) fails the harness; only an explicit null means "no clock: the full date"
 const SLOT_NAMES = ["dl-approvals", "dl-orders", "dl-deals", "dl-insider", "dl-funds"];
 const flushOnce = () => new Promise((r) => setImmediate(r));
 async function flush(n) { for (let i = 0; i < (n || 12); i++) await flushOnce(); }
@@ -1315,7 +1337,7 @@ function emergencyProblems(files) {   // {relative path: text}: the Stop registr
   for (const [rel, text] of Object.entries(files)) {
     if (!/\.(js|html)$/.test(rel)) continue;
     if (/setEmergency/.test(text.replace(/^\s*\/\/.*$/gm, "")) && rel !== "app.js" && rel !== "components/confirmation-dialog.js") out.push(rel + " names setEmergency");
-    if (/getEmergency/.test(text.replace(/^\s*\/\/.*$/gm, "")) && rel !== "components/detail-drawer.js" && rel !== "components/confirmation-dialog.js") out.push(rel + " names getEmergency");
+    if (/getEmergency/.test(text.replace(/^\s*\/\/.*$/gm, "")) && rel !== "components/detail-drawer.js" && rel !== "components/confirmation-dialog.js" && rel !== "pages/palette.js") out.push(rel + " names getEmergency");   // (stage 9b, part 3: the search dialog is a third modal, so it carries Stop too)
     if (/\bemergency\s*=[^=]/.test(text.replace(/^\s*\/\/.*$/gm, "")) && rel !== "components/confirmation-dialog.js" && rel !== "components/detail-drawer.js") out.push(rel + " assigns emergency");
   }
   return out;
@@ -1332,6 +1354,8 @@ check("emergency: the registration is set only in app.js and read only in the dr
     "setEmergency kept in a variable": add("pages/research.js", "var f = D.setEmergency; f(null);"),
     "getEmergency in a page": add("pages/deals.js", "var e = D.getEmergency(); e.run = function () {};"),
     "getEmergency in app.js": add("app.js", "var e = dialog().getEmergency();"),
+    "getEmergency in the answer panel": add("pages/ask-panel.js", "var e = D.getEmergency();"),
+    "setEmergency from the search dialog": add("pages/palette.js", "deps.Dialog.setEmergency(null);"),
     "emergency reassigned elsewhere": add("pages/overview.js", "emergency = {available: function () { return false; }, run: function () {}};"),
     "in index.html": Object.assign({}, base, {"index.html": base["index.html"] + "<!-- setEmergency(null) -->"}),
     "in a stylesheet-free new file": Object.assign({}, base, {"pages/new.js": "D.setEmergency(null);"})
@@ -1347,6 +1371,45 @@ check("stuck Unknown: ended only by a read that BEGAN after the answer showing a
   assert.strictEqual(recOf(r).unknown[O0.id], true); early.forEach((d) => d.res()); await flush(3); assert.strictEqual(recOf(r).unknown[O0.id], true, "the early read ended nothing"); assert.ok(root.find("place", O1.id).disabled);
   late.forEach((d) => d.res()); r.queue = null; await flush(3); assert.strictEqual(recOf(r).unknown[O0.id], undefined, "the read begun after the answer shows 'done': ended"); assert.ok(/Confirmed: filled 12/.test(root.html()));
   assert.strictEqual(r.approves().length, 1); root.forceClick("place", O0.id); await flush(3); assert.strictEqual(r.approves().length, 1);
+});
+check("stuck Unknown: a read after the answer that shows the engine's own `unknown` ends the page's Unknown (the engine now holds it), and another offer's Place is on again", async () => {
+  const r = rigD(), {root} = await shown(r); await reviewed(r, root, O1.id); await unknownOnce(r, root, O0.id);
+  assert.ok(root.find("place", O1.id).disabled, "while the page's own Unknown stands, every Place is off");
+  r.ap.open = r.ap.open.filter((o) => o.id !== O0.id); r.ap.recent.unshift(Object.assign({}, O0, {status: "unknown", error: "The order may have reached Groww (ReadTimeout). Reference AP-X."}));
+  r.doc.fire("visibilitychange"); await flush(3);
+  assert.strictEqual(recOf(r).unknown[O0.id], undefined, "ended: the engine's list shows the offer as unknown");
+  assert.ok(/Outcome not known: check Groww\. The order may have reached Groww/.test(root.html()) && !/Unknown: checking/.test(root.html()));
+  assert.ok(!root.find("place", O1.id).disabled, "another offer's Place is not locked by an offer the engine holds as unknown");
+  assert.strictEqual(r.approves().length, 1); root.forceClick("place", O0.id); await flush(3); assert.strictEqual(r.approves().length, 1);
+});
+check("outcome: the engine's unknown offer and its second-press refusal are Outcome not known, never placed and never refused", () => {
+  const o = Object.assign(fxd("approve_done").offer, {status: "unknown", error: "E1 text"});
+  const r = ApprovalsModel.outcome({started: false, offer: o}, null);
+  assert.strictEqual(r.kind, "unknown"); assert.ok(r.text.indexOf("Outcome not known: check Groww") === 0 && r.tone === "warning" && /E1 text/.test(r.text));
+  const again = ApprovalsModel.outcome(null, {status: 400, message: "This offer's order may have reached Groww and its outcome is not known. Check Groww."});
+  assert.strictEqual(again.kind, "unknown"); assert.ok(/^Outcome not known: check Groww/.test(again.text));
+  const late = ApprovalsModel.build({approvals: res(Object.assign(fxd("dry"), {recent: [Object.assign({}, FXD.dry.recent[0], {status: "done", filled: 5, fill_price: 10, qty: 5, error: "Found at Groww after it was marked not placed. Check Groww now."})]})), state: res(fxd("state_live"))}, NOW, EMPTY()).recent[0].status;
+  assert.ok(/Found at Groww after it was marked not placed/.test(late.word) && late.tone === "warning");
+});
+check("model: a damaged money file (the engine's approvals_error) is the page-wide reason Review and Place are off, in the engine's own words", () => {
+  const msg = "The approvals file could not be read; approvals are off until it is repaired: /state/live_offers.json";
+  const v = ApprovalsModel.build({approvals: res(Object.assign(fxd("live"), {approvals_error: msg})), state: res(fxd("state_live"))}, NOW, EMPTY());
+  assert.strictEqual(v.blocked, msg);
+  for (const o of v.offers) { assert.strictEqual(o.actions.review.enabled, false); assert.strictEqual(o.actions.place.enabled, false); assert.strictEqual(o.actions.place.reason, msg); }
+  const ok = ApprovalsModel.build({approvals: res(fxd("live")), state: res(fxd("state_live"))}, NOW, EMPTY());
+  assert.notStrictEqual(ok.blocked, msg);
+});
+check("model: a damaged budget or day-brake file (buys_off) turns BUYS off only: a sell stays reviewable, in the engine's own words", () => {
+  const msg = "The budget file could not be read; buys are off until it is repaired: /state/live_budget.json";
+  const base = fxd("live");
+  const mixed = Object.assign({}, base, {buys_off: msg, open: [Object.assign({}, base.open[0], {side: "buy"}), Object.assign({}, base.open[0], {id: "ffffffffffff", code: "FFFF", side: "sell"})]});
+  const v = ApprovalsModel.build({approvals: res(mixed), state: res(fxd("state_live"))}, NOW, EMPTY());
+  assert.notStrictEqual(v.blocked, msg);
+  const buy = v.offers.find((o) => o.side === "buy" || /buy/i.test(o.title || "")), sell = v.offers.find((o) => o !== buy);
+  assert.ok(buy && sell);
+  assert.strictEqual(buy.actions.review.enabled, false); assert.strictEqual(buy.actions.place.reason, msg);
+  assert.strictEqual(sell.actions.place.reason === msg, false);
+  assert.notStrictEqual(sell.actions.review.reason, msg);
 });
 check("stuck Unknown: in neither list it ends only once the page clock is 5 minutes past the offer's own expiry; never without a known expiry", async () => {
   const exp = Date.parse(O0.expires_at), mk = async () => { const r = rigD(), {root} = await shown(r); await unknownOnce(r, root, O0.id); r.ap.open = r.ap.open.filter((o) => o.id !== O0.id); return {r, root}; };
@@ -1531,6 +1594,96 @@ check("shell: the count of offers is the engine's rows, shown only from 1, and t
   assert.ok(/class="count">1</.test(App.navHtml("deals", App.navCounts({offers: 1})))); assert.ok(!/class="count"/.test(App.navHtml("deals", App.navCounts({offers: 0}))));
   assert.strictEqual(typeof App.shellView, "function"); assert.strictEqual(App.shellView(), null);
   const v = App.interpret({ok: true, value: fxd("state_live")}, {ok: true, value: fxd("dry")}); assert.strictEqual(v.offers, 2);
+});
+
+// ==== Deals and orders in the Practice context (stage 9b, part 1, task 7) =====================================================================================================
+// The real page and its real sections over the document model (tests/next_context_rigs.js). In Practice the approvals and the order history are not drawn at all.
+const CTX = require("./next_context_rigs.js");
+const CTX_BASE = JSON.parse(fs.readFileSync(path.join(__dirname, "next_context_live_baseline.json"), "utf8"));
+const ctxOnly = (prefix) => Object.fromEntries(Object.entries(CTX_BASE).filter(([k]) => k.indexOf(prefix + "-") === 0));
+// the real approvals service over the real shell client and a fake fetch that records every request: what the page could send if it tried
+function realApprovals(apName) {
+  const sent = [], A = CTX.fx("deals-approvals");
+  const fetch = (url, init) => { sent.push({method: init.method, url}); return Promise.resolve({ok: true, status: 200, text: async () => JSON.stringify(init.method === "GET" ? A[apName] : {})}); };
+  return {sent, Approvals: ApprovalsService.create(ApiClient.create({fetch}))};
+}
+async function dlRig(apName, account, extra) {
+  const env = {account}, r = CTX.dealsRig(dir, apName, Object.assign({account: () => env.account}, extra || {}));
+  r.env = env; r.slot = (name) => r.root.querySelector('[data-slot="' + name + '"]');
+  await r.page.render(r.root); await CTX.settle();
+  return r;
+}
+check("deals, Live: the markup for every approvals state is byte for byte what it was before the Practice context was added, with and without the account handed in", async () => {
+  assert.deepStrictEqual(Object.keys(ctxOnly("deals")), ["deals-dry", "deals-live", "deals-off"]);
+  assert.deepStrictEqual(await CTX.liveMarkup(dir, undefined, "deals"), ctxOnly("deals"));
+  assert.deepStrictEqual(await CTX.liveMarkup(dir, {account: () => "live"}, "deals"), ctxOnly("deals"));
+  assert.deepStrictEqual(await CTX.liveMarkup(dir, {account: () => "PRACTICE"}, "deals"), ctxOnly("deals"), "only the exact word is Practice");
+});
+check("deals, Practice: the approvals and the order history are not drawn: no Review, Place or Reject, no offer, no order row; one line says Live only and leads to the Live view", async () => {
+  for (const ap of ["dry", "live", "off"]) {
+    const r = await dlRig(ap, "practice");
+    assert.deepStrictEqual(r.root.querySelectorAll("[data-slot]").map((s) => s.getAttribute("data-slot")), ["dl-deals", "dl-insider", "dl-funds"], ap);
+    assert.strictEqual(r.root.querySelectorAll('[data-action="review"], [data-action="place"], [data-action="reject"], [data-action="check"], [data-id], .dl-offer, [data-dx-view]').length, 0, ap);
+    const all = r.root.textContent;
+    for (const gone of ["Offers waiting for your approval", "Order history", "Place REAL order", "Place practice order", "Review", "Reject", "Practice scorecard", "All orders"]) assert.ok(!all.includes(gone), ap + ": " + gone);
+    const note = r.root.querySelector(".practice-notice");
+    assert.strictEqual(note.textContent, "Live only: offers waiting for your approval and the order history belong to your real Groww account, so they are not shown in the Practice view. Open them in the Live view. " +
+      "The practice account's own orders are on the Portfolio page. Disclosed deals and the two books below are the same in Live and Practice.");
+    assert.deepStrictEqual(note.querySelectorAll("a").map((a) => [a.textContent, a.getAttribute("href")]), [["Open them in the Live view", "#deals?account=live"], ["Portfolio", "#portfolio"]]);
+    assert.strictEqual(r.root.querySelector(".dl-page").getAttribute("data-account"), "practice");
+    assert.ok(!/₹[\d,]+/.test(note.textContent), "the line holds no figure");
+    r.page.leave();
+  }
+  assert.strictEqual(App.carriedHash("#deals?account=live", "practice"), null, "the shell leaves the Live link as written"); assert.strictEqual(App.carriedHash("#portfolio", "practice"), "#portfolio?account=practice");
+});
+check("deals, Practice: nothing is asked of the approvals and nothing can be sent: no approvals read, no state read for them, no worst dips, no timer of the approvals part, no dialog, and a forged press does nothing", async () => {
+  const real = realApprovals("live"), r = await dlRig("live", "practice", {Approvals: real.Approvals});
+  assert.deepStrictEqual(real.sent, [], "no request reached the approvals addresses");
+  assert.deepStrictEqual(r.calls.slice().sort(), ["feeds-state", "funds", "insider"], "the three shared reads, and nothing else (no approvals, no approvals state, no worst dips)");
+  assert.deepStrictEqual(r.timers.filter((t) => t.on).map((t) => t.ms), [60000], "only the shared sections' own minute timer; the approvals' 5-second tick is not started");
+  assert.ok(r.shell.offers.every((n) => n === null), "the page hands the header no offer count of its own (only the clearing null): the header keeps its own count");
+  // a press a script could forge, with a well-formed offer id, on every action the Live page knows
+  const id = CTX.fx("deals-approvals").live.open[0].id; assert.ok(/^[0-9a-f]{12}$/.test(id));
+  for (const act of ["review", "place", "reject", "check"]) {
+    const b = r.dom.doc.createElement("button"); b.setAttribute("data-action", act); b.setAttribute("data-id", id); r.root.appendChild(b); b.fire("click"); b.remove();
+  }
+  const retry = r.dom.doc.createElement("button"); retry.setAttribute("data-retry", "dl-approvals"); r.root.appendChild(retry); retry.fire("click"); retry.remove();
+  r.timers.filter((t) => t.on).forEach((t) => t.f()); r.dom.doc.fire("visibilitychange"); await CTX.settle();
+  assert.deepStrictEqual(real.sent, []); assert.ok(!r.calls.includes("dialog") && !r.calls.some((c) => /^(review|approve|reject|approvals|state|worst)/.test(c)), r.calls.join());
+  assert.strictEqual(r.root.querySelectorAll("[data-slot]").length, 3, "and nothing of the approvals appeared");
+  r.page.leave(); r.timers.filter((t) => t.on).forEach((t) => t.f()); await CTX.settle(); assert.deepStrictEqual(real.sent, []);
+  // the same page in Live does read the approvals (the check above is not passing for want of a service)
+  const live = realApprovals("live"), l = await dlRig("live", "live", {Approvals: live.Approvals});
+  assert.deepStrictEqual(live.sent, [{method: "GET", url: "/api/approvals"}]); assert.ok(l.root.querySelector('[data-action="review"]')); l.page.leave();
+});
+check("deals, Practice: the disclosed deals and the two books are drawn exactly as in Live (market and research data, the same in both accounts), and show no account money", async () => {
+  const p = await dlRig("dry", "practice"), l = await dlRig("dry", "live");
+  for (const name of ["dl-deals", "dl-insider", "dl-funds"]) { assert.ok(p.slot(name).innerHTML.length > 500, name); assert.strictEqual(p.slot(name).innerHTML, l.slot(name).innerHTML, name); }
+  assert.strictEqual(p.slot("dl-orders"), null); assert.strictEqual(p.slot("dl-approvals"), null);
+  // no figure of either account is on the Practice page: the Live page's order history tiles and the practice account's totals are both absent
+  const liveOrders = l.slot("dl-orders").querySelectorAll(".metric-value").map((v) => v.textContent).filter((t) => /₹/.test(t));
+  for (const fig of liveOrders.concat(["₹1,02,204.77", "₹94,505.77"])) assert.ok(!p.root.textContent.includes(fig), fig);
+  assert.ok(!/total of both|both accounts|combined/i.test(p.root.textContent));
+  p.page.leave(); l.page.leave();
+});
+check("deals: the page is drawn again when the account changes; an open confirmation is cancelled on the way to Practice, and Live comes back byte for byte", async () => {
+  const r = await dlRig("dry", "live");
+  assert.deepStrictEqual(CTX.mark(CTX.markupOf(r)), CTX_BASE["deals-dry"]);
+  r.env.account = "practice"; r.page.leave(); await r.page.render(r.root); await CTX.settle();
+  assert.strictEqual(r.slot("dl-approvals"), null); assert.ok(r.root.querySelector(".practice-notice"));
+  const before = r.calls.length; r.env.account = "live"; r.page.leave(); await r.page.render(r.root); await CTX.settle();
+  assert.ok(r.calls.slice(before).includes("approvals"), "Live reads the approvals again");
+  assert.deepStrictEqual(CTX.mark(CTX.markupOf(r)), CTX_BASE["deals-dry"], "nothing of the Practice view is left behind");
+  r.page.leave();
+  // with the harness's own rig: a confirmation open in Live is cancelled when the page is drawn for Practice, and nothing is sent
+  const d = rigD({ap: "dry"}), acc = {v: "live"}; d.deps.account = () => acc.v;
+  const page = d.page(), root = dealsRoot(d.doc); await page.render(root); await flush();
+  const offer = d.ap.open[0].id; root.click("review", offer); await flush(); root.click("place", offer); await flush();
+  assert.strictEqual(d.opens.length, 1, "the confirmation is open");
+  acc.v = "practice"; await page.render(root); await flush();
+  assert.strictEqual(d.cancels, 1, "leaving for Practice cancels it"); assert.deepStrictEqual(d.approves(), [], "and nothing was sent");
+  assert.ok(!root.slots["dl-approvals"] || root.slots["dl-approvals"].innerHTML === "", "the approvals are not drawn in Practice");
+  d.tickAll(); await flush(); assert.deepStrictEqual(d.approves(), []); page.leave();
 });
 
 (async () => {

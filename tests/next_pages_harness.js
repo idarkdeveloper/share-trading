@@ -10,6 +10,7 @@ const OverviewModel = require(path.join(dir, "pages", "overview-model.js"));
 const LastVisit = require(path.join(dir, "state", "last-visit.js"));
 const OverviewPage = require(path.join(dir, "pages", "overview.js"));
 const Format = require(path.join(dir, "components", "format.js"));
+Format.requireClock(true);   // a time label made with no clock (undefined) fails the harness; only an explicit null means "no clock: the full date"
 const PortfolioPage = require(path.join(dir, "pages", "portfolio.js"));
 const PortfolioModel = require(path.join(dir, "pages", "portfolio-model.js"));
 const HoldingsFreshness = require(path.join(dir, "pages", "holdings-freshness.js"));
@@ -212,7 +213,7 @@ check("overview model: live read", () => {
   assert.deepStrictEqual(m.tiles.map((t) => t.icon), ["value", "change", "cash", "holdings", "deals", "practice"]); assert.strictEqual(m.tiles[4].sub, "Inputs to research"); assert.strictEqual(m.tiles[1].tone, "loss");
   assert.strictEqual(m.tiles[0].freshness.state, "fresh"); assert.ok(!JSON.stringify(m).includes("Today"));
   assert.deepStrictEqual(m.needsYou.map((n) => n.href), ["#research", "#portfolio", "#deals", "#health"]);
-  assert.deepStrictEqual(m.needsYou.map((n) => n.text), ["1 recommendation to look at", "1 holding is down 10% or more", "1 order is waiting for your approval", "1 data source is failing"]);
+  assert.deepStrictEqual(m.needsYou.map((n) => n.text), ["1 recommendation to look at", "1 holding is down 10% or more", "1 order is waiting for your approval", "1 data source needs you"]);   // the engine's own needs_you (the Task 11 change: it was a recount of the failing rows)
   assert.strictEqual(m.needsNote, null);
   assert.strictEqual(m.latest.length, 1);
   const c = m.latest[0];
@@ -277,12 +278,14 @@ check("overview model: down 10 percent or more is a comparison on the engine's o
   const sv = asResults(fx("overview-saved")); assert.ok(/saved figures/.test(build(sv).needsYou.find((x) => x.href === "#portfolio").text));
 });
 check("overview model: the chips are honest about what could not be checked, and hidden only when all is read and clear", () => {
-  const clear = live(); clear.state.data.recommendations = []; clear.holdings.data.holdings.forEach((h) => { h.pl_pct = 0; }); clear.approvals.data.open = []; clear.health.data.counts.failing = 0; clear.health.data.sources[0].status = "ok";
+  const clear = live(); clear.state.data.recommendations = []; clear.holdings.data.holdings.forEach((h) => { h.pl_pct = 0; }); clear.approvals.data.open = []; clear.health.data.counts.failing = 0; clear.health.data.needs_you = 0; clear.health.data.sources[0].status = "ok";
   const m = build(clear); assert.deepStrictEqual(m.needsYou, []); assert.strictEqual(m.needsNote, null); assert.strictEqual(m.states.needs, "hidden");
   clear.health = {ok: false, status: 500, message: "x"}; clear.approvals = {ok: false, status: 500, message: "x"};
   const n = build(clear); assert.strictEqual(n.states.needs, "ready"); assert.strictEqual(n.needsNote, "Could not check: approvals, data sources");
   const g = live(); g.state.data.forward.telemetry.gate.tripped = true; assert.strictEqual(build(g).needsYou.at(-1).text, "The friction gate has tripped"); assert.strictEqual(build(g).needsYou.at(-1).href, "#strategy");
   const old = live(); old.state.data.recommendations[0].at = "2026-12-01T05:00:00+00:00"; assert.ok(build(old).needsYou.every((x) => x.href !== "#research"));
+  const un = live(); un.health.data.needs_you = 2; un.health.data.counts.failing = 0; un.health.data.counts.unknown = 2; assert.strictEqual(build(un).needsYou.at(-1).text, "2 data sources need you", "unknown rows need you too: the engine's count, not a recount of the failing ones");
+  const gone = live(); delete gone.health.data.needs_you; assert.ok(build(gone).needsYou.every((x) => x.href !== "#health") && build(gone).needsNote === "Could not check: data sources", "no needs_you in the answer: nothing is worked out from the counts");
   const w = live(); w.state.data.recommendations.push({...w.state.data.recommendations[0], index: 7, action: "watch"}, {...w.state.data.recommendations[0], index: 8}); assert.strictEqual(build(w).needsYou[0].text, "2 recommendations to look at");
 });
 check("overview model: the regime panel", () => {
@@ -452,14 +455,32 @@ check("overview and portfolio tiles read the same for the same answer (one share
   const src = (f) => require("fs").readFileSync(path.join(dir, "pages", f), "utf8");
   for (const f of ["overview-model.js", "portfolio-model.js"]) assert.ok(!/on holdings with a price|without a price|"As of /.test(src(f).split("\n").filter((l) => !l.trim().startsWith("//")).join("\n")), f + " still spells a shared tile line itself");
 });
+check("overview model: a pre-market run in which nothing was checked shows the engine's words and a red chip, never green", () => {
+  const o = live(), nc = fx("health").canary_nothing_checked.integration; o.integration = {ok: true, data: nc};
+  const chip = build(o).status.find((x) => x.label === "Integration check"); assert.strictEqual(nc.line.text, "Integration: nothing checked 08:35 · 0 passed, 12 skipped", "the engine's words");
+  assert.deepStrictEqual([chip.text, chip.tone], [nc.line.text, "loss"]); assert.ok(!/\bok\b/.test(chip.text));
+});
 check("overview model: the status strip", () => {
   const m = build(live()); const by = Object.fromEntries(m.status.map((s) => [s.label, s]));
   assert.deepStrictEqual(m.status.map((s) => s.label), ["Market data", "Integration check", "Data sources"]);
   assert.ok(/watch/i.test(by["Market data"].text)); assert.strictEqual(by["Market data"].tone, "profit");
-  assert.strictEqual(by["Integration check"].text, "Integration: ok 08:35 · 2/2"); assert.strictEqual(by["Integration check"].tone, "profit");
-  assert.strictEqual(by["Data sources"].text, "1 failing"); assert.strictEqual(by["Data sources"].tone, "loss");
-  const r = live(); r.freshness.data.market_open = false; assert.ok(/close/i.test(build(r).status[0].text)); assert.strictEqual(build(r).status[0].tone, "none");
-  const w = live(); w.freshness.data.watch.level = "bad"; w.freshness.data.watch.age_s = 900; assert.strictEqual(build(w).status[0].tone, "loss"); assert.ok(/15 min/.test(build(w).status[0].text));
+  assert.strictEqual(by["Integration check"].text, "Integration: ok 08:35 · 2 passed"); assert.strictEqual(by["Integration check"].tone, "profit");
+  assert.strictEqual(by["Data sources"].text, "1 needs you"); assert.strictEqual(by["Data sources"].tone, "loss");   // the engine's needs_you
+  const src = (mut) => { const x = live(); mut(x.health.data); return build(x).status[2]; };
+  assert.deepStrictEqual(src((h) => { h.needs_you = 0; }), {label: "Data sources", text: "None need you", tone: "profit"});
+  assert.deepStrictEqual(src((h) => { h.needs_you = 3; h.counts = {failing: 0, unreadable: 0, unknown: 2, late: 1, ok: 4, off: 0}; }), {label: "Data sources", text: "3 need you", tone: "warning"}, "unknown and late alone: warning, never 'none'");
+  assert.strictEqual(src((h) => { h.needs_you = 2; h.counts = {failing: 0, unreadable: 2, unknown: 0, late: 0, ok: 4, off: 0}; }).tone, "loss", "unreadable is as serious as failing");
+  for (const bad of [undefined, null, "0", -1, 1.5, NaN]) assert.deepStrictEqual(src((h) => { if (bad === undefined) delete h.needs_you; else h.needs_you = bad; }), {label: "Data sources", text: "Not available", tone: "none"}, "needs_you " + String(bad) + ": 'None need you' is never said");
+  const r = live(); r.freshness.data.market_open = false; assert.ok(/close/i.test(build(r).status[0].text)); assert.strictEqual(build(r).status[0].tone, "profit");   // the watch service was seen: the engine's sentence, plus the last close
+  const wsx = (mut, open) => { const x = live(); x.freshness.data.market_open = open !== false; mut(x.freshness.data); return build(x).status[0]; };
+  assert.deepStrictEqual(wsx((f) => { f.watch_status = {status: "unknown", status_text: "unknown", text: "No heartbeat from the watch service on this machine: it has not run here, or its file is gone.", last_seen: null, age: null, age_s: null, needs_you: true}; }), {label: "Market data", text: "No heartbeat from the watch service on this machine: it has not run here, or its file is gone.", tone: "warning"}, "a missing heartbeat is unknown, never 'not seen' and never fine");
+  assert.strictEqual(wsx((f) => { f.watch_status = {status: "unreadable", status_text: "file unreadable", text: "watch_alive.json could not be read.", needs_you: true}; }).tone, "loss");
+  assert.strictEqual(wsx((f) => { f.watch_status = {status: "late", text: "No heartbeat since 14:00 IST (6 h ago).", needs_you: true}; }, false).tone, "warning", "after the close the watch service is still judged by the engine (the old chip showed only the close)");
+  assert.ok(/^No heartbeat since 14:00 IST \(6 h ago\)\. Prices from .* close\.$/.test(wsx((f) => { f.watch_status = {status: "late", text: "No heartbeat since 14:00 IST (6 h ago).", needs_you: true}; }, false).text));
+  assert.deepStrictEqual(wsx((f) => { f.watch_status = {status: "paused", text: "Watch service paused by the engine.", needs_you: true}; }), {label: "Market data", text: "Watch service paused by the engine.", tone: "warning"}, "a status word the page has never seen is a warning");
+  assert.deepStrictEqual(wsx((f) => { delete f.watch_status; }), {label: "Market data", text: "Watch service: Not available", tone: "none"}, "no watch_status in the answer: nothing is said about the watch service");
+  assert.strictEqual(wsx((f) => { f.nse_degraded = true; }).tone, "warning");
+  const w = live(); w.freshness.data.watch_status = {status: "failing", text: "No heartbeat since 10:14 IST (15 min ago).", needs_you: true}; assert.strictEqual(build(w).status[0].tone, "loss"); assert.ok(/15 min/.test(build(w).status[0].text));
   const f = live(); f.integration = {ok: false, status: 500, message: "x"}; assert.strictEqual(build(f).status[1].text, "Not available"); assert.strictEqual(build(f).states.status, "ready");
   const all = live(); for (const k of ["freshness", "integration", "health"]) all[k] = {ok: false, status: 500, message: "x"}; assert.strictEqual(build(all).states.status, "error");
 });
@@ -599,6 +620,7 @@ check("overview page: first paint is loading everywhere, then every section sett
     if (state === "line") { assert.ok(r.root.html(k).includes("Read from Groww at 10:29 IST.") && !r.root.html(k).includes("data-section")); continue; }
     assert.ok(r.root.html(k).includes('data-section="' + SECTIONS[k] + '"') && r.root.html(k).includes('data-state="' + state + '"'), k + ": " + r.root.html(k).slice(0, 160));
   }
+  assert.ok(/analysis-asof">As of 07:30 IST</.test(r.root.html("latest")), "the latest cards carry the page's clock: the short form for today, not a full date");
   const tiles = r.root.html("tiles").replace(/<wbr>/g, "");   // the figure's optional break points are tested on the Metric itself
   assert.ok(tiles.includes("₹24,800") && tiles.includes("Profit or loss") && tiles.replace(/<[^>]*>/g, "").includes("▼ −₹200") && tiles.includes('<span class="nb">▼ −</span>₹200') && tiles.includes("▼ −0.80%") && tiles.includes("on holdings") && !tiles.includes("▼ −₹200 (") && /Fresh/.test(tiles) && tiles.includes("Deals to analyse") && tiles.includes("Inputs to research") && tiles.includes("Practice account") && !tiles.includes("Today"));
   assert.strictEqual((tiles.match(/<article class="metric/g) || []).length, 6); assert.strictEqual((tiles.match(/<svg class="icon"/g) || []).length, 6); assert.ok(tiles.includes("₹50,000") && tiles.includes("As of 10:25 IST"));
@@ -607,7 +629,7 @@ check("overview page: first paint is loading everywhere, then every section sett
   assert.ok(r.root.html("needs").includes('href="#research"') && r.root.html("needs").includes("1 holding is down 10% or more"));
   assert.ok(r.root.html("regime").includes("Risk on") && r.root.html("regime").includes('data-action="regime-refresh"'));
   assert.ok(r.root.html("latest").includes("SAMPLE-A") && r.root.html("latest").includes("No order linked") && r.root.html("latest").includes("Needs your approval"));
-  assert.ok(r.root.html("status").includes("1 failing") && r.root.html("investors").includes("Sample Investor One"));
+  assert.ok(r.root.html("status").includes("1 needs you") && r.root.html("investors").includes("Sample Investor One"));
   assert.strictEqual(r.chart.mounts, 1); assert.deepStrictEqual(r.chart.last.points.length, 5);
   assert.deepStrictEqual(Object.fromEntries(Object.entries(r.counts)), {state: 1, holdings: 1, equity: 1, regime: 1, freshness: 1, integration: 1, health: 1, approvals: 1});
   r.page.leave();
@@ -681,6 +703,7 @@ check("overview page: after a retry, the regime Refresh or Mark all seen, focus 
 check("overview page: Mark all seen stores the model's marker and hides the section", async () => {
   const lv = {at: "2026-12-14T00:00:00+00:00", deals: [K[0]]}; const r = rig2(null, {lastVisit: lv}); await r.page.render(r.root);
   assert.ok(r.root.html("since").includes('data-state="ready"') && r.root.html("since").includes("4 new disclosed deals") && /Input to research/.test(r.root.html("since")) && r.root.html("since").includes('data-action="mark-seen"'));
+  assert.ok(r.root.html("since").includes("Since 14 Dec, 05:30 IST") && !r.root.html("since").includes("14 Dec 2026"), "the since line is made from the page's clock");
   r.root.clickAction("mark-seen"); assert.strictEqual(r.marks.length, 1); assert.deepStrictEqual(r.marks[0], {at: "2026-12-15T05:00:00+00:00", deals: [K[0], K[1], K[2], K[3], K[4]]}); assert.strictEqual(r.root.html("since"), "");
   r.root.clickAction("mark-seen"); assert.strictEqual(r.marks.length, 1); r.page.leave();
 });
@@ -1492,6 +1515,149 @@ check("metric tiles: a figure may break only after its sign and at its group com
   assert.ok(h.includes('<span class="nb">▼ −</span>₹1,<wbr>23,<wbr>45,<wbr>67,<wbr>890.50'), h);
   assert.ok(!/<wbr>[^<]*<wbr>[^<]{0,1}<\/div>/.test(h)); assert.ok(!Metric.html({label: "x", value: "<b>1,2</b>"}).includes("<b>"));
   assert.ok(!Metric.html({label: "x", value: "Not available"}).includes("<wbr>"));
+});
+
+check("clock: the overview's market chip, the portfolio's news and reports and the allocation are made from the page's clock (a short time today, the day on another day)", async () => {
+  const raw = live(); raw.freshness.data.market_open = false;
+  const chip = (now) => OverviewModel.build(raw, now, null).status[0].text;
+  assert.strictEqual(chip(NOW), "Watch service seen 10:29 IST (0 min ago). Prices from 14 Dec, 15:30 IST close."); assert.strictEqual(chip(Date.parse("2026-12-14T12:00:00Z")), "Watch service seen 10:29 IST (0 min ago). Prices from 15:30 IST close.");   // the engine's own sentence, then the last close, both from the page's clock
+  const n = (now) => PortfolioModel.news({news: res(FA.news)}, now).items[0].time, first = FA.news.items[0].published;
+  assert.strictEqual(n(NOW), Format.ist(first, NOW)); assert.notStrictEqual(n(NOW), n(NOW + 3 * 86400000), "the clock decides");
+  assert.strictEqual(n(Date.parse(first)), Format.ist(first, Date.parse(first)));
+  const rp = (now) => JSON.stringify(PortfolioModel.reports({reports: res(FR.reports)}, now)); assert.ok(/Imported /.test(rp(NOW)) && rp(NOW) !== rp(NOW + 60 * 86400000), "the reports' import time is made from the page's clock");
+  const r = pfRig(); await r.page.render(r.root); await settle(); await settle(); await settle();
+  const news = r.root.html("pf-news"), at = PortfolioModel.news({news: res(FA.news)}, NOW).asOf, want = "Fresh · as of " + Format.ist(at, NOW);
+  assert.ok(news.includes(want) && !/Fresh · as of \d+ \w+ 20\d\d,/.test(news), "the news freshness is made from the page's clock: " + want); r.page.leave();
+});
+
+// ==== the Overview in the Practice context (stage 9b, part 1, task 7) ==========================================================================================================
+// The real page over the document model (tests/next_context_rigs.js); the practice account is read through the real practice service and shell client over a fake `fetch`.
+const CTX = require("./next_context_rigs.js");
+const CTX_BASE = JSON.parse(fs.readFileSync(path.join(__dirname, "next_context_live_baseline.json"), "utf8"));
+const ctxOnly = (prefix) => Object.fromEntries(Object.entries(CTX_BASE).filter(([k]) => k.indexOf(prefix + "-") === 0));
+const PSTATE = fx("practice-state");
+const rupees = (text) => text.match(/₹[\d,]+(?:\.\d+)?/g) || [];
+async function ovPractice(fixtureName, o) {
+  const kit = CTX.practiceKit(dir, o), r = CTX.overviewRig(dir, fixtureName || "overview-live", {account: kit.account, practiceState: kit.practiceState});
+  r.kit = kit; r.slot = (name) => r.root.querySelector('[data-slot="' + name + '"]');
+  r.tiles = () => r.slot("tiles").querySelectorAll(".metric").map((t) => [t.querySelector(".metric-label").textContent, t.querySelector(".metric-value").textContent, (t.querySelector(".metric-sub") || {textContent: ""}).textContent]);
+  await r.page.render(r.root); await CTX.settle();
+  return r;
+}
+check("overview, Live: the markup for every fixture is byte for byte what it was before the Practice context was added, with and without the new parts handed in", async () => {
+  assert.deepStrictEqual(Object.keys(ctxOnly("overview")), ["overview-live", "overview-saved", "overview-unlinked"]);
+  assert.deepStrictEqual(await CTX.liveMarkup(dir, undefined, "overview"), ctxOnly("overview"));
+  const never = () => { throw new Error("the practice account was read in Live"); };
+  assert.deepStrictEqual(await CTX.liveMarkup(dir, {account: () => "live", practiceState: never}, "overview"), ctxOnly("overview"));
+  assert.deepStrictEqual(await CTX.liveMarkup(dir, {account: () => "Practice", practiceState: never}, "overview"), ctxOnly("overview"), "only the exact word is Practice");
+});
+check("overview, Practice: the money tiles are the practice account's own fields, each labelled practice; the real account's value, profit or loss, cash and holdings tiles are not drawn", async () => {
+  const r = await ovPractice(), a = PSTATE.full.account, perf = PSTATE.full.performance;
+  assert.deepStrictEqual(r.tiles(), [
+    ["Practice account", Format.inr(a.equity), "Practice money, not real"], ["Practice cash", Format.inr(a.cash), "Practice money, not real"],
+    ["Practice profit or loss", Format.signed(perf.pnl, "inr").text, Format.signed(perf.pnl_pct, "percent").text + " since start, charges included"],
+    ["Practice positions", String(PSTATE.full.positions.length), "Practice money, not real"], ["Deals to analyse", "2", "Inputs to research"]]);
+  assert.deepStrictEqual(r.tiles().slice(0, 3).map((t) => t[1]), ["₹1,02,204.77", "₹94,505.77", "▲ +₹884.77"]);
+  // every tile that shows money says Practice in its own label
+  for (const t of r.slot("tiles").querySelectorAll(".metric")) if (/₹/.test(t.textContent)) assert.ok(/^Practice /.test(t.querySelector(".metric-label").textContent), t.textContent);
+  assert.strictEqual(r.slot("headline").textContent, "Practice account. Read at 11:00 IST. Practice account only; Groww is never touched.");
+  // nothing of the real account's money is in the tiles or the line: the fixture's Live figures are ₹24,800 (value), ₹200 (loss), ₹50,000 (cash) and ₹10,00,000 (the Live state's own account)
+  const top = r.slot("tiles").textContent + r.slot("headline").textContent;
+  for (const live of ["24,800", "₹200", "50,000", "10,00,000", "Portfolio value", "Read from Groww", "on holdings with a price"]) assert.ok(!top.includes(live), live);
+  assert.strictEqual(r.root.querySelector(".ov-page").getAttribute("data-account"), "practice");
+  const note = r.root.querySelector(".practice-notice").textContent;
+  assert.ok(note.includes("the tiles show the practice account") && note.includes("Portfolio performance is Live only") && note.includes("the same in Live and Practice"), note);
+  assert.ok(!/Paper trading only/i.test(r.root.textContent));
+});
+check("overview, Practice: no figure is a sum or a comparison of the two accounts: every rupee amount on the page is one field of one account, and the tiles hold only practice fields", async () => {
+  const r = await ovPractice(), p = PSTATE.full, live = r.fixture;
+  const practiceFields = [p.account.equity, p.account.cash, p.performance.pnl].map((v) => Format.inr(Math.abs(v)));
+  for (const amount of rupees(r.slot("tiles").textContent + r.slot("headline").textContent)) assert.ok(practiceFields.includes(amount), amount + " is not a field of the practice state");
+  // the sums and differences a mixing page would show appear nowhere
+  const mixes = [];
+  for (const x of [p.account.equity, p.account.cash, p.performance.pnl]) for (const y of [live.holdings.value, live.holdings.pl, live.holdings.cash, live.state.account.equity, live.state.account.cash]) if (typeof y === "number") mixes.push(x + y, x - y, y - x);
+  const all = r.root.textContent.replace(/<wbr>/g, "");
+  for (const m of mixes) assert.ok(!all.includes(Format.inr(Math.abs(m))), "a figure mixing the two accounts is shown: " + m);
+  assert.ok(!/total of both|both accounts|Live and practice together|combined/i.test(all));
+  // no tile, row or sentence holds a practice figure beside a Live one: the practice figures live in the tiles alone
+  for (const name of ["needs", "chart", "regime", "investors", "latest", "status", "since"]) for (const f of practiceFields) assert.ok(!r.slot(name).textContent.includes(f), name + " repeats a practice figure");
+});
+check("overview, Practice: Portfolio performance says Live only in its heading; a chip about the real account says Live account and leads to the Live view; the shared sections are drawn exactly as in Live", async () => {
+  const r = await ovPractice(), liveRig = CTX.overviewRig(dir, "overview-live"); await liveRig.page.render(liveRig.root); await CTX.settle();
+  const slotOf = (rig, name) => rig.root.querySelector('[data-slot="' + name + '"]');
+  assert.strictEqual(r.slot("chart").querySelector("h2").textContent, "Portfolio performance · Live only");
+  assert.strictEqual(slotOf(liveRig, "chart").querySelector("h2").textContent, "Portfolio performance");
+  for (const shared of ["regime", "investors", "latest", "status"]) assert.strictEqual(r.slot(shared).innerHTML, slotOf(liveRig, shared).innerHTML, shared + " is the same in both accounts");
+  assert.deepStrictEqual(r.slot("needs").querySelectorAll("a.ov-chip").map((c) => [c.textContent, c.getAttribute("href")]), [
+    ["1 recommendation to look at →", "#research"], ["Live account: 1 holding is down 10% or more →", "#portfolio?account=live"],
+    ["Live account: 1 order is waiting for your approval →", "#deals?account=live"], ["1 data source needs you →", "#health"]]);
+  assert.deepStrictEqual(slotOf(liveRig, "needs").querySelectorAll("a.ov-chip").map((c) => c.getAttribute("href")), ["#research", "#portfolio", "#deals", "#health"]);
+  // the shell leaves a link that names an account as it is written, so the chip really opens the Live view
+  const App = require(path.join(dir, "app.js"));
+  assert.strictEqual(App.carriedHash("#deals?account=live", "practice"), null); assert.strictEqual(App.accountFor("#deals?account=live"), "live");
+  assert.strictEqual(App.carriedHash("#research", "practice"), "#research?account=practice");
+  liveRig.page.leave(); r.page.leave();
+});
+check("overview, Practice: 'practice stops hit' counts the practice account's own stop sales, not the Live state's list", async () => {
+  const r = await ovPractice();   // the Live fixture's state has no stop fills; the practice state has one, after the last visit
+  assert.ok(r.slot("since").textContent.includes("1 practice stop hit"), r.slot("since").textContent);
+  const liveRig = CTX.overviewRig(dir, "overview-live"); await liveRig.page.render(liveRig.root); await CTX.settle();
+  assert.ok(!liveRig.root.querySelector('[data-slot="since"]').textContent.includes("practice stop"));
+  // the model: the Live state's own list is left out, a practice state that did not load counts none, and the Live result is not changed
+  const liveState = {ok: true, data: {stop_fills: [{at: "2026-12-15T04:00:00+00:00"}, {at: "2026-12-15T04:10:00+00:00"}], now: "x"}};
+  assert.deepStrictEqual(OverviewModel.withPracticeStops(liveState, {ok: true, data: {stop_fills: [{at: "a"}]}}).data.stop_fills, [{at: "a"}]);
+  assert.deepStrictEqual(OverviewModel.withPracticeStops(liveState, {ok: false, status: 0}).data.stop_fills, []);
+  assert.strictEqual(liveState.data.stop_fills.length, 2);
+  const failed = {ok: false, status: 500, message: "x"}; assert.strictEqual(OverviewModel.withPracticeStops(failed, {ok: true, data: {}}), failed);
+  liveRig.page.leave(); r.page.leave();
+});
+check("overview, Practice: the page asks the practice side for its state once and the Live side for reads only; nothing is sent, and no request goes to a Live sending address", async () => {
+  const r = await ovPractice();
+  assert.deepStrictEqual(r.kit.calls, [{method: "GET", url: "/demo/api/state"}]);
+  assert.deepStrictEqual(r.calls.slice().sort(), ["approvals", "equity", "freshness", "health", "holdings", "integration", "regime", "state"], "the page's own services are all reads");
+  assert.strictEqual(r.root.querySelectorAll("button").filter((b) => !["regime-refresh", "mark-seen"].includes(b.getAttribute("data-action")) && !b.hasAttribute("data-retry")).length, 0, "no control but the two reads the page has in Live");
+  r.page.leave();
+});
+check("overview, Practice: a practice state that does not load shows no practice figure and no Live one in its place; the retry asks the practice side again", async () => {
+  const kit = CTX.practiceKit(dir); kit.st.status = 500;
+  const r = CTX.overviewRig(dir, "overview-live", {account: kit.account, practiceState: kit.practiceState}); await r.page.render(r.root); await CTX.settle();
+  const slot = (name) => r.root.querySelector('[data-slot="' + name + '"]');
+  const tiles = slot("tiles").querySelectorAll(".metric").map((t) => [t.querySelector(".metric-label").textContent, t.querySelector(".metric-value").textContent, t.querySelector(".metric-sub").textContent]);
+  assert.deepStrictEqual(tiles.slice(0, 4), ["Practice account", "Practice cash", "Practice profit or loss", "Practice positions"].map((l) => [l, "Not available", "Could not load the practice account"]));
+  assert.ok(!/₹/.test(slot("tiles").textContent), "no money at all: the real account's figures are never shown in their place");
+  assert.strictEqual(slot("headline").querySelector("h2").textContent, "Practice account"); assert.ok(slot("headline").querySelector('button[data-retry="ov-headline"]'));
+  kit.st.status = 200; slot("headline").querySelector("button[data-retry]").click(); await CTX.settle();
+  assert.strictEqual(kit.calls.filter((c) => c.url === "/demo/api/state").length, 2);
+  assert.ok(slot("tiles").textContent.includes("₹1,02,204.77") && slot("headline").textContent.includes("Practice account only; Groww is never touched."));
+  r.page.leave();
+});
+check("overview, Practice: an account the engine does not mark as the practice one is never shown as practice money; hostile text in the practice state is not markup", () => {
+  const res = (d) => ({ok: true, data: d}), live = res(fx("overview-live").state);
+  for (const paper of [false, undefined, null, "true", 1]) {
+    const st = CTX.clone(PSTATE.full); st.account.paper = paper;
+    const v = OverviewModel.practiceView({practice: res(st), state: live}, NOW);
+    assert.deepStrictEqual(v.tiles.slice(0, 4).map((t) => [t.value, t.sub]), [["Not available", "Not supplied"], ["Not available", "Not supplied"], ["Not available", "Not supplied"], ["Not available", "Not supplied"]], String(paper));
+  }
+  const odd = CTX.clone(PSTATE.full); odd.account.equity = "<img src=x onerror=alert(1)>"; odd.account.cash = null; odd.performance = {pnl: "9", pnl_pct: {}}; odd.positions = "five"; odd.now = "<b>now</b>";
+  const v = OverviewModel.practiceView({practice: res(odd), state: live}, NOW);
+  assert.deepStrictEqual(v.tiles.slice(0, 4).map((t) => t.value), ["Not available", "Not available", "Not available", "Not available"], "a figure that is not a number is never shown, and nothing is worked out from the others");
+  assert.strictEqual(v.line, "Practice account. Practice account only; Groww is never touched.", "a time that is not a time is left out");
+  assert.strictEqual(OverviewModel.practiceView({practice: {ok: false, status: 0}, state: live}, NOW).state, "error");
+  assert.strictEqual(OverviewModel.practiceView(null, NOW).state, "error");
+  // the model reads fields and counts rows: the source holds no arithmetic on a money figure
+  const src = fs.readFileSync(path.join(dir, "pages", "overview-model.js"), "utf8"), body = src.slice(src.indexOf("function practiceView("), src.indexOf("function withPracticeStops("));
+  assert.ok(body.length > 400 && !/[^=!<>+\-]\s[+\-*\/]\s(?:a|perf|p)\./.test(body) && !/reduce\(|Math\./.test(body), "no sum, difference, product or ratio of account figures");
+});
+check("overview: the page is drawn again when the account changes, and going back to Live gives the Live markup byte for byte", async () => {
+  const kit = CTX.practiceKit(dir), r = CTX.overviewRig(dir, "overview-live", {account: kit.account, practiceState: kit.practiceState});
+  kit.env.account = "live"; await r.page.render(r.root); await CTX.settle();
+  assert.deepStrictEqual(CTX.mark(CTX.markupOf(r)), CTX_BASE["overview-live"]); assert.deepStrictEqual(kit.calls, [], "Live asks the practice side nothing");
+  kit.env.account = "practice"; r.page.leave(); await r.page.render(r.root); await CTX.settle();
+  assert.strictEqual(r.root.querySelector('[data-slot="tiles"] .metric-label').textContent, "Practice account"); assert.strictEqual(kit.calls.length, 1);
+  kit.env.account = "live"; r.page.leave(); await r.page.render(r.root); await CTX.settle();
+  assert.deepStrictEqual(CTX.mark(CTX.markupOf(r)), CTX_BASE["overview-live"], "nothing of the Practice view is left behind");
+  assert.ok(!r.root.textContent.includes("Practice cash") && !r.root.querySelector(".practice-notice"));
+  r.page.leave();
 });
 
 (async () => {

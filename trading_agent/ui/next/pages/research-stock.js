@@ -13,7 +13,14 @@
 //  - News may cost money at the engine (the headline tagger runs on every news read when it is switched on), so the drawer reads it only when the person
 //    presses Show news; the other parts are read when it opens, and a stock read less than a minute ago is not read again;
 //  - a symbol in the address is used as text only: one the services would refuse is shown as plain text with one message, and nothing is sent;
-//  - outside links are http: or https: only (StockModel.safeLink), with target="_blank" and rel="noopener noreferrer"; anything else is plain text.
+//  - outside links are http: or https: only (StockModel.safeLink), with target="_blank" and rel="noopener noreferrer"; anything else is plain text;
+//  - while Practice is the account shown (deps.account() says "practice") the look-up is read from the practice side (deps.practiceLookup), never from the Live address, so
+//    "The practice account holds …" on the card is the practice account's own holding. That read takes a stock code only: other text is not sent anywhere, and the page says so.
+//    With no practice look-up handed in, nothing is looked up at all (the Live one is never used in its place). The drawer's parts are market data, the same in both accounts.
+//  - stage 9b, part 2 (only when the tools model is handed in as deps.Tools): the look-up card and the drawer carry two plain links, Practice buy and Practice sell. Each is an
+//    address of this shell that the tools model builds (the practice order form with the stock filled in): pressing one changes the page and sends nothing, and from the Live
+//    view it switches to Practice in the open. A stock code the model refuses gets no link. The card also carries Position size, which only fills the size tool's box (the
+//    research page wires it), and the drawer says in its last line that it only reads and what the two links do.
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
@@ -22,6 +29,10 @@
 
   var DEBOUNCE_MS = 250, MIN_CHARS = 2, MAX_OPTIONS = 8, DEFAULT_RANGE = "6M", RANGES = ["1M", "6M", "1Y"], FRESH_MS = 60000;
   var NEWS_LINE = "Reading news may use the paid headline tagger, if it is switched on.", BAD_SYMBOL = "That is not a stock code.";
+  var PRACTICE = "practice", PRACTICE_CODE = /^[A-Z0-9][A-Z0-9&._\-]{0,19}$/;   // the practice side's look-up takes the engine's own pattern for a stock code
+  var PRACTICE_LOOKUP = "Practice view: the look-up reads the practice account (what it holds, and the price it sees). Type an NSE code, or choose a suggestion.";
+  var PRACTICE_NEEDS_CODE = "In the Practice view the look-up takes an NSE code. Choose a suggestion, or type the code.";
+  var PRACTICE_NO_LOOKUP = "The practice look-up is not available here. Nothing was looked up.";
   var PARTS = {stock: ["st-price", "st-figures"], candles: ["st-chart"], news: ["st-news"], announcements: ["st-announcements"], insider: ["st-insider"], funds: ["st-funds"]};
   var ORDER = ["st-price", "st-chart", "st-figures", "st-news", "st-announcements", "st-insider", "st-funds"];
   var TITLES = {"rs-lookup": "Look up a stock", "st-price": "Price", "st-chart": "Price chart", "st-figures": "Key figures", "st-news": "News", "st-announcements": "Announcements",
@@ -42,8 +53,20 @@
       rows.map(function (r) { return "<tr>" + r.map(function (c, i) { return "<td" + (head[i][1] ? ' data-align="' + head[i][1] + '"' : "") + ">" + esc(c) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>";
   }
 
+  // ---- the hand-off links (stage 9b, part 2) ------------------------------------------------------------------------------------------
+  // Two links to the practice order form with this stock filled in, or "" when the tools model is not handed in or refuses the stock code. Nothing is sent by a link.
+  function handoffLinks(Tools, sym) {
+    if (!Tools || typeof Tools.handoff !== "function") return "";
+    var code = typeof Tools.symbol === "function" ? Tools.symbol(sym) : null, buy = Tools.handoff("buy", code), sell = Tools.handoff("sell", code);
+    if (typeof buy !== "string" || typeof sell !== "string") return "";
+    return '<a class="rs-link" data-handoff="buy" href="' + F.esc(buy) + '">' + esc(Tools.PRACTICE_BUY) + '</a><a class="rs-link" data-handoff="sell" href="' + F.esc(sell) + '">' + esc(Tools.PRACTICE_SELL) + "</a>";
+  }
+
   // ---- the look-up card ---------------------------------------------------------------------------------------------------------
-  function cardHtml(m) {
+  function cardHtml(m, Tools) {
+    var links = handoffLinks(Tools, m.symbol);
+    var code = Tools && typeof Tools.symbol === "function" ? Tools.symbol(m.symbol) : null;   // the size tool takes a stock code in the engine's pattern: no button for anything else
+    var more = (typeof code === "string" ? '<button type="button" class="ov-button" data-size-for="' + F.esc(code) + '">Position size</button>' : "") + links;
     var f = m.filters, flags = f.known ? (f.flags.length ? f.flags.map(esc).join(", ") : "None") : F.NA;
     return '<article class="rs-stock-card" data-symbol-card="' + F.esc(m.symbol) + '"><h3>' + esc(m.name) + ' <span class="rs-sym">' + esc(m.symbol) + "</span></h3>" +
       (m.matched ? '<p class="rs-note">Matched from "' + esc(m.matched) + '".</p>' : "") +
@@ -53,7 +76,8 @@
       (f.known && f.reasons.length ? '<ul class="rs-reasons">' + f.reasons.map(function (r) { return "<li>" + esc(r) + "</li>"; }).join("") + "</ul>" : "") +
       (f.note ? '<p class="rs-note">' + esc(f.note) + "</p>" : "") +
       (m.held ? '<p class="rs-held">' + esc(m.held) + "</p>" : "") + (m.grow ? '<p class="rs-note">' + esc(m.grow) + "</p>" : "") +
-      '<div class="rs-actions"><button type="button" class="ov-button" data-action="open-stock" data-symbol="' + F.esc(m.symbol) + '">Open stock page</button></div></article>';
+      '<div class="rs-actions"><button type="button" class="ov-button" data-action="open-stock" data-symbol="' + F.esc(m.symbol) + '">Open stock page</button>' + more + "</div>" +
+      (links ? '<p class="rs-note" data-handoff-note>' + esc(Tools.HANDOFF_NOTE) + "</p>" : "") + "</article>";
   }
 
   function create(env) {
@@ -61,6 +85,7 @@
     var lk = null, dr = null, timer = null, loaders = {}, stateRes = null, leaving = false, hashFn = null, seq = 0, cache = {};
 
     function now() { return env.now(); }
+    function inPractice() { return typeof deps.account === "function" && deps.account() === PRACTICE; }
     function reset() { lk = {text: "", opts: [], active: -1, note: "", busy: false, last: "", card: null, sawSearch: false}; }
     function el(sel) { var r = env.root(); return r ? r.querySelector(sel) : null; }
     function input() { return el('[data-role="lookup-input"]'); }
@@ -71,7 +96,7 @@
       return section("rs-lookup", {state: "ready", body: '<label class="rs-label" for="rs-q">Company name or NSE code</label>' +
         '<div class="rs-combo"><input id="rs-q" class="rs-input" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="rs-suggest" autocomplete="off" spellcheck="false" maxlength="80" data-role="lookup-input">' +
         '<button type="button" class="ov-button" data-action="lookup">Look up</button></div>' +
-        '<div data-slot="rs-suggest"></div><p class="rs-note" data-slot="rs-groww"></p><div data-slot="rs-card" aria-live="polite"></div>'});
+        '<div data-slot="rs-suggest"></div>' + (inPractice() ? '<p class="rs-note" data-practice-lookup>' + F.esc(PRACTICE_LOOKUP) + "</p>" : "") + '<p class="rs-note" data-slot="rs-groww"></p><div data-slot="rs-card" aria-live="polite"></div>'});
     }
 
     function paintGroww() {
@@ -101,8 +126,8 @@
       else if (c.loading) html = '<p class="rs-note" role="status">Looking up…</p>';
       else if (c.note) html = '<p class="rs-note" role="status">' + F.esc(c.note) + "</p>";
       else {
-        var m = Stock.card(c.res, stateRes);
-        html = m.state === "ready" ? cardHtml(m) : '<p class="section-error">Could not load this. Try again.</p><button type="button" class="section-retry" data-retry="rs-lookup">Try again</button>';
+        var m = Stock.card(c.res, stateRes, now());
+        html = m.state === "ready" ? cardHtml(m, deps.Tools) : '<p class="section-error">Could not load this. Try again.</p><button type="button" class="section-retry" data-retry="rs-lookup">Try again</button>';
       }
       env.put("rs-card", html);
       var b = el('button[data-action="lookup"]'); if (b) b.disabled = lk.busy;
@@ -137,9 +162,12 @@
       loaders.search.cancel(); clearSuggest();
       if (lk.busy) return Promise.resolve();
       if (t === "") { lk.card = {note: "Type a company name or an NSE code first."}; paintCard(); return Promise.resolve(); }
+      var practice = inPractice();
+      if (practice && typeof deps.practiceLookup !== "function") { lk.card = {note: PRACTICE_NO_LOOKUP}; paintCard(); return Promise.resolve(); }
+      if (practice && !PRACTICE_CODE.test(t.toUpperCase())) { lk.card = {note: PRACTICE_NEEDS_CODE}; paintCard(); return Promise.resolve(); }
       lk.busy = true; lk.last = t; lk.card = {loading: true}; paintCard();
       var mine = ++seq;
-      return loaders.lookup.load({lookup: function () { return Research.lookup(t); }}).then(function (res) {
+      return loaders.lookup.load({lookup: function () { return practice ? deps.practiceLookup(t) : Research.lookup(t); }}).then(function (res) {
         if (!env.alive() || res === null || mine !== seq) return;
         lk.busy = false; lk.card = {res: res.lookup}; paintCard();
       });
@@ -165,7 +193,11 @@
     // ---- the drawer ------------------------------------------------------------------------------------------------------------
     function dslot(name) { return dr && dr.root ? dr.root.querySelector('[data-slot="' + name + '"]') : null; }
     function dput(name, html) { var s = dslot(name); if (!s || dr.html[name] === html) return; dr.html[name] = html; s.innerHTML = html; }
-    function drawerHtml() { return '<div data-drawer-root><p class="rs-note" data-slot="st-read"></p>' + ORDER.map(function (s) { return '<div data-slot="' + s + '"></div>'; }).join("") + "</div>"; }
+    function drawerHtml(sym) {
+      var links = handoffLinks(deps.Tools, sym);
+      return '<div data-drawer-root><p class="rs-note" data-slot="st-read"></p>' + (links ? '<div class="rs-actions" data-drawer-links>' + links + "</div>" : "") +
+        ORDER.map(function (s) { return '<div data-slot="' + s + '"></div>'; }).join("") + (deps.Tools ? '<p class="rs-note" data-drawer-foot>' + esc(links ? deps.Tools.DRAWER_NOTE : "This panel only reads.") + "</p>" : "") + "</div>";
+    }
     function newsAsk() { return section("st-news", {state: "ready", body: '<p class="rs-note">' + F.esc(NEWS_LINE) + '</p><div class="rs-actions"><button type="button" class="ov-button" data-action="show-news">Show news</button></div>'}); }
 
     function bodyFor(id, m) {
@@ -273,7 +305,7 @@
       d.bad = typeof Research.validSymbol === "function" && Research.validSymbol(text) !== true;   // one the services would refuse: plain text, one message, nothing sent
       Object.keys(PARTS).forEach(function (p) { d.seq[p] = 0; d.loaders[p] = deps.Loader.create(); });
       dr = d;
-      d.handle = deps.Drawer.open({title: text, html: d.bad ? '<div data-drawer-root><p class="section-error">' + F.esc(BAD_SYMBOL) + "</p></div>" : drawerHtml(), className: "rs-drawer", onClose: function () { finishClose(d); }});
+      d.handle = deps.Drawer.open({title: text, html: d.bad ? '<div data-drawer-root><p class="section-error">' + F.esc(BAD_SYMBOL) + "</p></div>" : drawerHtml(text), className: "rs-drawer", onClose: function () { finishClose(d); }});
       d.root = deps.doc.querySelector("[data-drawer-root]");
       if (!d.root) { closeDrawer(true); return; }
       if (!fromAddress) { try { deps.Address.replace("research", {stock: text}, deps.history); } catch (e) { /* no history */ } }

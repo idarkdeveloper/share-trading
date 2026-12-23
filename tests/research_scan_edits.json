@@ -1,0 +1,242 @@
+[
+ [
+  "a third path in the list",
+  "    \"/api/restore\"\n",
+  "    \"/api/restore\",\n    \"/api/other\"\n"
+ ],
+ [
+  "a third path, the ask",
+  "    \"/api/restore\"\n",
+  "    \"/api/restore\",\n    \"/api/ask\"\n"
+ ],
+ [
+  "a third path, the practice order",
+  "    \"/api/restore\"\n",
+  "    \"/api/restore\",\n    \"/api/order\"\n"
+ ],
+ [
+  "a third path, a settings address",
+  "    \"/api/restore\"\n",
+  "    \"/api/restore\",\n    \"/api/settings\"\n"
+ ],
+ [
+  "a third path, an approvals action",
+  "    \"/api/restore\"\n",
+  "    \"/api/restore\",\n    \"/api/approvals/approve\"\n"
+ ],
+ [
+  "a third path, the kill switch",
+  "    \"/api/restore\"\n",
+  "    \"/api/restore\",\n    \"/api/kill-switch\"\n"
+ ],
+ [
+  "a path dropped",
+  "    \"/api/dismiss\",\n",
+  ""
+ ],
+ [
+  "a path changed",
+  "\"/api/dismiss\"",
+  "\"/api/dismissed\""
+ ],
+ [
+  "a path changed to a longer one",
+  "\"/api/restore\"",
+  "\"/api/restore/\""
+ ],
+ [
+  "a path changed in case",
+  "\"/api/dismiss\"",
+  "\"/api/Dismiss\""
+ ],
+ [
+  "a path twice, the other dropped",
+  "    \"/api/restore\"\n",
+  "    \"/api/dismiss\"\n"
+ ],
+ [
+  "the two the other way round",
+  "    \"/api/dismiss\",\n    \"/api/restore\"\n",
+  "    \"/api/restore\",\n    \"/api/dismiss\"\n"
+ ],
+ [
+  "a path swapped for a query",
+  "\"/api/dismiss\"",
+  "\"/api/dismiss?all=1\""
+ ],
+ [
+  "a path that carries the practice prefix",
+  "\"/api/dismiss\"",
+  "\"/demo/api/dismiss\""
+ ],
+ [
+  "an expression in the list",
+  "\"/api/dismiss\"",
+  "\"/api/dis\" + \"miss\""
+ ],
+ [
+  "a single-quoted path",
+  "\"/api/dismiss\"",
+  "'/api/dismiss'"
+ ],
+ [
+  "the list not frozen",
+  "var RESEARCH_POSTS = Object.freeze([",
+  "var RESEARCH_POSTS = (["
+ ],
+ [
+  "the list written twice",
+  "var RESEARCH_POSTS = Object.freeze([\n    \"/api/dismiss\",\n    \"/api/restore\"\n  ]);",
+  "var RESEARCH_POSTS = Object.freeze([\n    \"/api/dismiss\",\n    \"/api/restore\"\n  ]);\n  var RESEARCH_POSTS = Object.freeze([\"/api/dismiss\"]);"
+ ],
+ [
+  "the list gone",
+  "var RESEARCH_POSTS = Object.freeze([\n    \"/api/dismiss\",\n    \"/api/restore\"\n  ]);",
+  ""
+ ],
+ [
+  "the list used other than as indexOf",
+  "RESEARCH_POSTS.indexOf(p) >= 0",
+  "RESEARCH_POSTS.slice().indexOf(p) >= 0"
+ ],
+ [
+  "the list used as a whole",
+  "RESEARCH_POSTS.indexOf(p) >= 0",
+  "RESEARCH_POSTS.length > 0"
+ ],
+ [
+  "the six-path list given the hiding",
+  "    \"/api/approvals/reject\"\n",
+  "    \"/api/approvals/reject\",\n    \"/api/dismiss\"\n"
+ ],
+ [
+  "the settings list given the undo",
+  "    \"/api/digest/preview\",\n",
+  "    \"/api/digest/preview\",\n    \"/api/restore\",\n"
+ ],
+ [
+  "the practice list given the hiding",
+  "    \"/api/practice/reset-to-groww\",\n",
+  "    \"/api/practice/reset-to-groww\",\n    \"/api/dismiss\",\n"
+ ],
+ [
+  "the send given the practice prefix",
+  "return sendChecked(path, {method: \"POST\", headers: {\"Content-Type\": \"application/json\", \"Accept\": \"application/json\"}, body: JSON.stringify({index: index})});",
+  "return sendChecked(PRACTICE_BASE + path, {method: \"POST\", headers: {\"Content-Type\": \"application/json\", \"Accept\": \"application/json\"}, body: JSON.stringify({index: index})});"
+ ],
+ [
+  "the send given a literal prefix",
+  "return sendChecked(path, {method: \"POST\", headers: {\"Content-Type\": \"application/json\", \"Accept\": \"application/json\"}, body: JSON.stringify({index: index})});",
+  "return sendChecked(\"/replay\" + path, {method: \"POST\", headers: {\"Content-Type\": \"application/json\", \"Accept\": \"application/json\"}, body: JSON.stringify({index: index})});"
+ ],
+ [
+  "the caller's body sent as it is",
+  "body: JSON.stringify({index: index})",
+  "body: JSON.stringify(body)"
+ ],
+ [
+  "a second key written into the body",
+  "body: JSON.stringify({index: index})",
+  "body: JSON.stringify({index: index, all: true})"
+ ],
+ [
+  "the send asked to carry the practice flags",
+  "body: JSON.stringify({index: index})});",
+  "body: JSON.stringify({index: index})}, false, true);"
+ ],
+ [
+  "the list check dropped",
+  "if (!okResearchPost(path) || !okPath(path)) return",
+  "if (!okPath(path)) return"
+ ],
+ [
+  "the list check turned round",
+  "if (!okResearchPost(path) || !okPath(path)) return",
+  "if (okResearchPost(path) || !okPath(path)) return"
+ ],
+ [
+  "the list check made loose",
+  "RESEARCH_POSTS.indexOf(p) >= 0; }",
+  "RESEARCH_POSTS.indexOf(p) >= -1; }"
+ ],
+ [
+  "the list check given a trim",
+  "RESEARCH_POSTS.indexOf(p) >= 0; }",
+  "RESEARCH_POSTS.indexOf(p.trim()) >= 0; }"
+ ],
+ [
+  "the body check dropped",
+  "        if (index === null) return Promise.reject",
+  "        if (index === undefined) return Promise.reject"
+ ],
+ [
+  "the body check lets a negative number through",
+  "Number.isSafeInteger(i) && i >= 0 ? i : null",
+  "Number.isSafeInteger(i) && i >= -1 ? i : null"
+ ],
+ [
+  "the body check lets a fraction through",
+  "Number.isSafeInteger(i) && i >= 0 ? i : null",
+  "i >= 0 ? i : null"
+ ],
+ [
+  "the body check lets a text through",
+  "return typeof i === \"number\" && Number.isSafeInteger(i)",
+  "return Number.isSafeInteger(+i)"
+ ],
+ [
+  "the body check lets a second key through",
+  "if (keys.length !== 1 || keys[0] !== \"index\") return null;",
+  "if (keys[0] !== \"index\") return null;"
+ ],
+ [
+  "the body check takes any object",
+  "    if (!plainBody(b)) return null;\n    var keys = Reflect.ownKeys(b);",
+  "    var keys = Reflect.ownKeys(b);"
+ ],
+ [
+  "the method defined twice",
+  "      researchPost: function (path, body) {",
+  "      researchPost: function (path, body) { return 1; },\n      researchPost: function (path, body) {"
+ ],
+ [
+  "the method not exported",
+  ", researchPost: base.researchPost",
+  ""
+ ],
+ [
+  "the method exported under a second name",
+  "researchPost: base.researchPost",
+  "researchPost: base.researchPost, listPost: base.researchPost"
+ ],
+ [
+  "the method renamed",
+  "researchPost: function (path, body) {",
+  "researchPost: function (p, b) {"
+ ],
+ [
+  "the list check used by the six-path post",
+  "if (!okPost(path)) return",
+  "if (!okPost(path) && !okResearchPost(path)) return"
+ ],
+ [
+  "the list check used by the practice send",
+  "if (!okPracticePost(path) || !okPath(path)) return",
+  "if (!(okPracticePost(path) || okResearchPost(path)) || !okPath(path)) return"
+ ],
+ [
+  "the list check used by the settings send",
+  "if (!okSettingsPost(path) || !okPath(path)) return",
+  "if (!(okSettingsPost(path) || okResearchPost(path)) || !okPath(path)) return"
+ ],
+ [
+  "the practice list check used by the research send",
+  "if (!okResearchPost(path) || !okPath(path)) return",
+  "if (!(okResearchPost(path) || okPracticePost(path)) || !okPath(path)) return"
+ ],
+ [
+  "the settings list check used by the research send",
+  "if (!okResearchPost(path) || !okPath(path)) return",
+  "if (!(okResearchPost(path) || okSettingsPost(path)) || !okPath(path)) return"
+ ]
+]

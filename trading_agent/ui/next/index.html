@@ -14,6 +14,12 @@
 <link rel="stylesheet" href="/next/static/styles/pages.css">
 <link rel="stylesheet" href="/next/static/styles/research.css">
 <link rel="stylesheet" href="/next/static/styles/deals.css">
+<link rel="stylesheet" href="/next/static/styles/strategy.css">
+<link rel="stylesheet" href="/next/static/styles/replay.css">
+<link rel="stylesheet" href="/next/static/styles/screener.css">
+<link rel="stylesheet" href="/next/static/styles/health.css">
+<link rel="stylesheet" href="/next/static/styles/settings.css">
+<link rel="stylesheet" href="/next/static/styles/practice.css">
 </head>
 <body data-shell="idev25">
 <a class="skip-link" href="#page">Skip to content</a>
@@ -26,16 +32,23 @@
     <header class="glass">
       <div class="head-left">
         <h1 id="title">Overview</h1>
+        <div id="account" class="account-switch" role="group" aria-label="Account shown">
+          <button id="account-live" type="button" data-account="live" aria-pressed="true">Live</button>
+          <button id="account-practice" type="button" data-account="practice" aria-pressed="false">Practice</button>
+        </div>
         <div id="mode"><span class="chip">Mode not known</span></div>
+        <span id="context"></span>
         <span id="market" class="chip"></span>
       </div>
       <div class="head-right">
         <span id="asof" class="chip">As of not available</span>
-        <button id="search" type="button" disabled title="Search arrives in a later step">Search a share, investor or page</button>
+        <button id="search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K">Search a share or page, or ask</button>
         <button id="stop" type="button">Stop</button>
       </div>
     </header>
+    <div id="answer" aria-live="polite"></div>
     <div id="banner"></div>
+    <div id="notice"></div>
     <main id="page" tabindex="-1"></main>
   </div>
 </div>
@@ -65,6 +78,13 @@
 <script src="/next/static/services/approvals-service.js"></script>
 <script src="/next/static/services/deals-service.js"></script>
 <script src="/next/static/services/research-service.js"></script>
+<script src="/next/static/services/strategy-service.js"></script>
+<script src="/next/static/services/replay-service.js"></script>
+<script src="/next/static/services/screener-service.js"></script>
+<script src="/next/static/services/health-service.js"></script>
+<script src="/next/static/services/settings-service.js"></script>
+<script src="/next/static/services/practice-service.js"></script>
+<script src="/next/static/services/ask-service.js"></script>
 <script src="/next/static/state/loader.js"></script>
 <script src="/next/static/state/last-visit.js"></script>
 <script src="/next/static/state/address.js"></script>
@@ -79,13 +99,48 @@
 <script src="/next/static/pages/portfolio.js"></script>
 <script src="/next/static/pages/overview.js"></script>
 <script src="/next/static/pages/approvals-model.js"></script>
+<script src="/next/static/pages/practice-model.js"></script>
+<script src="/next/static/pages/tools-model.js"></script>
+<script src="/next/static/pages/ask-model.js"></script>
+<script src="/next/static/pages/voice.js"></script>
+<script src="/next/static/pages/ask-panel.js"></script>
+<script src="/next/static/pages/palette.js"></script>
+<script src="/next/static/pages/practice.js"></script>
 <script src="/next/static/pages/deals-model.js"></script>
 <script src="/next/static/pages/deals-sections.js"></script>
 <script src="/next/static/pages/deals.js"></script>
 <script src="/next/static/pages/research-model.js"></script>
 <script src="/next/static/pages/stock-model.js"></script>
 <script src="/next/static/pages/research-stock.js"></script>
+<script src="/next/static/pages/research-tools.js"></script>
 <script src="/next/static/pages/research.js"></script>
+<script src="/next/static/pages/strategy-model.js"></script>
+<script src="/next/static/pages/strategy-backtest-model.js"></script>
+<script src="/next/static/pages/strategy-tools-model.js"></script>
+<script src="/next/static/pages/strategy-results.js"></script>
+<script src="/next/static/pages/strategy.js"></script>
+<script src="/next/static/pages/replay-jobs.js"></script>
+<script src="/next/static/pages/replay-model.js"></script>
+<script src="/next/static/pages/replay-trial-model.js"></script>
+<script src="/next/static/pages/replay-trial.js"></script>
+<script src="/next/static/pages/replay-desk-model.js"></script>
+<script src="/next/static/pages/replay-desk.js"></script>
+<script src="/next/static/pages/replay-tools-model.js"></script>
+<script src="/next/static/pages/replay-tools.js"></script>
+<script src="/next/static/pages/replay.js"></script>
+<script src="/next/static/pages/screener-model.js"></script>
+<script src="/next/static/pages/screener-table.js"></script>
+<script src="/next/static/pages/screener-drawer.js"></script>
+<script src="/next/static/pages/screener.js"></script>
+<script src="/next/static/pages/settings-model.js"></script>
+<script src="/next/static/pages/settings-orders.js"></script>
+<script src="/next/static/pages/settings-safeguards.js"></script>
+<script src="/next/static/pages/settings-general.js"></script>
+<script src="/next/static/pages/settings-tools.js"></script>
+<script src="/next/static/pages/settings.js"></script>
+<script src="/next/static/pages/health-model.js"></script>
+<script src="/next/static/pages/health-view.js"></script>
+<script src="/next/static/pages/health.js"></script>
 <script src="/next/static/pages/gallery.js"></script>
 </body>
 </html>

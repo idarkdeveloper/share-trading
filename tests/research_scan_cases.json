@@ -1,0 +1,470 @@
+[
+ [
+  "ok: a comment in the service that names no address",
+  "service",
+  "// hiding a recommendation hides it in Live and in Practice: the list is one file",
+  null
+ ],
+ [
+  "ok: a second size read in the research service",
+  "service",
+  "var again = function (s) { return Api.get(\"/api/size?ticker=\" + enc(s)); };",
+  null
+ ],
+ [
+  "ok: a size read in the practice service",
+  "file:services/practice-service.js",
+  "var again = function (q) { return Api.practiceGet(\"/api/size?ticker=\" + q); };",
+  null
+ ],
+ [
+  "ok: the costs read named in another service",
+  "file:services/market-service.js",
+  "var u = \"/api/costs?amount=1\";",
+  null
+ ],
+ [
+  "ok: other names that start like the two reads",
+  "file:pages/overview.js",
+  "var a = \"/api/sizes\", b = \"/api/size-x\", c = \"/api/costs_x\", d = \"/api/costsheet\";",
+  null
+ ],
+ [
+  "ok: the words dismiss and restore without their address in a page",
+  "file:pages/research.js",
+  "var words = [\"Dismiss\", \"Restore\", \"dismiss\", \"restore\"];",
+  null
+ ],
+ [
+  "ok: a comment in the client about the fifth list",
+  "api-client",
+  "// the fifth list is for the research service alone",
+  null
+ ],
+ [
+  "ok: the practice service as it is, beside the research service",
+  "file:services/practice-service.js",
+  "// a comment about the practice account",
+  null
+ ],
+ [
+  "a path built from pieces",
+  "service",
+  "Api.researchPost(\"/api/\" + \"dismiss\", {index: index});",
+  "a route built from pieces"
+ ],
+ [
+  "a path built from pieces, the end joined on",
+  "service",
+  "Api.researchPost(\"/api/dis\" + what, {index: index});",
+  "researchPost is not one of the two allowed calls"
+ ],
+ [
+  "a third path",
+  "service",
+  "Api.researchPost(\"/api/other\", {index: index});",
+  "researchPost is not one of the two allowed calls"
+ ],
+ [
+  "a third path, a settings address",
+  "service",
+  "Api.researchPost(\"/api/settings\", {index: index});",
+  "names /api/settings"
+ ],
+ [
+  "a third path, the settings reset",
+  "service",
+  "Api.researchPost(\"/api/reset\", {index: index});",
+  "names /api/reset"
+ ],
+ [
+  "a third path, the raise of the budget",
+  "service",
+  "Api.researchPost(\"/api/approvals/budget\", {index: index});",
+  "names /api/approvals/budget"
+ ],
+ [
+  "a third path, a practice address",
+  "service",
+  "Api.researchPost(\"/api/practice/sell\", {index: index});",
+  "names /api/practice/"
+ ],
+ [
+  "a third path, the practice order",
+  "service",
+  "Api.researchPost(\"/api/order\", {index: index});",
+  "names /api/order"
+ ],
+ [
+  "a third path, the cancel of an order",
+  "service",
+  "Api.researchPost(\"/api/order/cancel\", {index: index});",
+  "names /api/order/"
+ ],
+ [
+  "a third path, the close",
+  "service",
+  "Api.researchPost(\"/api/close\", {index: index});",
+  "names /api/close"
+ ],
+ [
+  "a third path, an approvals action",
+  "service",
+  "Api.researchPost(\"/api/approvals/approve\", {index: index});",
+  "names /api/approvals/"
+ ],
+ [
+  "a third path, the kill switch",
+  "service",
+  "Api.researchPost(\"/api/kill-switch\", {index: index});",
+  "researchPost is not one of the two allowed calls"
+ ],
+ [
+  "a third path, the ask",
+  "service",
+  "Api.researchPost(\"/api/ask\", {index: index});",
+  "names /api/ask"
+ ],
+ [
+  "the prefix written in the service",
+  "service",
+  "Api.researchPost(\"/demo/api/dismiss\", {index: index});",
+  "names /demo"
+ ],
+ [
+  "the path held in a variable",
+  "service",
+  "var p = \"/api/dismiss\"; Api.researchPost(p, {index: index});",
+  "names /api/dismiss other than as one of the two calls"
+ ],
+ [
+  "the path held in a variable, the undo",
+  "service",
+  "var p = \"/api/restore\";",
+  "names /api/restore other than as one of the two calls"
+ ],
+ [
+  "a path in a comment of the service",
+  "service",
+  "// the hiding goes to /api/dismiss",
+  "names /api/dismiss other than as one of the two calls"
+ ],
+ [
+  "a path with a query",
+  "service",
+  "Api.researchPost(\"/api/dismiss?all=1\", {index: index});",
+  "researchPost is not one of the two allowed calls"
+ ],
+ [
+  "a path with a slash on the end",
+  "service",
+  "Api.researchPost(\"/api/restore/\", {index: index});",
+  "researchPost is not one of the two allowed calls"
+ ],
+ [
+  "a path in single quotes",
+  "service",
+  "Api.researchPost('/api/dismiss', {index: index});",
+  "researchPost is not one of the two allowed calls"
+ ],
+ [
+  "a template string",
+  "service",
+  "Api.researchPost(`/api/dismiss`, {index: index});",
+  "a backtick or an escaped letter"
+ ],
+ [
+  "a path spelled with an escape",
+  "service",
+  "Api.researchPost(\"/api/\\u0064ismiss\", {index: index});",
+  "a backtick or an escaped letter"
+ ],
+ [
+  "an allowed call written a second time",
+  "service",
+  "var again = function (index) { return Api.researchPost(\"/api/dismiss\", {index: index}); };",
+  "needs exactly one Api.researchPost of each of the two paths"
+ ],
+ [
+  "another body, a second key",
+  "service",
+  "Api.researchPost(\"/api/dismiss\", {index: index, all: true});",
+  "researchPost is not one of the two allowed calls"
+ ],
+ [
+  "another body, passed through",
+  "service",
+  "Api.researchPost(\"/api/restore\", body);",
+  "researchPost is not one of the two allowed calls"
+ ],
+ [
+  "another body, a fixed number",
+  "service",
+  "Api.researchPost(\"/api/dismiss\", {index: 0});",
+  "researchPost is not one of the two allowed calls"
+ ],
+ [
+  "researchPost kept in a variable",
+  "service",
+  "var send = Api.researchPost;",
+  "researchPost is not one of the two allowed calls"
+ ],
+ [
+  "researchPost called through call",
+  "service",
+  "Api.researchPost.call(Api, \"/api/dismiss\", {index: index});",
+  "researchPost is not one of the two allowed calls"
+ ],
+ [
+  "researchPost in a bracket call",
+  "service",
+  "Api[\"researchPost\"](\"/api/dismiss\", {index: index});",
+  "bracket access to a replay method or to Api"
+ ],
+ [
+  "the call through Api.post(",
+  "service",
+  "Api.post(\"/api/dismiss\", {index: index});",
+  "`post` is not a call with an allowed literal path"
+ ],
+ [
+  "the call through the practice send",
+  "service",
+  "Api.practicePost(\"/api/dismiss\", {index: index});",
+  "names practicePost"
+ ],
+ [
+  "the call through the settings send",
+  "service",
+  "Api.settingsPost(\"/api/restore\", {index: index});",
+  "names settingsPost"
+ ],
+ [
+  "the call through the replay send",
+  "service",
+  "Api.replayPost(\"/api/dismiss\", {index: index});",
+  "names replayPost"
+ ],
+ [
+  "the practice send given the hiding, in the practice service",
+  "file:services/practice-service.js",
+  "Api.practicePost(\"/api/dismiss\", {index: 1});",
+  "names /api/dismiss"
+ ],
+ [
+  "the practice send given the undo, in the practice service",
+  "file:services/practice-service.js",
+  "Api.practicePost(\"/api/restore\", {index: 1});",
+  "names /api/restore"
+ ],
+ [
+  "researchPost in the practice service",
+  "file:services/practice-service.js",
+  "Api.researchPost(\"/api/dismiss\", {index: index});",
+  "names researchPost"
+ ],
+ [
+  "the settings send given the hiding, in the settings service",
+  "file:services/settings-service.js",
+  "Api.settingsPost(\"/api/dismiss\", body);",
+  "names /api/dismiss"
+ ],
+ [
+  "researchPost in the settings service",
+  "file:services/settings-service.js",
+  "Api.researchPost(\"/api/restore\", {index: index});",
+  "names researchPost"
+ ],
+ [
+  "researchPost in the approvals service",
+  "file:services/approvals-service.js",
+  "Api.researchPost(\"/api/dismiss\", {index: index});",
+  "names researchPost"
+ ],
+ [
+  "researchPost in the replay service",
+  "file:services/replay-service.js",
+  "Api.researchPost(\"/api/dismiss\", {index: index});",
+  "names researchPost"
+ ],
+ [
+  "researchPost in the health service",
+  "file:services/health-service.js",
+  "Api.researchPost(\"/api/restore\", {index: index});",
+  "names researchPost"
+ ],
+ [
+  "the research list reassigned",
+  "api-client",
+  "RESEARCH_POSTS = [\"/api/order\"];",
+  "RESEARCH_POSTS used other than as .indexOf("
+ ],
+ [
+  "a second research list written",
+  "api-client",
+  "var RESEARCH_POSTS = Object.freeze([\"/api/dismiss\"]);",
+  "needs exactly one `var RESEARCH_POSTS"
+ ],
+ [
+  "the research list used as a value",
+  "api-client",
+  "var x = RESEARCH_POSTS;",
+  "RESEARCH_POSTS used other than as .indexOf("
+ ],
+ [
+  "the research list read by a bracket",
+  "api-client",
+  "var x = RESEARCH_POSTS[0];",
+  "RESEARCH_POSTS used other than as .indexOf("
+ ],
+ [
+  "a research path written outside the list",
+  "api-client",
+  "var u = \"/api/dismiss\";",
+  "names /api/dismiss outside the RESEARCH_POSTS list"
+ ],
+ [
+  "a research path written in a comment of the client",
+  "api-client",
+  "// the undo goes to /api/restore",
+  "names /api/restore outside the RESEARCH_POSTS list"
+ ],
+ [
+  "researchPost kept in a variable in the client",
+  "api-client",
+  "var s = base.researchPost;",
+  "researchPost is used other than as its definition and its export"
+ ],
+ [
+  "the list check used a third time in the client",
+  "api-client",
+  "var ok = okResearchPost(\"/api/order\");",
+  "researchPost must check its path against the list"
+ ],
+ [
+  "researchPost in the first page",
+  "file:pages/overview.js",
+  "IDEV.Api.researchPost(\"/api/dismiss\", {index: 0});",
+  "names researchPost"
+ ],
+ [
+  "researchPost in a page comment",
+  "file:pages/overview.js",
+  "// researchPost is not for this page",
+  "names researchPost"
+ ],
+ [
+  "researchPost in the research page",
+  "file:pages/research.js",
+  "x.researchPost(p, b);",
+  "names researchPost"
+ ],
+ [
+  "researchPost in the practice page",
+  "file:pages/practice.js",
+  "x.researchPost(p, b);",
+  "names researchPost"
+ ],
+ [
+  "researchPost in app.js",
+  "file:app.js",
+  "Api.researchPost(\"/api/restore\", {index: 1});",
+  "names researchPost"
+ ],
+ [
+  "the list named in the overview",
+  "file:pages/overview.js",
+  "var a = RESEARCH_POSTS;",
+  "names RESEARCH_POSTS"
+ ],
+ [
+  "the body check named in a page",
+  "file:pages/research.js",
+  "var a = indexOfBody;",
+  "names indexOfBody"
+ ],
+ [
+  "the hiding route in the research page",
+  "file:pages/research.js",
+  "var u = \"/api/dismiss\";",
+  "names /api/dismiss"
+ ],
+ [
+  "the undo route in the research model",
+  "file:pages/research-model.js",
+  "var u = \"/api/restore\";",
+  "names /api/restore"
+ ],
+ [
+  "the hiding route in the tools model",
+  "file:pages/tools-model.js",
+  "var u = \"/api/dismiss\";",
+  "names /api/dismiss"
+ ],
+ [
+  "the hiding route in a page comment",
+  "file:pages/research.js",
+  "// POST /api/dismiss with the index",
+  "names /api/dismiss"
+ ],
+ [
+  "the undo route in app.js",
+  "file:app.js",
+  "var u = \"/api/restore\";",
+  "names /api/restore"
+ ],
+ [
+  "the hiding route in index.html",
+  "file:index.html",
+  "<!-- /api/dismiss -->",
+  "names /api/dismiss"
+ ],
+ [
+  "the size read in the research page",
+  "file:pages/research.js",
+  "var u = \"/api/size?ticker=\";",
+  "names /api/size outside the services"
+ ],
+ [
+  "the size read in the tools model",
+  "file:pages/tools-model.js",
+  "var u = \"/api/size\";",
+  "names /api/size outside the services"
+ ],
+ [
+  "the size read in a page comment",
+  "file:pages/research-stock.js",
+  "// the size comes from /api/size",
+  "names /api/size outside the services"
+ ],
+ [
+  "the costs read in the research model",
+  "file:pages/research-model.js",
+  "var u = \"/api/costs?amount=\";",
+  "names /api/costs outside the services"
+ ],
+ [
+  "the costs read in the practice page",
+  "file:pages/practice.js",
+  "var u = '/api/costs';",
+  "names /api/costs outside the services"
+ ],
+ [
+  "the size read in app.js",
+  "file:app.js",
+  "var u = \"/api/size\";",
+  "names /api/size outside the services"
+ ],
+ [
+  "the costs read in the address script",
+  "file:state/address.js",
+  "var u = \"/api/costs\";",
+  "names /api/costs outside the services"
+ ],
+ [
+  "the size read in index.html",
+  "file:index.html",
+  "<!-- /api/size -->",
+  "names /api/size outside the services"
+ ]
+]
