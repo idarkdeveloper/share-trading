@@ -200,7 +200,7 @@ def _settings(state_dir: Path) -> Settings:
                     groww_access_token=None, groww_api_key=None, groww_api_secret=None, groww_totp_secret=None, groww_live_orders=True,
                     groww_exchange="NSE", alpaca_key_id=None, alpaca_secret=None, alpaca_base_url="https://paper-api.alpaca.markets",
                     watch_investor="Sample Investor One", watch_source="deals", paper_starting_cash=START_CASH, auto_trade=True, resend_api_key=None,
-                    notify_email_to=None, notify_email_from="x <a@b.c>", notify_webhook_url=None, state_dir=state_dir)
+                    notify_email_to=None, notify_email_from="x <a@example.com>", notify_webhook_url=None, state_dir=state_dir)
     return dataclasses.replace(base, watch_investors=["Sample Investor One", "Sample Investor Two"], live_approval=True, ollama_model=MODEL, ask_rate_per_min=600)
 
 
