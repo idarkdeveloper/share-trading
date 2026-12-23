@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: planned 2026-12-23, after Part 2 was built and merged (PR #110). Tasks 1 to 4 built on 2026-12-23 (the plumbing; see "Found while building (Tasks 1 to 4)"). Tasks 5 to 7 built on 2026-12-23 (the search dialog, the answer panel, voice; see "Found while building (Tasks 5 to 7)"): built and checked in the sandbox, not yet looked at by the owner. Task 8 (the pictures, the folder, the roadmap) not started. The calls below are mine; the owner can change any of them before or during the build. Three of them are put to the owner as closed choices ("Open decisions for the owner"); the build of Tasks 1 to 5 does not depend on the answers, Tasks 6 to 8 do.
+Status: planned 2026-12-23, after Part 2 was built and merged (PR #110). Tasks 1 to 4 built on 2026-12-23 (the plumbing; see "Found while building (Tasks 1 to 4)"). Tasks 5 to 7 built on 2026-12-23 (the search dialog, the answer panel, voice; see "Found while building (Tasks 5 to 7)"): built and checked in the sandbox. Task 8 built on 2026-12-23 (the browser check `--stage9b3`, the pictures in `docs/design/rebuild/stage9b-3/`, the roadmap; see "Found while building (Task 8)"). All of Part 3 is built and not approved: the owner has not looked at it yet. The calls below are mine; the owner can change any of them before or during the build. Three of them are put to the owner as closed choices ("Open decisions for the owner"); the build of Tasks 1 to 5 does not depend on the answers, Tasks 6 to 8 do.
 
 **Goal:** the third of stage 9b's four parts (`2026-12-22-rebuild-9b-practice-side.md`): the header's search, the question box ("Ask") and voice. After it, the old page has nothing in this area that the new shell lacks, except what "What Part 3 does not do" lists.
 
@@ -169,9 +169,9 @@ What it means: "how is my portfolio" asked in Practice reports practice money; i
 
 **Files:** `tools/next_check.js` (`--stage9b3`), `tests/test_next_shots_guard.py`, new `tests/test_next_stage9b3_folder.py`, `docs/design/rebuild/stage9b-3/`, the roadmap.
 
-- [ ] Each state at 1440, 1024, 768 and 390: the dialog empty; page and share matches; "unavailable"; the second step; an answer with figures in Live and in Practice; a stock opened with "Not it?"; refused; unknown; the news; too many questions; switched off; no answer; the microphone notice, listening and blocked (with the stand-in, and the README says so); "Read aloud" offered and not offered.
-- [ ] A POST is answered only at the client's `ASK_POSTS` address, Live or under the practice prefix as the state says, with the exact body; the README gives the count for the whole run. No key in any picture or fixture.
-- [ ] README with what is checked, what was not seen in a browser and "Known limits"; nothing approved. The older stage checks still pass (stage 1's and stage 6's assumptions about the header button are updated by selector, as Part 2 did for stage 6).
+- [x] Each state at 1440, 1024, 768 and 390: the dialog empty; page and share matches; "unavailable"; the second step; an answer with figures in Live and in Practice; a stock opened with "Not it?"; refused; unknown; the news; too many questions; switched off; no answer; the microphone notice, listening and blocked (with the stand-in, and the README says so); "Read aloud" offered and not offered.
+- [x] A POST is answered only at the client's `ASK_POSTS` address, Live or under the practice prefix as the state says, with the exact body; the README gives the count for the whole run. No key in any picture or fixture.
+- [x] README with what is checked, what was not seen in a browser and "Known limits"; nothing approved. The older stage checks still pass (stage 1's and stage 6's assumptions about the header button are updated by selector, as Part 2 did for stage 6).
 - [ ] The owner looks at the pages before the roadmap says more than "Built".
 
 ## Found while building (Tasks 1 to 4)
@@ -251,6 +251,40 @@ Built on 2026-12-23. Nothing in `trading_agent/*.py` was changed. New files: `pa
 - An answer that opens a stock opens the stock drawer over the page: the panel (and its "Not it?" links) is behind the drawer's shade until the drawer is closed.
 - Voice pictures need stand-ins (`window.speechSynthesis` with one `localService: true` voice; `webkitSpeechRecognition` exists in headless Chromium but hears nothing).
 - The dialog is a top-layer `<dialog>`; its parts carry `data-pal` names (`input`, `list`, `note`, `mic`, `mic-say`, `mic-notice`, `no-mic`, `one`, `two`, `back`, `stop`, `close`); the panel's buttons carry `data-ask` (`read`, `close`) and its root `data-state` (`waiting`, `answer`, `error`, `note`) and `data-account`.
+
+## Found while building (Task 8)
+
+Built on 2026-12-23. Nothing in `trading_agent/*.py` was changed. New: the `--stage9b3` mode of `tools/next_check.js`, `docs/design/rebuild/stage9b-3/` (64 pictures and a README), `tests/test_next_stage9b3_folder.py`.
+
+**One fault found by the pictures, and fixed**
+
+- **At 390 px the dialog's bottom edge was cut off when eight shares were listed.** Its greatest height was the window less 24 px, but it starts 8% of the window down, so at 390 by 844 it ended 16 px below the window and that part could not be scrolled to. `styles/layout.css` now takes the top margin off the greatest height (`max-height: calc(100vh - max(12px, 8vh) - 12px)`). The test that pins that rule (`tests/test_next_ask_page_safety.py`) was updated to the new text. This is the only change to the dashboard's source in Task 8.
+
+**Done differently from the plan**
+
+- **Every state is checked at the four widths; not every state is pictured at all four.** The eight main screens are (the dialog, share matches, a share's links, a stock opened, the Live and Practice answers, the news, "Read aloud"); the other sixteen are pictured at 1440 and 390. 64 pictures, about 2.5 MB. Seven more states are checked with no picture (the README names them).
+- **"No answer" is a question the tool drops at once**, not a real 45-second wait at four widths. The page says the same sentence for both.
+- **The check never starts the browser's own recogniser.** Every state gets stand-ins for both speech interfaces before the page's scripts run (one new line in the tool's shared page opener, `st.before`). So "no on-device voice" in the pictures is the stand-in's empty list, not headless Chromium's own.
+- **"Position size" from the search is followed in the browser** (the tool on AI research is filled, the parameter leaves the address, nothing is asked). "Practice buy" and "Open stock page" are checked by their addresses only: Part 2's check follows the first, and the `stock_opened` state arrives at the second by an answer.
+- **The four older modes needed no change.** `node tools/next_check.js`, `--stage6`, `--stage9b` and `--stage9b2` passed as they were after Tasks 5 to 7.
+
+**Pinned lists that changed**
+
+- `tests/test_next_shots_guard.py`: the map of mode to folder gained `--stage9b3`; nineteen more refused combinations; each real picture run of an older stage now also proves `stage9b-3` byte-identical; two new tests (what part 3 clears, and a real narrow part 3 run).
+- `tests/test_next_screener.py`: the list of `*_ONLY` switches gained `STAGE9B3_ONLY` (a narrowed run prints PARTIAL RUN and exits 3).
+- `tests/test_next_ask_page_safety.py`: the dialog's CSS rule, as above.
+- `tests/test_next_stage9b2_folder.py`: the part of the tool it reads as "Part 2's block" now ends where Part 3's block starts (it ended at `main`).
+
+**Seen in the pictures and left as it is**
+
+- The Practice answer's equity (₹99,985) and the Overview tiles under it (₹1,02,204.77) differ: two fixture files. A real engine gives one figure.
+- "No match" can stand beside an "Ask: …" row. "RE as typed" is offered for any text shaped like a stock code that matched no share.
+- An answer that opens a stock is behind the drawer's shade until the drawer is closed.
+
+**Not verified**
+
+- A real microphone, a real speech service, real voices, other browsers, a screen reader, a real local model, real news, a real Groww account (the README's "Not shown and not checked").
+- The owner has not looked at any of it.
 
 ## Risks, and what cannot be checked in the sandbox
 

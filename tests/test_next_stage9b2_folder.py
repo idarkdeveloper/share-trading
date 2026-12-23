@@ -21,7 +21,7 @@ def _tool() -> str:
 
 def _block() -> str:
     text = _tool()
-    return text[text.index("// ===================== Stage 9b, part 2"):text.index("async function main() {")]
+    return text[text.index("// ===================== Stage 9b, part 2"):text.index("// ===================== Stage 9b, part 3")]   # (part 3's block follows part 2's in the tool)
 
 
 def test_the_table_here_is_the_one_the_check_uses():

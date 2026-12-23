@@ -196,7 +196,7 @@ def test_the_page_holds_the_button_the_answer_place_and_the_three_scripts_and_th
     for rule in (r"\.pal-btn, \.pal-stop, \.ask-btn \{ min-height: 44px; min-width: 44px;", r"\.pal-input \{[^}]*min-height: 44px", r"\.pal-row \{[^}]*min-height: 44px", r"\.pal-action \{[^}]*min-height: 44px",
                  r"\.ask-link, \.ask-headline \{[^}]*min-height: 44px; min-width: 44px"):
         assert re.search(rule, bare), rule
-    assert re.search(r"\.pal-dialog \{ width: min\(640px, calc\(100vw - 24px\)\); max-width: 100%; max-height: calc\(100vh - 24px\);[^}]*overflow-y: auto", bare), "at a narrow width the dialog fills the window and scrolls down, never sideways"
+    assert re.search(r"\.pal-dialog \{ width: min\(640px, calc\(100vw - 24px\)\); max-width: 100%; max-height: calc\(100vh - max\(12px, 8vh\) - 12px\); margin-top: max\(12px, 8vh\);[^}]*overflow-y: auto", bare), "at a narrow width the dialog fills the window and scrolls down, never sideways"
     assert re.search(r"\.pal-dialog::backdrop \{ background: var\(--ground\)", bare) and ".pal-dialog [hidden] { display: none; }" in bare
     assert re.search(r'\.pal-row\[aria-selected="true"\] \{[^}]*border-color: var\(--accent\)[^}]*box-shadow: inset 3px 0 0 var\(--accent\)[^}]*font-weight: 600', bare), "the marked row: an outline, a bar and bold, not a colour alone"
     assert re.search(r'\.pal-mic\[aria-pressed="true"\] \{[^}]*box-shadow', bare)

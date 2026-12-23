@@ -110,7 +110,7 @@ main { min-width: 0; max-width: 100%; }
 
 /* ---- the search dialog (pages/palette.js): one box in a real dialog, opened by the header's button or Ctrl K. Every row, link and button is 44 px high or more; the marked row
    carries a bar and an outline, not a colour alone; at a narrow width the dialog fills the window and nothing scrolls sideways. ---- */
-.pal-dialog { width: min(640px, calc(100vw - 24px)); max-width: 100%; max-height: calc(100vh - 24px); margin-top: max(12px, 8vh); padding: 0; overflow-y: auto; color: var(--text); font-size: 13px; }
+.pal-dialog { width: min(640px, calc(100vw - 24px)); max-width: 100%; max-height: calc(100vh - max(12px, 8vh) - 12px); margin-top: max(12px, 8vh); padding: 0; overflow-y: auto; color: var(--text); font-size: 13px; }
 .pal-dialog::backdrop { background: var(--ground); opacity: 0.75; }
 .pal-dialog [hidden] { display: none; }
 .pal-box { display: flex; flex-direction: column; gap: 10px; padding: 16px; min-width: 0; }
