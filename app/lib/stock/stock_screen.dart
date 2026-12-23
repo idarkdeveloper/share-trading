@@ -18,6 +18,7 @@ import '../widgets/watch_star.dart';
 import 'chart_html.dart';
 import 'lw_chart.dart';
 import 'price_chart.dart';
+import 'stock_events.dart';
 import 'stock_math.dart';
 import 'stock_position.dart';
 import 'stock_research.dart';
@@ -186,7 +187,7 @@ class _StockScreenState extends State<StockScreen>
                             Expanded(
                               flex: 3,
                               child: FigureText(
-                                price == null ? null : formatInr(price),
+                                price == null ? null : _priceText(price),
                                 size: 34,
                                 bold: true,
                               ),
@@ -194,14 +195,12 @@ class _StockScreenState extends State<StockScreen>
                             const SizedBox(width: 8),
                             Expanded(
                               flex: 2,
-                              child: FigureText(
-                                change.tone == Tone.none
-                                    ? change.text
-                                    : '${change.text} ${moveDay(d, sv.now())}',
-                                size: 16,
-                                bold: true,
-                                color: toneColor(change.tone),
-                                align: Alignment.centerRight,
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: _changePill(
+                                  change,
+                                  moveDay(d, sv.now()),
+                                ),
                               ),
                             ),
                           ],
@@ -262,6 +261,53 @@ class _StockScreenState extends State<StockScreen>
             ),
           );
         },
+      ),
+    );
+  }
+
+  /// The headline price always shows its paise, so it does not change width as it ticks.
+  String _priceText(num price) {
+    final t = formatInr(price);
+    return t.contains('.') ? t : '$t.00';
+  }
+
+  /// The change and, beneath it, the day it is for. The arrow and the sign say which way; the tint only helps.
+  Widget _changePill(({String text, Tone tone}) change, String day) {
+    final c = toneColor(change.tone);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  change.text,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: c,
+                    fontFeatures: tabular,
+                  ),
+                ),
+              ),
+            ),
+            if (change.tone != Tone.none)
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(day, style: TextStyle(fontSize: 12, color: c)),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -767,13 +813,16 @@ class _StockScreenState extends State<StockScreen>
   List<Widget> _events(Json d) {
     final deals = rowsAt(d, 'deals');
     return [
-      ...announcementWidgets(d),
+      if (d.containsKey('announcements')) ...[
+        Announcements(rowsAt(d, 'announcements')),
+        const SizedBox(height: 10),
+      ],
       const Padding(
-        padding: EdgeInsets.fromLTRB(4, 0, 4, 8),
+        padding: EdgeInsets.only(bottom: 8),
         child: Text(
           'Deals for this share',
           style: TextStyle(
-            fontSize: 18,
+            fontSize: 20,
             fontWeight: FontWeight.w700,
             color: Tokens.text,
           ),

@@ -6,7 +6,6 @@ import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../widgets/allocation_bar.dart';
 import '../widgets/figure_text.dart' show toneColor;
-import '../widgets/on_card.dart';
 
 /// The research parts of the stock page: the day's range, fundamentals, results, the business, who owns it, momentum,
 /// trend strength and exchange announcements. Every figure comes from the stock feed as the server read it; a figure the
@@ -837,59 +836,6 @@ class TrendCard extends StatelessWidget {
       ),
     ]);
   }
-}
-
-// ───────────────────────────── Announcements ─────────────────────────────
-
-/// The share's latest exchange announcements: when, what kind, and the text. No file links.
-List<Widget> announcementWidgets(Json d) {
-  if (!d.containsKey('announcements')) return const [];
-  final rows = rowsAt(d, 'announcements');
-  return [
-    const Padding(
-      padding: EdgeInsets.fromLTRB(4, 0, 4, 8),
-      child: Text('Exchange announcements', style: _title),
-    ),
-    if (rows.isEmpty)
-      const Padding(
-        padding: EdgeInsets.fromLTRB(4, 0, 4, 12),
-        child: Text(
-          'No recent announcements were read for this share.',
-          style: TextStyle(fontSize: 14, color: Tokens.muted),
-        ),
-      ),
-    for (final a in rows)
-      Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: OnCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                [
-                  strAt(a, 'at'),
-                  strAt(a, 'category'),
-                ].whereType<String>().where((s) => s.isNotEmpty).join(' · '),
-                style: const TextStyle(fontSize: 12, color: Tokens.muted),
-              ),
-              if ((strAt(a, 'text') ?? '').isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    strAt(a, 'text')!,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      height: 1.35,
-                      color: Tokens.text,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    const SizedBox(height: 8),
-  ];
 }
 
 /// Where the prices and company figures come from, when the feed says.

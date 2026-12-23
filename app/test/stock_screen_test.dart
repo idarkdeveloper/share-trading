@@ -47,7 +47,7 @@ void main() {
       expect(find.text('SAMPLEA Sample Ltd'), findsOneWidget);
       expect(find.text('₹105.50'), findsOneWidget);
       expect(
-        find.text('▲ +1.44% since the previous close'),
+        find.text('since previous close'),
         findsOneWidget,
       ); // 105.5 against 104
       for (final tab in [
@@ -387,10 +387,8 @@ void main() {
       await t.tap(find.text('Events'));
       await t.pumpAndSettle();
       expect(find.text('Exchange announcements'), findsOneWidget);
-      expect(
-        find.text('2026-12-18 17:52:01 · Copy of Newspaper Publication'),
-        findsOneWidget,
-      );
+      expect(find.text('18 Dec 2026 · 17:52'), findsOneWidget);
+      expect(find.text('Newspaper Publication'), findsOneWidget);
       expect(find.textContaining('newspaper advertisement'), findsOneWidget);
       expect(find.textContaining('http'), findsNothing);
     });

@@ -229,7 +229,11 @@ class StopButton extends StatelessWidget {
   const StopButton({super.key});
   @override
   Widget build(BuildContext context) =>
-      StopChip(onTap: () => showStopSheet(context));
+      // an app bar makes its actions as tall as itself: centred, the pill keeps its own height
+      Center(
+        widthFactor: 1,
+        child: StopChip(onTap: () => showStopSheet(context)),
+      );
 }
 
 class StopChip extends StatelessWidget {
@@ -248,27 +252,31 @@ class StopChip extends StatelessWidget {
             minWidth: Tokens.minTouch,
             minHeight: Tokens.minTouch,
           ),
-          alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
             color: Tokens.glassDense,
             border: Border.all(color: Tokens.loss),
             borderRadius: BorderRadius.circular(999),
           ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.stop_circle_outlined, size: 18, color: Tokens.loss),
-              SizedBox(width: 6),
-              Text(
-                'Stop',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: Tokens.loss,
+          // centred but no larger than it needs: a tall bar must not stretch it
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.stop_circle_outlined, size: 18, color: Tokens.loss),
+                SizedBox(width: 6),
+                Text(
+                  'Stop',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: Tokens.loss,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
