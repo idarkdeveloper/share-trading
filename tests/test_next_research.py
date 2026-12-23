@@ -188,3 +188,110 @@ def test_the_stock_drawer_and_lookup_are_wired_and_read_only():
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", css), "fills come from the tokens"
     stock = (NEXT / "pages" / "research-stock.js").read_text(encoding="utf-8")
     assert stock.count("Research.lookup(") == 1   # the look-up is sent from one place only: the explicit submit
+
+
+# ---- stage 9b, part 2: dismiss and restore, the position size and the trade cost -------------------------------------------------------
+SENDS = HERE / "fixtures" / "next" / "research-sends.json"
+
+
+def _sends():
+    return json.loads(SENDS.read_text(encoding="utf-8"))
+
+
+def test_the_research_sends_fixture_is_what_the_engine_builds(tmp_path):
+    """Rebuilt by sending the same requests to the real handler over a real App on invented input, to the last digit. The build itself fails on any Groww client, any broker
+    or notifier the engine tries to make and any connection that leaves this machine."""
+    from tests import next_research_sends_answers as built
+    assert_same(_sends(), built.build(tmp_path))
+
+
+def test_the_research_sends_builder_asks_the_live_address_and_guards_itself():
+    src = (HERE / "next_research_sends_answers.py").read_text(encoding="utf-8")
+    assert not re.search(r"""broker\s*=\s*["']groww|groww_live_orders\s*=\s*True|use_groww|build_deps|requests\.|urlopen""", src)
+    for wire in ('boom("groww.GrowwBroker")', 'boom("runner.make_broker")', 'boom("ui.make_broker")', "with guarded()", "assert_no_trips()"):
+        assert wire in src, wire
+    code = "\n".join(line.split("#")[0] for line in src.splitlines())
+    assert '"/demo' not in code, "every answer is asked of the Live address, as the shell asks it"
+    assert sorted(set(re.findall(r'(?:post|get)\("(/api/[a-z]+)', code))) == ["/api/costs", "/api/dismiss", "/api/restore", "/api/size"]
+
+
+def test_the_research_sends_fixture_shapes_are_the_engines_shapes():
+    import inspect
+    from trading_agent import costs, risk, ui
+    from trading_agent.state import State
+    from tests import next_research_sends_answers as built
+    fx = _sends()
+    assert set(fx) == {"state", "state_dismissed", "state_restored", "dismiss_ok", "dismiss_again", "restore_ok", "restore_not_dismissed", "dismiss_bad_index", "restore_bad_index",
+                       "dismiss_no_index", "size_ok", "size_zero", "size_will_not", "size_unknown", "size_no_ticker", "costs_ok", "costs_small", "costs_zero", "costs_not_a_number"}
+    # the two sends: the engine answers {"ok": true} or {"ok": false} and nothing else; a body with no index is the handler's 400
+    post = inspect.getsource(ui.make_handler)
+    assert 'self._json({"ok": app.dismiss(int(body["index"]))})' in post and 'self._json({"ok": app.restore(int(body["index"]))})' in post
+    assert fx["dismiss_ok"] == fx["dismiss_again"] == fx["restore_ok"] == {"ok": True}
+    assert fx["restore_not_dismissed"] == fx["dismiss_bad_index"] == fx["restore_bad_index"] == {"ok": False}
+    assert fx["dismiss_no_index"] == {"__error": {"status": 400, "message": "'index'"}}
+    # the three states: the Live page's, with every recommendation numbered by the engine, newest first; a dismiss changes one mark and a restore takes it away again
+    snapshot = inspect.getsource(ui.App.snapshot)
+    for name in ("state", "state_dismissed", "state_restored"):
+        st = fx[name]
+        assert set(st) == set(built.STATE_KEEP) and set(st["settings"]) == set(built.SETTINGS_KEEP) and all(f'"{k}":' in snapshot for k in built.STATE_KEEP + built.SETTINGS_KEEP), name
+        assert st["page"] == "live" and st["live_orders"] is False and st["settings"]["mode"] == "recommend" and st["account"]["paper"] is True, name
+        assert [r["index"] for r in st["recommendations"]] == list(range(len(built.RECS) - 1, -1, -1)), name
+        for r in st["recommendations"]:
+            stored = built.RECS[r["index"]]
+            assert {k: v for k, v in r.items() if k not in ("index", "dismissed")} == stored and set(r) - set(stored) <= {"index", "dismissed"}, (name, r["index"])
+    marks = {name: {r["index"] for r in fx[name]["recommendations"] if r.get("dismissed") is True} for name in ("state", "state_dismissed", "state_restored")}
+    assert marks == {"state": {built.DISMISSED}, "state_dismissed": {built.DISMISSED, built.TO_DISMISS}, "state_restored": {built.DISMISSED}}
+    assert all("dismissed" not in r or r["dismissed"] is True for name in marks for r in fx[name]["recommendations"]), "the engine writes the mark as true and removes the key on a restore"
+    assert fx["state_restored"] == fx["state"]
+    assert "recs[index][\"dismissed\"] = True" in inspect.getsource(State.dismiss_recommendation) and 'recs[index].pop("dismissed", None)' in inspect.getsource(State.restore_recommendation)
+    kinds = {(r["action"], r["suggested_notional_usd"] > 0, r.get("dismissed") is True) for r in fx["state"]["recommendations"]}
+    assert {("buy", True, False), ("sell", True, False), ("buy", False, False), ("sell", False, False), ("buy", True, True), ("watch", False, False)} <= kinds
+    # the size: risk.position_size plus what App.size_quote adds; the round-trip cost is costs.cost_quote_for
+    sized = set(risk.position_size(100000.0, 250.0, 6.0)) | {"ticker", "equity", "name"}
+    quote = costs.cost_quote_for("in", 1000.0)
+    assert set(fx["size_ok"]) == sized | {"round_trip_cost"} and set(fx["size_ok"]["round_trip_cost"]) == set(quote) and fx["size_ok"]["qty"] > 0
+    assert set(fx["size_zero"]) == sized and fx["size_zero"]["qty"] == 0 and fx["size_zero"]["notional"] == 0.0 and "reason" not in fx["size_zero"], "no shares, and no reason: the price is above the cap"
+    assert set(fx["size_will_not"]) == set(risk.position_size(100000.0, 0.0, None)) | {"ticker", "equity", "name"} == {"qty", "notional", "reason", "ticker", "equity", "name"}
+    assert fx["size_will_not"]["reason"] == risk.position_size(100000.0, 0.0, None)["reason"] == "no price or equity" and fx["size_will_not"]["qty"] == 0
+    assert fx["size_unknown"]["__error"]["status"] == 400 and built.UNKNOWN in fx["size_unknown"]["__error"]["message"]
+    assert fx["size_no_ticker"] == {"__error": {"status": 400, "message": "ticker required"}} and 'raise ValueError("ticker required")' in post
+    # the trade cost
+    assert set(fx["costs_ok"]) == set(fx["costs_small"]) == set(quote) and fx["costs_ok"]["model"] == "india_delivery" and fx["costs_ok"]["amount"] == 25000.0
+    breakdown = set(costs.cost_model_for("in").breakdown("buy", 1000.0))
+    assert set(fx["costs_ok"]["buy"]) == set(fx["costs_ok"]["sell"]) == breakdown and {"charges", "slippage", "total"} <= breakdown
+    assert fx["costs_zero"] == {"__error": {"status": 400, "message": "amount must be positive"}} and 'raise ValueError("amount must be positive")' in inspect.getsource(costs.cost_quote_for)
+    assert fx["costs_not_a_number"]["__error"]["status"] == 400
+
+
+@pytest.mark.parametrize("tz", ["America/New_York", "Asia/Kolkata"])
+def test_the_part_2_models_in_node_harness(tz):
+    """Task 4: the dismiss, restore and paper-button parts of the research model and the whole tools model (position size, trade cost, the hand-offs), on the fixtures above.
+    No browser, no DOM, no network. (tests/test_next_date_independence.py runs the same harness with the date moved to 2031.)"""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    r = subprocess.run([node, str(HERE / "next_tools_harness.js")], capture_output=True, text=True, encoding="utf-8", env={**os.environ, "TZ": tz})
+    assert r.returncode == 0, r.stderr + r.stdout
+    out = json.loads(r.stdout)
+    assert out["failures"] == [], out["failures"]
+    assert out["n"] >= 25
+
+
+def test_the_tools_model_is_loaded_once_before_the_pages_that_will_use_it_and_names_no_address():
+    html = (NEXT / "index.html").read_text(encoding="utf-8")
+    assert html.count('src="/next/static/pages/tools-model.js"') == 1
+    at = html.index
+    assert at("components/format.js") < at("state/address.js") < at("pages/practice-model.js") < at("pages/tools-model.js") < at("pages/practice.js") < at("pages/research-model.js") < at("pages/research.js")
+    model = (NEXT / "pages" / "tools-model.js").read_text(encoding="utf-8")
+    assert model.count("//#region registration") == 1 and model.count("//#endregion registration") == 1 and 'publish("ToolsModel", Object.freeze({' in model
+    for banned in ("/api/", "/demo", "fetch(", "XMLHttpRequest", "localStorage", "sessionStorage", "document.cookie", "eval(", "new Function", "new Date", "Date.now", "Paper trading only"):
+        assert banned not in model, banned
+    # the sentences of part 2 are written once each, in the two models
+    research = (NEXT / "pages" / "research-model.js").read_text(encoding="utf-8")
+    for words in ('"Hides it in Live and Practice."', '"The list changed. It has been read again."', '"Not changed: the list had moved."', '"Not known: the list is being read again."', '"Restored."'):
+        assert research.count(words) == 1, words
+    for words in ('"Sized on the practice account"', '"Sized on the real Groww account"', '"Use in paper order"', '"Practice buy"', '"Practice sell"'):
+        assert model.count(words) == 1, words
+    texts = {f.relative_to(NEXT).as_posix(): f.read_text(encoding="utf-8") for f in NEXT.rglob("*.js")}
+    assert sorted(k for k, t in texts.items() if re.search(r"(?<![A-Za-z])ToolsModel\b", t)) == ["pages/tools-model.js"], "no page uses it yet: the pages are the later tasks"
+

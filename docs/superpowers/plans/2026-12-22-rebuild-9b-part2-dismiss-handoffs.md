@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: planned 2026-12-22, after Part 1 was built and merged (PR #108). Not started. The calls below are mine; the owner can change any of them before or during the build.
+Status: planned 2026-12-22, after Part 1 was built and merged (PR #108). Tasks 1 to 4 are built (the client, the engine boundary test, the fixtures, the models); Tasks 5 to 9 (everything a person sees) are not started. The calls below are mine; the owner can change any of them before or during the build.
 
 **Goal:** the second of stage 9b's four parts (`2026-12-22-rebuild-9b-practice-side.md`): the things on today's dashboard that sit between research and the practice order. After it, the old page has nothing in this area that the new shell lacks.
 
@@ -28,6 +28,17 @@ Status: planned 2026-12-22, after Part 1 was built and merged (PR #108). Not sta
 - **Hand-offs** only fill the form: the stock page's Practice buy and Practice sell, a position-size result's "Use in paper order", and address parameters (`?buy=`, `?sell=`). None of them sends an order. On the Live page they move the browser to the Demo page.
 - **Position size** (`GET /api/size?ticker=`) sizes on the account behind the address: on the Live address with real orders on, that is the real Groww account (a read; it can build the Groww connection). **Trade cost** (`GET /api/costs?amount=`) is the same on both.
 
+## Found while building (Tasks 1 to 4, 2026-12-22)
+
+- **Tasks 1 to 4 are built; nothing is drawn yet.** `RESEARCH_POSTS` and `researchPost` in the client; `dismiss`, `restore`, `size` and `costs` in `services/research-service.js`; both source scans with 78 cases (`tests/research_scan_cases.json`) and 48 edits of the client (`tests/research_scan_edits.json`); `tests/test_next_research_sends_safety.py` (16 tests on the real handler with real orders on); `tests/fixtures/next/research-sends.json` from `tests/next_research_sends_answers.py`; the model parts in `pages/research-model.js` and the new `pages/tools-model.js`, 25 harness checks (`tests/next_tools_harness.js`). No page uses any of it until Tasks 5 to 8.
+- **A dismiss does not leave "every other byte the same".** `State.save` rewrites the whole of `state.json` (the same content, in the engine's own layout) and keeps the file it replaced as `state.json.bak`. What is true, and tested: the parsed file differs in the `dismissed` mark of that one recommendation and in nothing else, and the bytes are exactly the engine's own writing of that state. A dismiss sets `"dismissed": true`; a restore removes the key.
+- **The engine takes more than a whole number.** The handler runs Python's `int()` over the index, so `"1"`, `1.9` and `true` all name recommendation 1. `null`, a list or an object answers HTTP 500 (not 400); no index, or text that is not a number, answers 400. A second dismiss of the same recommendation answers `ok: true`; a restore of one that is not dismissed answers `ok: false`. The client sends only `{"index": <a whole number from 0 up>}`, built from the number itself.
+- **The position size has three kinds of "no".** With no price the engine answers 200 with `qty: 0` and its `reason` ("no price or equity"). When the price is above the most it puts in one stock it answers 200 with `qty: 0`, its `basis` and no reason: the model says "The engine sized no shares." A stock it has no price for is a 400 with its words ("No price known for … yet").
+- **The index hazard is real and is recorded as a test:** with 500 stored, one more recommendation makes the same number name the next recommendation, and the engine answers `ok: true` for the wrong one.
+- **The paper button asks two things of the practice state, not one:** the engine marks the account as paper (`account.paper`) and names its local paper broker (`settings.broker`, the test today's page and the practice portfolio's Close use). It also needs the state to be the practice side's own (`page: "demo"`), so a Live state never produces a button.
+- **"Sized on" in the Live view** reads `settings.mode` of the Live state: "live" is the real Groww account; "paper" or "recommend" is the practice account (with real orders off the Live address has no other account); anything else, or a state that is not the Live page's, reads "which account that is could not be read".
+- **Only services may name the two reads.** `/api/size` and `/api/costs` are refused by the scans in every file outside `services/`.
+
 ## Calls made
 
 **P1. One list, one address.** Dismiss and Restore always go to the Live address, in both views, through a fifth frozen list in `api-client.js` (`RESEARCH_POSTS`: the two paths) and a `researchPost` method that can form nothing else. In the Practice view the card says the list is shared: "Hides it in Live and Practice."
@@ -48,30 +59,30 @@ Status: planned 2026-12-22, after Part 1 was built and merged (PR #108). Not sta
 
 **Files:** `services/api-client.js`, `services/research-service.js`, `services/practice-service.js`, both source scans (`tests/test_next_shell.py`, `tests/next_shell_harness.js`), the scan cases.
 
-- [ ] `RESEARCH_POSTS` (frozen: `/api/dismiss`, `/api/restore`) and `researchPost(path, body)`; it refuses any other path, any practice path, and any body whose `index` is not a whole number from 0 up.
-- [ ] `ResearchService.dismiss(index)`, `.restore(index)`, `.size(ticker)` (Live address), `.costs(amount)`; `PracticeService.size` exists already.
-- [ ] Scan cases: neither new method can reach a settings, practice or order address; no page file names a route.
+- [x] `RESEARCH_POSTS` (frozen: `/api/dismiss`, `/api/restore`) and `researchPost(path, body)`; it refuses any other path, any practice path, and any body whose `index` is not a whole number from 0 up.
+- [x] `ResearchService.dismiss(index)`, `.restore(index)`, `.size(ticker)` (Live address), `.costs(amount)`; `PracticeService.size` exists already.
+- [x] Scan cases: neither new method can reach a settings, practice or order address; no page file names a route.
 
 ### Task 2: The engine boundary test
 
 **Files:** new `tests/test_next_research_sends_safety.py`.
 
-- [ ] On the real handler with real orders on and a stand-in broker whose order methods raise: dismiss and restore change only the `dismissed` flag of one recommendation in `state.json` (every other byte the same); a bad index answers `{ok: false}` and changes nothing; neither is refused under the kill switch; neither places, cancels or reads an order.
-- [ ] `/api/size` and `/api/costs` on both addresses place nothing and write nothing.
+- [x] On the real handler with real orders on and a stand-in broker whose order methods raise: dismiss and restore change only the `dismissed` flag of one recommendation in `state.json` (every other byte the same); a bad index answers `{ok: false}` and changes nothing; neither is refused under the kill switch; neither places, cancels or reads an order.
+- [x] `/api/size` and `/api/costs` on both addresses place nothing and write nothing.
 
 ### Task 3: Fixtures
 
 **Files:** `tests/next_research_answers.py` (or the existing builder for the research fixtures), `tests/fixtures/next/`.
 
-- [ ] Built by the engine's own code: dismiss ok, restore ok, bad index; size (a result, "will not size" with its reason, an unknown stock); costs.
+- [x] Built by the engine's own code: dismiss ok, restore ok, bad index; size (a result, "will not size" with its reason, an unknown stock); costs.
 
 ### Task 4: The models
 
 **Files:** `pages/research-model.js`, new `pages/tools-model.js`, their harness and test files.
 
-- [ ] Dismiss and Restore: the "same recommendation?" check (P2), the outcome sentences, the shared-list sentence.
-- [ ] Paper button: when it is offered and its label, from the engine's own fields; the order body.
-- [ ] Size and cost: words for each answer; nothing is worked out in the page. The hand-off address for a stock and a share count.
+- [x] Dismiss and Restore: the "same recommendation?" check (P2), the outcome sentences, the shared-list sentence.
+- [x] Paper button: when it is offered and its label, from the engine's own fields; the order body.
+- [x] Size and cost: words for each answer; nothing is worked out in the page. The hand-off address for a stock and a share count.
 
 ### Task 5: Dismiss and Restore on the page
 

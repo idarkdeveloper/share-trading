@@ -447,3 +447,24 @@ order ids are counted from a fixed start. The build fails on any Groww client, a
 What the engine does not supply (so the practice portfolio shows "Not available" and says so): an invested total, a "value now" total and a profit-or-loss total of the open positions,
 a position's invested amount, and a total of the stop-loss sales. Today's page works each of these out in the browser. The account total, the cash and the since-start figure are the
 engine's own (`account.equity`, `account.cash`, `performance.pnl`, `performance.pnl_pct`), and so are each position's value and profit or loss (`market_value`, `unrealized_pl`).
+
+## `research-sends.json` (stage 9b, part 2: dismiss and restore, the position size, the trade cost)
+
+Read from the real engine over fakes (`tests/next_research_sends_answers.py`; rebuilt on purpose with `python -m tests.next_research_sends_answers`). Every entry is ONE request
+through the real server handler on 127.0.0.1, sent to the Live address (`/api/...`), as the new shell sends it. The world is the practice builder's (`World` in
+`tests/next_practice_answers.py`: a local practice account, invented prices and bars, invented company names, a hand-set clock, Tue 15 Dec 2026, 11:00 IST). The Live app of that
+world has no Groww key and real orders off, so its account is the practice account and the size answers are sized on it. The recommendations are stored by the engine's own
+`State.record_recommendation` (each with its time passed in) and one is dismissed by `State.dismiss_recommendation`. The build fails on any Groww client, any broker or notifier
+the engine tries to make, and any connection that leaves the machine. `tests/test_next_research.py` rebuilds the file and compares it to the last digit, and checks every key set
+against the engine again (`risk.position_size`, `costs.cost_quote_for`, the handler's own lines).
+
+- `state`, `state_dismissed`, `state_restored`: `GET /api/state` cut to `now`, `page`, `halt`, `live_orders`, `settings` (a subset), `account`, `recommendations`, before anything,
+  after the dismiss of number 1 and after its restore. Six recommendations, newest first, each with the engine's `index`: a buy and a sell with a suggested amount, a buy and a sell
+  without one (`suggested_notional_usd` 0.0, as the agent's tool stores it), a buy with an amount that was dismissed earlier, and a watch note. (The general note on `PORTFOLIO` is
+  in `research.json`.)
+- `dismiss_ok`, `dismiss_again`, `restore_ok`: `{"ok": true}`. `restore_not_dismissed`, `dismiss_bad_index`, `restore_bad_index`: `{"ok": false}`, with HTTP 200.
+  `dismiss_no_index`: the handler's 400 for a body with no index, in the `__error` form.
+- `size_ok`: `GET /api/size?ticker=` (`App.size_quote`: `risk.position_size` plus `ticker`, `equity`, `name` and `round_trip_cost`). `size_zero`: no shares and no reason (the price
+  is above the most the engine puts in one stock). `size_will_not`: no shares, with the engine's `reason` (no price). `size_unknown`: a stock code it has no price for, the
+  handler's 400. `size_no_ticker`: its 400 for no stock code.
+- `costs_ok`, `costs_small`: `GET /api/costs?amount=` (`costs.cost_quote_for`), every line of the buy and the sell breakdown. `costs_zero`, `costs_not_a_number`: its 400s.
