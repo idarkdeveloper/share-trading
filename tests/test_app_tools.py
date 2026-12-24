@@ -28,10 +28,11 @@ class Prices:
 
 @pytest.fixture
 def india(settings, monkeypatch):
-    """Settings as the server has them: Groww linked and live orders on. The tools must drop both."""
+    """Like the server's: a linked broker (a made-up one, see test_no_groww_broker_in_tests), a login and live orders on. The
+    tools must drop all three."""
     monkeypatch.setattr(runner, "free_prices", lambda s: Prices())
     monkeypatch.setattr(runner, "make_groww", lambda *a, **k: pytest.fail("a practice tool reached Groww"))
-    s = dataclasses.replace(settings, market="in", broker="groww", groww_access_token="tok", groww_live_orders=True)
+    s = dataclasses.replace(settings, market="in", broker="linked", groww_access_token="tok", groww_live_orders=True)
     s.state_dir.mkdir(parents=True, exist_ok=True)
     return s
 
