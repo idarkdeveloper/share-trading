@@ -32,6 +32,11 @@ const OWN_PAGES = new Set(App.DESTINATIONS.map((d) => d.id));
 // an address of this shell and nothing else: "#<one of the eight>" with at most the parameters this part writes
 const ownAddress = (h) => { const a = Address.parse(h); return typeof h === "string" && h.charAt(0) === "#" && OWN_PAGES.has(a.page) && Address.build(a.page, a.params) === h && Object.keys(a.params).every((k) => ["stock", "size", "account", "buy"].includes(k)); };
 
+check("foreign: the model's rule for a US, UK or Japan code is the shell's one rule (components/markets.js), and the file keeps no pattern of its own", () => {
+  const Markets = require("../trading_agent/ui/next/components/markets.js");
+  for (const s of ["SAMPLEUS.US", "SAMPLE.L", "7203.T", "SAMPLE-A", "US", ".US", "SAMPLE.BO", "", null, undefined, 5]) assert.strictEqual(M.isForeign(s), Markets.of(s) !== null, String(s));
+  assert.ok(!/US\|L\|T/.test(require("fs").readFileSync(require("path").join(__dirname, "../trading_agent/ui/next/pages/ask-model.js"), "utf8")));
+});
 check("fixture: invented names only, and every kind of answer the model has to word is there", () => {
   for (const k of ["stock", "stock_one", "stock_checklist", "stock_foreign", "stock_as_typed", "chart", "size", "page_details", "page_chart", "page_size", "page_news", "tabs", "tab_practice_word", "tabs_by_model",
     "health", "portfolio_live", "portfolio_practice", "portfolio_live_open", "portfolio_practice_open", "portfolio_today_live", "portfolio_today_practice", "portfolio_movers_live", "portfolio_cash_live",
@@ -131,6 +136,13 @@ check("search: over 300 characters there is no Ask row, and the note says how lo
   assert.strictEqual(Array.from(astral).length, 301); assert.strictEqual(M.rows(astral, DEST, {state: "idle"}).note, "A question can be 300 characters at most. This one is 301.");
   assert.deepStrictEqual(M.rows("\u{1F600} ".repeat(150).trim(), DEST, {state: "idle"}).rows.map((x) => x.kind), ["ask"]);
 });
+check("search in a US, UK or Japan list: the engine's rows as they are; a typed code with the market's ending; an empty list may also be a failed search, and is worded so", () => {
+  const at = (text, market, matches, state) => M.rows(text, DEST, {state: state || "ready", matches: matches || [], market}), EMPTY = "No match, or the search could not be reached. You can still look up the code.";
+  assert.deepStrictEqual(at("sample", "US", [{symbol: "SAMPLEUS.US", name: "Sample US Company"}]), {rows: [{kind: "share", symbol: "SAMPLEUS.US", name: "Sample US Company", label: "SAMPLEUS.US · Sample US Company"}], note: null});
+  for (const [text, k, want] of [["zzqq", "US", "ZZQQ.US"], ["zzqq", "UK", "ZZQQ.L"], ["9999", "JP", "9999.T"], ["zzqq.l", "US", "ZZQQ.L"]]) { const g = at(text, k); assert.deepStrictEqual(g.rows[0], {kind: "typed", symbol: want, label: want + " as typed"}); assert.strictEqual(g.note, EMPTY); }
+  assert.deepStrictEqual(at("zzqq", null).rows[0].symbol, "ZZQQ"); assert.strictEqual(at("zzqq", null).note, "No match"); assert.strictEqual(at("zzqq", "US", [], "failed").note, M.UNAVAILABLE); assert.strictEqual(at("zzqq", "FR").rows[0].symbol, "ZZQQ");
+  assert.strictEqual(at("why did it fall", "US").rows.slice(-1)[0].kind, "ask", "a sentence still offers the question"); assert.ok(at("screener", "US").rows.some((x) => x.kind === "page"), "pages match as before");
+});
 check("second step: a share's actions are three links and nothing else, built from a checked code; the practice buy is part 2's own hand-off", () => {
   const a = M.actions("SAMPLE-A");
   assert.deepStrictEqual(a, [{key: "open", label: "Open stock page", href: "#research?stock=SAMPLE-A"}, {key: "size", label: "Position size", href: "#research?size=SAMPLE-A"},
@@ -139,8 +151,10 @@ check("second step: a share's actions are three links and nothing else, built fr
   assert.deepStrictEqual(T.readHandoff(Address.parse(a[2].href).params), {side: "buy", symbol: "SAMPLE-A", shares: null});
   assert.deepStrictEqual(M.actions("M&M").map((x) => x.href), ["#research?stock=M%26M", "#research?size=M%26M", "#portfolio?account=practice&buy=M%26M"]);
   for (const x of M.actions("M&M").concat(a)) { assert.ok(ownAddress(x.href), x.href); assert.deepStrictEqual(Object.keys(x), ["key", "label", "href"]); }
-  for (const bad of ["sample-a", " SAMPLE-A", "SAMPLE-A ", "A B", "A/B", "../x", "A_B", ".AB", "-AB", "&AB", "A".repeat(21), "", "SAMPLEUS.US", "SAMPLE.L", "7203.T", HOSTILE, "javascript:alert(1)"].concat(JUNK))
+  for (const bad of ["sample-a", " SAMPLE-A", "SAMPLE-A ", "A B", "A/B", "../x", "A_B", ".AB", "-AB", "&AB", "A".repeat(21), "", HOSTILE, "javascript:alert(1)"].concat(JUNK))
     assert.deepStrictEqual(M.actions(bad), [], String(bad));
+  // a US, UK or Japan share is for viewing only: its stock page and nothing else
+  for (const sym of ["SAMPLEUS.US", "SAMPLE.L", "7203.T"]) assert.deepStrictEqual(M.actions(sym), [{key: "open", label: "Open stock page", href: "#research?stock=" + sym}]);
   assert.ok(M.isForeign("SAMPLEUS.US") && M.isForeign("SAMPLE.L") && M.isForeign("7203.T") && !M.isForeign("SAMPLE-A") && !M.isForeign("US") && !M.isForeign("SAMPLE.BO") && !M.isForeign(null));
   // every row of every list leads to one of these three links, a page of this shell, or the question: no row carries a send of its own
   for (const r of M.rows("sample", DEST, ready(ans("search_matches"))).rows.concat(M.rows("zzqq", DEST, ready([])).rows, M.rows("re", DEST, ready([])).rows))
@@ -201,14 +215,15 @@ check("answer: a stock is opened at once from a checked code, with up to three '
   // asked on a stock's own page
   assert.strictEqual(M.answer(ans("page_details"), LIVE).open, "#research?stock=SAMPLE-D"); assert.strictEqual(M.answer(ans("page_chart"), LIVE).open, "#research?stock=SAMPLE-D");
   assert.strictEqual(M.answer(ans("page_size"), LIVE).open, "#research?size=SAMPLE-D");
-  // four alternatives: three links; a bad or foreign alternative is left out
-  const four = ans("stock"); four.args.alternatives = [{symbol: "SAMPLE-B", name: "Sample Company B"}, {symbol: "bad one", name: "x"}, {symbol: "SAMPLEUS.US", name: "Sample US Company"}, {symbol: "SAMPLE-C"}, {symbol: "SAMPLE-D", name: HOSTILE}, {symbol: "SAMPLE-E", name: "Sample Company E"}, null, "SAMPLE-F"];
-  assert.deepStrictEqual(M.answer(four, LIVE).links, [{label: "SAMPLE-B · Sample Company B", href: "#research?stock=SAMPLE-B"}, {label: "SAMPLE-C", href: "#research?stock=SAMPLE-C"}, {label: "SAMPLE-D · " + HOSTILE, href: "#research?stock=SAMPLE-D"}]);
+  // more than three alternatives: three links; a bad one is left out, and a US one has a page of its own
+  const four = ans("stock"); four.args.alternatives = [{symbol: "SAMPLE-B", name: "Sample Company B"}, {symbol: "bad one", name: "x"}, {symbol: "SAMPLEUS.US", name: HOSTILE}, {symbol: "SAMPLE-C"}, {symbol: "SAMPLE-D", name: "Sample Company D"}, {symbol: "SAMPLE-E", name: "Sample Company E"}, null, "SAMPLE-F"];
+  assert.deepStrictEqual(M.answer(four, LIVE).links, [{label: "SAMPLE-B · Sample Company B", href: "#research?stock=SAMPLE-B"}, {label: "SAMPLEUS.US · " + HOSTILE, href: "#research?stock=SAMPLEUS.US"}, {label: "SAMPLE-C", href: "#research?stock=SAMPLE-C"}]);
 });
-check("answer: a code that fails the check opens nothing, and a US, UK or Japan stock is not opened: the engine's sentence, then the line that says why", () => {
+check("answer: a code that fails the check opens nothing; a US, UK or Japan stock opens its page with the view-only line, and a question about its size opens no size tool", () => {
   const f = M.answer(ans("stock_foreign"), LIVE);
-  assert.strictEqual(f.open, null); assert.deepStrictEqual(f.links, []); assert.strictEqual(f.say, "Opening Sample US Company · NASDAQ."); assert.deepStrictEqual(f.notes, ["US, UK and Japan stock pages are not in the new dashboard yet."]);
-  for (const sym of ["SAMPLE.L", "7203.T", "SAMPLEUS.US"]) for (const intent of ["open_stock", "open_chart", "open_size"]) { const v = M.answer({intent, args: {ticker: sym, alternatives: [{symbol: "SAMPLE-A"}]}, say: "Opening.", via: "rules"}, LIVE); assert.strictEqual(v.open, null, sym); assert.deepStrictEqual(v.links, []); assert.deepStrictEqual(v.notes, [M.FOREIGN_NOTE]); }
+  assert.strictEqual(f.open, "#research?stock=SAMPLEUS.US"); assert.deepStrictEqual(f.links, []); assert.strictEqual(f.say, "Opening Sample US Company · NASDAQ."); assert.deepStrictEqual(f.notes, ["US, UK and Japan stocks are for viewing only: no orders, practice or real."]);
+  for (const sym of ["SAMPLE.L", "7203.T", "SAMPLEUS.US"]) for (const intent of ["open_stock", "open_chart", "open_size"]) { const v = M.answer({intent, args: {ticker: sym, alternatives: [{symbol: "SAMPLE-A"}]}, say: "Opening.", via: "rules"}, LIVE); const page = "#research?stock=" + sym, size = intent === "open_size"; assert.strictEqual(v.open, size ? null : page, sym);
+    assert.deepStrictEqual(v.links, size ? [{label: "Open stock page", href: page}] : [{label: "SAMPLE-A", href: "#research?stock=SAMPLE-A"}]); assert.strictEqual(v.linksLabel, size ? null : "Not it?"); assert.deepStrictEqual(v.notes, [M.FOREIGN_NOTE]); }
   for (const bad of ["sample-a", "A B", "A/B", "../x", "A_B", ".AB", "A".repeat(21), "", "#health", "javascript:alert(1)", "research?stock=SAMPLE-A", HOSTILE].concat(JUNK)) for (const intent of ["open_stock", "open_chart", "open_size"]) {
     const v = M.answer({intent, args: {ticker: bad, name: "x", alternatives: [{symbol: "SAMPLE-A", name: "Sample Company A"}]}, say: "Opening x.", via: "rules"}, LIVE);
     assert.strictEqual(v.open, null, String(bad)); assert.deepStrictEqual(v.links, [], "no 'Not it?' beside a stock that was not opened"); assert.deepStrictEqual(v.notes, []); assert.strictEqual(v.say, "Opening x.");

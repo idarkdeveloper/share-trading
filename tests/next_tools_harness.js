@@ -307,6 +307,19 @@ check("typed: a stock code is trimmed and upper-cased and must fit the engine's 
   assert.ok(T.BAD_SYMBOL.startsWith("Enter a stock code")); assert.strictEqual(T.BAD_AMOUNT, "Enter an amount above zero.");
 });
 
+check("foreign: a US, UK or Japan stock is no code for the size tool or for a hand-off, typed, linked or read from an address, and the size box says why", () => {
+  for (const sym of ["SAMPLEUS.US", "SAMPLEUK.L", "7203.T"]) {
+    assert.strictEqual(T.symbol(sym), null, sym); assert.strictEqual(T.symbol(" " + sym.toLowerCase() + " "), null, sym);
+    for (const kind of ["buy", "sell"]) { assert.strictEqual(T.handoff(kind, sym), null); assert.strictEqual(T.handoff(kind, sym, 5), null); assert.strictEqual(T.readHandoff({[kind]: sym}), null); assert.strictEqual(T.readHandoff({[kind]: sym, shares: "5", account: "practice"}), null); }
+    assert.strictEqual(T.filledNote({side: "buy", symbol: sym, shares: null}), null);
+    assert.strictEqual(T.size(Object.assign({}, ans("size_ok"), {ticker: sym}), "x").state, "error", "a size worked out in rupees for a foreign price is never drawn");
+    assert.strictEqual(T.viewOnly(" " + sym.toLowerCase()), true);
+  }
+  assert.strictEqual(T.VIEW_ONLY, "View only: no orders for US, UK or Japan stocks.");
+  for (const other of ["", "bad code", "SAMPLE.BO", ".US", null, 5]) assert.strictEqual(T.viewOnly(other), false, String(other));
+  assert.strictEqual(T.symbol("SAMPLE.BO"), "SAMPLE.BO", "a BSE code is Indian"); assert.strictEqual(T.handoff("buy", "SAMPLE.BO"), "#portfolio?account=practice&buy=SAMPLE.BO");
+});
+
 // ==== the hand-offs ========================================================================================================================
 check("hand-off: a link to the practice order form on Portfolio with the stock and, when given, the whole share count; nothing else is ever in it", () => {
   assert.strictEqual(T.handoff("buy", "SAMPLE-A"), "#portfolio?account=practice&buy=SAMPLE-A");
@@ -363,7 +376,7 @@ check("the tools model is in the hard form: one registration block, frozen, pure
     /Service\b/, /\bApi\b/, /`/, /Math\.(?:round|ceil|random|max|min|abs)/, /toFixed|parseFloat|parseInt/])
     assert.ok(!banned.test(outside), "tools-model.js holds " + banned);
   assert.ok(!/\/api\/|\/demo|\/replay/.test(T_SRC), "no engine address, in code or in a comment");
-  assert.deepStrictEqual(Array.from(outside.matchAll(/\blink\("(\w+)"/g)).map((m) => m[1]), ["Format", "Address"]);
+  assert.deepStrictEqual(Array.from(outside.matchAll(/\blink\("(\w+)"/g)).map((m) => m[1]), ["Format", "Address", "Markets"]);
   assert.strictEqual(T_SRC.split('publish("ToolsModel", Object.freeze({').length - 1, 1);
   // no arithmetic on a figure: no multiplication, division or subtraction anywhere, and the only rounding is the whole-number test of a share count
   const bare = code.replace(/\/\^.*?\$\//g, "").replace(/"(?:[^"\\]|\\.)*"/g, '""');

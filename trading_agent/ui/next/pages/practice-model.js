@@ -30,7 +30,7 @@
   function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }
   //#endregion registration
   var F = link("Format", "../components/format.js");
-  var Addr = link("Address", "../state/address.js");
+  var Addr = link("Address", "../state/address.js"), Markets = link("Markets", "../components/markets.js");
 
   var NA = F.NA, ERROR_TEXT = "Could not load this. Try again.";
   // The kept sentences (today's page, word for word): the page and the tests share them from here.
@@ -227,7 +227,9 @@
 
   // ---- the order form ----------------------------------------------------------------------------------------------------------------
   function orderNote(priceType, side) { return priceType === "limit" ? (side === "sell" ? LIMIT_SELL_NOTE : LIMIT_BUY_NOTE) : FILL_NOTE; }
-  function foreign(lookup, sym) { return isObj(lookup) && lookup.view_only === true && typeof lookup.ticker === "string" && lookup.ticker.trim().toUpperCase() === sym; }
+  // A US, UK or Japan stock is refused by its code's ending alone (the shell's one rule, components/markets.js), and also when the engine's look-up of that ticker says view only.
+  function viewOnly(sym) { return Markets.of(sym) !== null; }
+  function foreign(lookup, sym) { return viewOnly(sym) || isObj(lookup) && lookup.view_only === true && typeof lookup.ticker === "string" && lookup.ticker.trim().toUpperCase() === sym; }
 
   // A stop choice as the request names it: null when none was chosen, {problem} when it cannot be sent, else {type, value?}.
   function stopChoice(type, value) {
@@ -480,7 +482,7 @@
 
   publish("PracticeModel", Object.freeze({STOPPED_ACTIONS: Object.freeze(STOPPED_ACTIONS.slice()), STOPPED_REASON: STOPPED_REASON, BUSY_REASON: BUSY_REASON, previewOutcome: previewOutcome,
     NA: NA, FILL_NOTE: FILL_NOTE, LIMIT_BUY_NOTE: LIMIT_BUY_NOTE, LIMIT_SELL_NOTE: LIMIT_SELL_NOTE, STOPS_NOTE: STOPS_NOTE, PRACTICE_ONLY: PRACTICE_ONLY,
-    PREVIEW_NOTE: PREVIEW_NOTE, VIEW_ONLY: VIEW_ONLY, NO_STOP: NO_STOP, STOP_APPLIES: STOP_APPLIES, TRAILING_NOTE: TRAILING_NOTE, NONE_NOTE: NONE_NOTE, WAITING_NOTE: WAITING_NOTE,
+    PREVIEW_NOTE: PREVIEW_NOTE, VIEW_ONLY: VIEW_ONLY, viewOnly: viewOnly, NO_STOP: NO_STOP, STOP_APPLIES: STOP_APPLIES, TRAILING_NOTE: TRAILING_NOTE, NONE_NOTE: NONE_NOTE, WAITING_NOTE: WAITING_NOTE,
     STOP_SALES_NOTE: STOP_SALES_NOTE, RESET_TAIL: RESET_TAIL, COPY_TAIL: COPY_TAIL, FILTER_QUESTION: FILTER_QUESTION, NOT_KNOWN: NOT_KNOWN, NO_FIGURE: NO_FIGURE, PRACTICE_MONEY: PRACTICE_MONEY, NOT_SUPPLIED: NOT_SUPPLIED,
     STOP_TYPES: Object.freeze(STOP_TYPES.slice()), STOP_LABELS: Object.freeze(STOP_LABELS), ACTIONS: Object.freeze(ACTIONS.slice()),
     portfolio: portfolio, waiting: waiting, stopSales: stopSales, order: order, orderNote: orderNote, stopBody: stopBody, cancelBody: cancelBody, closeBody: closeBody,

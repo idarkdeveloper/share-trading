@@ -1484,6 +1484,8 @@ const RESEARCH_CALL_SRC = 'Api\\.researchPost\\("(' + RESEARCH_PATHS.map((x) => 
 const RESEARCH_CALL = new RegExp("^" + RESEARCH_CALL_SRC), RESEARCH_CALL_G = new RegExp(RESEARCH_CALL_SRC, "g");
 const RESEARCH_CLIENT_NAMES = ["RESEARCH_POSTS", "okResearchPost", "indexOfBody"];
 const TOOL_READS = /\/api\/(?:size|costs)(?![A-Za-z0-9_\-])/;
+// (stage 9b, part 4) the reads of a stock are named by services alone too: no page, model or shell script names one, comments included
+const STOCK_READS = /\/api\/(?:stock|candles|search|lookup|announcements|news|my-portfolio)(?![A-Za-z0-9_\-])/;
 const RESEARCH_CASES = JSON.parse(require("fs").readFileSync(path.join(__dirname, "research_scan_cases.json"), "utf8"));   // [name, target, one line added, the rule it must fail on (null: it must pass)]
 function researchProblems(files) {
   const problems = [];
@@ -1491,7 +1493,7 @@ function researchProblems(files) {
     const text = files[rel];
     if (rel !== API_CLIENT) for (const name of RESEARCH_CLIENT_NAMES) if (text.includes(name)) problems.push(rel + ": names " + name);
     if (!RESEARCH_FILES.includes(rel) && text.includes("researchPost")) problems.push(rel + ": names researchPost");
-    if (!rel.startsWith("services/")) { const m = TOOL_READS.exec(text); if (m) problems.push(rel + ": names " + m[0] + " outside the services"); }
+    if (!rel.startsWith("services/")) { for (const reads of [TOOL_READS, STOCK_READS]) { const m = reads.exec(text); if (m) problems.push(rel + ": names " + m[0] + " outside the services"); } }
   }
   const svc = files[RESEARCH_SERVICE];
   if (svc === undefined) return problems.concat([RESEARCH_SERVICE + ": missing"]);

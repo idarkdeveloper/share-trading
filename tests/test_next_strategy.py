@@ -50,6 +50,9 @@ def test_the_accounts_fixture_does_not_depend_on_the_date_it_is_built_on(tmp_pat
     import sys
     import time
 
+    from tests import next_strategy_answers as built   # before the walk below, so that the engine modules it uses are loaded and patched whatever ran first
+    from trading_agent import forward
+
     class Later(dt.datetime):
         @classmethod
         def now(cls, tz=None):
@@ -66,8 +69,6 @@ def test_the_accounts_fixture_does_not_depend_on_the_date_it_is_built_on(tmp_pat
             patched += 1
     assert patched >= 10   # the engine's modules really were walked
     monkeypatch.setattr(time, "time", lambda: 1_930_000_000.0)
-    from trading_agent import forward
-    from tests import next_strategy_answers as built
 
     def no_clock(*a, **k):
         raise AssertionError("the accounts builder read the forward test's default clock")
@@ -326,6 +327,15 @@ def test_the_strategy_page_reads_only_and_stays_within_its_files():
     order = ["pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/gallery.js"]
     assert [html.index(o) for o in order] == sorted(html.index(o) for o in order) and "styles/strategy.css" in html
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|url\(|@import", css), "fills come from the tokens, nothing is fetched"
+
+
+def test_a_file_is_made_in_two_places_and_the_saving_file_names_no_route():
+    texts = {f.relative_to(NEXT).as_posix(): f.read_text(encoding="utf-8") for f in NEXT.rglob("*.js") if "vendor" not in f.parts}
+    assert sorted(k for k, t in texts.items() if "createObjectURL" in t) == ["components/file-save.js", "pages/screener.js"]
+    for name in ("components/file-save.js", "components/fan-chart.js"):
+        text = texts[name]
+        for banned in ("/api/", "/demo", "fetch", "XMLHttpRequest", "sendBeacon", "post", "localStorage", "sessionStorage", "document.cookie", "new Date", "http", "style=", "eval("):
+            assert banned not in text, (name, banned)
 
 
 def test_every_world_the_browser_check_draws_is_one_engine_world():

@@ -35,7 +35,6 @@
   var BAD_FILTER = "Enter a number (or text) for this filter";
   var DUPLICATE_FILTER = "That filter is already added.";
   var TV_NOTE = "from TradingView, unofficial";
-  var STOCK_PAGE_NOTE = "The stock page covers NSE stocks only.";
 
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
@@ -149,6 +148,8 @@
     if (c.key === "market_cap_cr") { var n = fixed(v, c.dec === null ? 0 : c.dec, true); return {text: n === NA ? NA : "₹" + n + " cr", tone: "none"}; }
     return {text: fixed(v, c.dec === null ? 2 : c.dec, indian), tone: "none"};
   }
+  // true when the code carries the ending of that market (the shell's rule is components/markets.js; this page's own files may not name it, and the test compares the two)
+  function ownEnding(s, code) { var m = /^.+\.(US|L|T)$/.exec(s); return m !== null && {US: "US", L: "UK", T: "JP"}[m[1]] === code; }
   function displaySymbol(s, market) {
     var t = text(s);
     return t === null ? NA : isObj(market) ? t.replace(/\.(US|L|T)$/, "") : t;
@@ -463,8 +464,8 @@
       out.figures.push({label: labelOf(c, market), value: cl.text});
     });
     if (Array.isArray(r.bought) && r.bought.length > 0) out.deal = "Bought in a disclosed deal in the last 30 days by " + r.bought.join(", ") + ". A disclosed deal is an input to research, not a recommendation.";
-    if (!indian) out.linkNote = STOCK_PAGE_NOTE;
-    else if (typeof r.symbol === "string" && SYMBOL.test(r.symbol) && r.symbol.length <= 20 && r.symbol.indexOf("..") < 0) out.link = Address.build("research", {stock: r.symbol});
+    // a US, UK or Japan row has a page when its own code carries its own market's ending; an ending is never added here
+    if ((indian || (typeof r.symbol === "string" && ownEnding(r.symbol, market.code))) && typeof r.symbol === "string" && SYMBOL.test(r.symbol) && r.symbol.length <= 20 && r.symbol.indexOf("..") < 0) out.link = Address.build("research", {stock: r.symbol});
     else out.linkNote = "This stock has no stock page.";
     return out;
   }

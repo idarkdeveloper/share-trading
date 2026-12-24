@@ -85,16 +85,36 @@ def _screener_names(path, key, value):
         assert all(SCREENER_INVESTOR.match(v) for v in value), f"screener.json: deal_who={value!r}"
 
 
+STOCK_PAGE_FOREIGN = {"SAMPLEUS.US": "Sample US Company", "SAMPLEUK.L": "Sample UK Company", "SAMPLEJP.T": "Sample Japan Company"}   # stage 9b, part 4: one invented listing under each of the engine's three endings
+
+
+def _stock_page_names(path, key, value):
+    """The names in tests/fixtures/next/stock-page.json: an Indian code is SAMPLE-A to SAMPLE-F; the three invented foreign listings (and one invented US fund) only in the answers
+    about them; the companies, the fund, the sector and the industry are invented."""
+    foreign = path[:1] in (("stock_us",), ("stock_uk",), ("stock_jp",), ("candles_us",), ("search_us",), ("search_uk",), ("search_jp",))
+    if key in ("ticker", "symbol"):
+        assert value in ({*STOCK_PAGE_FOREIGN, "SAMPLEUSB.US"} if foreign else {f"SAMPLE-{c}" for c in "ABCDEF"}), f"stock-page.json: {path} {key}={value!r}"
+    elif key == "yahoo_symbol":
+        assert re.fullmatch(r"SAMPLE-[A-F]\.(NS|BO)|SAMPLEUS|SAMPLEUK\.L|SAMPLEJP\.T", value), f"stock-page.json: {key}={value!r}"
+    elif key == "name" and value is not None:
+        assert value.split(" · ")[0] in {*STOCK_PAGE_FOREIGN.values(), "Sample US Fund", "Sample Index Fund F"} or COMPANY.match(value), f"stock-page.json: {key}={value!r}"
+    elif key in ("sector", "industry", "nse_industry") and value is not None:
+        assert value in ("Sample Sector", "Sample Industry"), f"stock-page.json: {key}={value!r}"
+
+
 def test_every_fixture_holds_only_invented_names_and_no_outside_address():
     from trading_agent.factor_backtest import INDEX_FUNDS
     assert {p.name for p in FIXTURES} >= {"overview-live.json", "overview-saved.json", "overview-unlinked.json", "portfolio-live.json", "portfolio-saved.json",
                                           "portfolio-cooldown.json", "portfolio-error.json", "portfolio-analysis.json", "portfolio-reports.json", "deals-approvals.json", "deals-feeds.json",
-                                          "strategy-accounts.json", "strategy-backtest.json", "strategy-tools.json", "replay-home.json", "replay-trial.json", "replay-tools.json", "screener.json", "health.json", "settings.json", "practice-state.json", "practice-answers.json"}
+                                          "strategy-accounts.json", "strategy-backtest.json", "strategy-tools.json", "replay-home.json", "replay-trial.json", "replay-tools.json", "screener.json", "health.json", "settings.json", "practice-state.json", "practice-answers.json", "stock-page.json"}
     for p in FIXTURES:
         data = _load(p)
         for path, key, value in _walk(data):
             if p.name == "screener.json":
                 _screener_names(path, key, value)
+                continue
+            if p.name == "stock-page.json":
+                _stock_page_names(path, key, value)
                 continue
             if key == "ticker" and value == "PORTFOLIO" and p.name == "research.json" and path[:2] == ("state", "recommendations"):
                 continue   # the engine's own word for a general note (agent.py send_recommendation), allowed in a stored recommendation record only

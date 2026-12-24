@@ -215,7 +215,7 @@ def test_a_partial_screener_run_never_prints_the_final_ok_line():
 
 def test_every_switch_that_narrows_the_browser_check_makes_a_loud_partial_run_and_never_the_ok_line():
     switches = sorted(set(re.findall(r"process\.env\.([A-Z0-9_]*_ONLY)\b", (HERE.parent / "tools" / "next_check.js").read_text(encoding="utf-8"))))
-    assert switches == ["SCREENER_ONLY", "STAGE8B_ONLY", "STAGE8_ONLY", "STAGE9B2_ONLY", "STAGE9B3_ONLY", "STAGE9B_ONLY", "STAGE9S_ONLY", "STAGE9_ONLY"], f"a new *_ONLY switch needs a line in finish(): {switches}"
+    assert switches == ["SCREENER_ONLY", "STAGE8B_ONLY", "STAGE8_ONLY", "STAGE9B2_ONLY", "STAGE9B3_ONLY", "STAGE9B4_ONLY", "STAGE9B_ONLY", "STAGE9S_ONLY", "STAGE9_ONLY"], f"a new *_ONLY switch needs a line in finish(): {switches}"
     for name in switches:
         part = _finish({name: "complete,drawer"}, [])
         assert part["code"] == 3, (name, part)

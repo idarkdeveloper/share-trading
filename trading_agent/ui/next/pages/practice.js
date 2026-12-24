@@ -407,6 +407,7 @@
       var check = Model.closeBody(draft.symbol), g = gen;
       if (!check.ok) { problem = check.problem; paintProblem(); return; }
       if (size !== null && size.state === "loading") return;
+      if (Model.viewOnly(check.body.symbol)) { problem = Model.VIEW_ONLY; paintProblem(); return; }   // no size for a US, UK or Japan stock: nothing is asked
       var sym = check.body.symbol, mine = size = {symbol: sym, state: "loading", data: null, message: ""}, p;
       problem = ""; drawAll();
       try { p = Promise.resolve(Practice.size(sym)); } catch (e) { p = Promise.reject(e); }

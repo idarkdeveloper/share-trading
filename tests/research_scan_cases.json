@@ -466,5 +466,89 @@
   "file:index.html",
   "<!-- /api/size -->",
   "names /api/size outside the services"
+ ],
+ [
+  "ok: a second stock read in the research service",
+  "service",
+  "var again = function (e) { return Api.get(\"/api/stock?ticker=\" + e + \"&exchange=BSE\"); };",
+  null
+ ],
+ [
+  "ok: other names that start like the stock reads",
+  "file:pages/overview.js",
+  "var a = \"/api/stocks\", b = \"/api/newsletter\", c = \"/api/search-x\";",
+  null
+ ],
+ [
+  "a third send hidden among the stock reads",
+  "service",
+  "Api.researchPost(\"/api/stock\", {index: index});",
+  "researchPost is not one of the two allowed calls"
+ ],
+ [
+  "a stock read sent as a change",
+  "service",
+  "Api.post(\"/api/candles\", {ticker: t});",
+  "`post` is not a call with an allowed literal path"
+ ],
+ [
+  "the stock read in the research page",
+  "file:pages/research-stock.js",
+  "var u = \"/api/stock?ticker=\";",
+  "names /api/stock outside the services"
+ ],
+ [
+  "the chart read in the stock model",
+  "file:pages/stock-model.js",
+  "var u = \"/api/candles?ticker=\";",
+  "names /api/candles outside the services"
+ ],
+ [
+  "the search read in the search dialog",
+  "file:pages/palette.js",
+  "var u = \"/api/search?q=\";",
+  "names /api/search outside the services"
+ ],
+ [
+  "the look-up read in a page comment",
+  "file:pages/research-stock.js",
+  "// the card comes from /api/lookup",
+  "names /api/lookup outside the services"
+ ],
+ [
+  "the announcements read in the research page",
+  "file:pages/research.js",
+  "var u = \"/api/announcements\";",
+  "names /api/announcements outside the services"
+ ],
+ [
+  "the news read in the answer panel",
+  "file:pages/ask-panel.js",
+  "var u = \"/api/news\";",
+  "names /api/news outside the services"
+ ],
+ [
+  "the holdings read in the stock drawer",
+  "file:pages/research-stock.js",
+  "var u = \"/api/my-portfolio\";",
+  "names /api/my-portfolio outside the services"
+ ],
+ [
+  "the stock read in the markets file",
+  "file:components/markets.js",
+  "var u = \"/api/stock\";",
+  "names /api/stock outside the services"
+ ],
+ [
+  "the chart read in app.js",
+  "file:app.js",
+  "var u = \"/api/candles\";",
+  "names /api/candles outside the services"
+ ],
+ [
+  "the stock read in index.html",
+  "file:index.html",
+  "<!-- /api/stock -->",
+  "names /api/stock outside the services"
  ]
 ]

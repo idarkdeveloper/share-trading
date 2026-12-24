@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Browser check of the new /next shell: every destination and the component gallery, at 1440, 1024 and 768 px wide.
-// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6 | --stage7 | --stage8 | --stage8b | --stage9 | --stage9s | --stage9b | --stage9b2 | --stage9b3] [base-url]
+// Usage: node tools/next_check.js [--shots] [--stage5 | --stage6 | --stage7 | --stage8 | --stage8b | --stage9 | --stage9s | --stage9b | --stage9b2 | --stage9b3 | --stage9b4] [base-url]
 //   Without --shots it only checks. With --shots it also writes the 27 screenshots (replacing the old ones).
 //   With --stage5 it runs only the fixture check of the Overview and Portfolio pages (see the "Stage 5" block below); with --stage5 --shots it
 //   writes docs/design/rebuild/stage5/<page>-<state>-<width>.jpg and leaves the stage 1 pictures alone.
@@ -30,6 +30,7 @@ const STAGE9S = process.argv.includes('--stage9s');   // the Settings page, ever
 const STAGE9B = process.argv.includes('--stage9b');   // the practice side (the Practice view of Portfolio and of the other destinations), every state and confirmation, fixture-fed, every request recorded (see "The practice side (stage 9b, part 1)" below)
 const STAGE9B2 = process.argv.includes('--stage9b2');   // stage 9b, part 2: Dismiss and Restore, the paper order of a card, the hand-offs, position size and trade cost, fixture-fed, every request recorded (see "Stage 9b, part 2" below)
 const STAGE9B3 = process.argv.includes('--stage9b3');   // stage 9b, part 3: the search dialog, the question box and its answer panel, voice against stand-ins, fixture-fed, every request recorded (see "Stage 9b, part 3" below)
+const STAGE9B4 = process.argv.includes('--stage9b4');   // stage 9b, part 4: the full stock drawer, US, UK and Japan stocks, the two market pickers, the fan, the two saved files, fixture-fed, every request recorded (see "Stage 9b, part 4" below)
 const STAGE8B = process.argv.includes('--stage8b');   // the Screener, every state at 1440, 1024 and 768 px, fixture-fed (see "The Screener (stage 8b)" below)
 const STAGE8 = process.argv.includes('--stage8');   // Replay, every state, fixture-fed (see "Replay (stage 8a)" below)
 const STAGE6 = process.argv.includes('--stage6');   // the Deals and orders approvals section, fixture-fed (see "Stage 6" below)
@@ -45,6 +46,7 @@ const OUT9S = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9s');
 const OUT9B = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9b');
 const OUT9B2 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9b-2');
 const OUT9B3 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9b-3');
+const OUT9B4 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9b-4');
 const QUALITY9B = 20;   // stage 9b pictures: the same as stage 9s (very long pages at normal density)
 const QUALITY9B_DIALOG = 60;   // the confirmations: the window only (stage 9s uses 70; 32 of them at 70 leave no room under the 6 MB limit)
 const QUALITY9S = 20;   // stage 9s pictures: very long pages at normal density, kept under 6 MB in all
@@ -55,14 +57,14 @@ const QUALITY7 = 45;   // stage 7 pictures: very long full pages, kept under 6 M
 // Where --shots writes, and what it may remove. A run writes only into the folder of its own stage (stage 1 with no stage flag), clears only the .jpg files directly inside it and can never be
 // pointed at another stage's folder: STAGE7_SHOTS may name a scratch folder, not one of the four. tests/test_next_shots_guard.py runs this against a scratch copy of the tree.
 function shotsPlan(argv, env) {
-  const flags = ['--stage5', '--stage6', '--stage7', '--stage8', '--stage8b', '--stage9', '--stage9s', '--stage9b', '--stage9b2', '--stage9b3'].filter((f) => argv.includes(f));
+  const flags = ['--stage5', '--stage6', '--stage7', '--stage8', '--stage8b', '--stage9', '--stage9s', '--stage9b', '--stage9b2', '--stage9b3', '--stage9b4'].filter((f) => argv.includes(f));
   if (flags.length > 1) throw new Error('give at most one --stageN flag');
-  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7, '--stage8': OUT8, '--stage8b': OUT8B, '--stage9': OUT9, '--stage9s': OUT9S, '--stage9b': OUT9B, '--stage9b2': OUT9B2, '--stage9b3': OUT9B3 }[flags[0]] || OUT;
-  const scratch = flags[0] === '--stage7' ? env.STAGE7_SHOTS : flags[0] === '--stage8' ? env.STAGE8_SHOTS : flags[0] === '--stage8b' ? env.STAGE8B_SHOTS : flags[0] === '--stage9' ? env.STAGE9_SHOTS : flags[0] === '--stage9s' ? env.STAGE9S_SHOTS : flags[0] === '--stage9b' ? env.STAGE9B_SHOTS : flags[0] === '--stage9b2' ? env.STAGE9B2_SHOTS : flags[0] === '--stage9b3' ? env.STAGE9B3_SHOTS : undefined;   // a scratch folder, for tests; stages 1, 5 and 6 have none
+  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7, '--stage8': OUT8, '--stage8b': OUT8B, '--stage9': OUT9, '--stage9s': OUT9S, '--stage9b': OUT9B, '--stage9b2': OUT9B2, '--stage9b3': OUT9B3, '--stage9b4': OUT9B4 }[flags[0]] || OUT;
+  const scratch = flags[0] === '--stage7' ? env.STAGE7_SHOTS : flags[0] === '--stage8' ? env.STAGE8_SHOTS : flags[0] === '--stage8b' ? env.STAGE8B_SHOTS : flags[0] === '--stage9' ? env.STAGE9_SHOTS : flags[0] === '--stage9s' ? env.STAGE9S_SHOTS : flags[0] === '--stage9b' ? env.STAGE9B_SHOTS : flags[0] === '--stage9b2' ? env.STAGE9B2_SHOTS : flags[0] === '--stage9b3' ? env.STAGE9B3_SHOTS : flags[0] === '--stage9b4' ? env.STAGE9B4_SHOTS : undefined;   // a scratch folder, for tests; stages 1, 5 and 6 have none
   const dir = scratch ? path.resolve(scratch) : own;
-  if (dir !== own && [OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, OUT9B, OUT9B2, OUT9B3].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
-  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS, STAGE8_SHOTS, STAGE8B_SHOTS, STAGE9_SHOTS, STAGE9S_SHOTS, STAGE9B_SHOTS, STAGE9B2_SHOTS and STAGE9B3_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
-  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : flags[0] === '--stage8' ? STAGE8_FILES : flags[0] === '--stage8b' ? STAGE8B_FILES : flags[0] === '--stage9' ? STAGE9_FILES : flags[0] === '--stage9s' ? STAGE9S_FILES : flags[0] === '--stage9b' ? STAGE9B_FILES : flags[0] === '--stage9b2' ? STAGE9B2_FILES : flags[0] === '--stage9b3' ? STAGE9B3_FILES : /\.jpg$/ };
+  if (dir !== own && [OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, OUT9B, OUT9B2, OUT9B3, OUT9B4].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
+  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS, STAGE8_SHOTS, STAGE8B_SHOTS, STAGE9_SHOTS, STAGE9S_SHOTS, STAGE9B_SHOTS, STAGE9B2_SHOTS, STAGE9B3_SHOTS and STAGE9B4_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
+  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : flags[0] === '--stage8' ? STAGE8_FILES : flags[0] === '--stage8b' ? STAGE8B_FILES : flags[0] === '--stage9' ? STAGE9_FILES : flags[0] === '--stage9s' ? STAGE9S_FILES : flags[0] === '--stage9b' ? STAGE9B_FILES : flags[0] === '--stage9b2' ? STAGE9B2_FILES : flags[0] === '--stage9b3' ? STAGE9B3_FILES : flags[0] === '--stage9b4' ? STAGE9B4_FILES : /\.jpg$/ };
 }
 const STAGE7_FILES = /^strategy-[^/\\]*\.jpg$/;   // stage 7 clears only the pictures it makes itself
 const STAGE8_FILES = /^replay-[^/\\]*\.jpg$/;   // so does stage 8
@@ -72,6 +74,7 @@ const STAGE9S_FILES = /^settings-[^/\\]*\.jpg$/;   // and stage 9s (Settings)
 const STAGE9B_FILES = /^practice-[^/\\]*\.jpg$/;   // and stage 9b (the practice side)
 const STAGE9B2_FILES = /^part2-[^/\\]*\.jpg$/;   // and stage 9b, part 2
 const STAGE9B3_FILES = /^part3-[^/\\]*\.jpg$/;   // and stage 9b, part 3
+const STAGE9B4_FILES = /^part4-[^/\\]*\.jpg$/;   // and stage 9b, part 4
 function clearShots(dir, pattern) {
   pattern = pattern || /\.jpg$/;
   fs.mkdirSync(dir, { recursive: true });
@@ -87,6 +90,7 @@ let SHOTS_DIR9S = OUT9S;
 let SHOTS_DIR9B = OUT9B;
 let SHOTS_DIR9B2 = OUT9B2;
 let SHOTS_DIR9B3 = OUT9B3;
+let SHOTS_DIR9B4 = OUT9B4;
 const PAGES = ['overview', 'portfolio', 'deals', 'research', 'strategy', 'replay', 'screener', 'health', 'gallery'];
 const SIZES = [[1440, 900], [1024, 768], [768, 1024]];
 const SIZES_8B = SIZES.concat([[390, 844], [412, 915]]);   // --stage8b also looks at two phone widths
@@ -679,6 +683,7 @@ async function stage5Checks(page, id, st, width, fail) {
   if (st.stage9b) return s9bChecks(page, st, width, fail);
   if (st.stage9b2) return s9b2Checks(page, st, width, fail);
   if (st.stage9b3) return s9b3Checks(page, st, width, fail);
+  if (st.stage9b4) return s9b4Checks(page, st, width, fail);
   if (id === 'health') { await health9Checks(page, st, width, fail); if (st.stage9) await health9Strict(page, st, width, fail); return; }
   if (id === 'replay') return replay8Checks(page, st, width, fail);
   if (id === 'screener') return screenerChecks(page, st, width, fail);
@@ -1354,6 +1359,7 @@ async function research6Checks(page, st, width, fail) {
   const odd = await page.evaluate(() => [...document.querySelectorAll('#page button, #page a, #page input, #page select, #page textarea')]
     .filter((e) => !(e.id === 'rs-q' || e.matches('[role="option"]') || (e.tagName === 'BUTTON' && e.matches('[data-action="lookup"], [data-action="open-stock"]'))))
     .filter((e) => !e.matches('#rt-size-q, #rt-cost-q, button[data-action="size"], button[data-action="cost"], button[data-rs-send], button[data-size-for], a[data-handoff]'))   // (what stage 9b, part 2 added; --stage9b2 checks each of them)
+    .filter((e) => !(e.tagName === 'BUTTON' && e.matches('.rs-markets [data-market]') && /^(India|US|UK|Japan)$/.test(e.textContent.trim())))   // (the market picker of stage 9b, part 4)
     .filter((e) => !(e.tagName === 'BUTTON' && (e.matches('.rs-fold-btn, [data-retry]') || (e.matches('[data-action="refresh-track"]') && /^Refresh/.test(e.textContent.trim())))))
     .map((e) => `${e.tagName.toLowerCase()}:${(e.textContent || '').trim().slice(0, 30)}`));
   odd.forEach((c) => fail(`an unexpected control on a page that only reads: ${c}`));
@@ -1529,7 +1535,7 @@ async function strategy7Inner(page, st, width, fail) {
   // the list of sections: buttons that move focus to a heading and never touch the address
   const jump = await page.evaluate(() => [...document.querySelectorAll('#page .sg-jump button[data-jump]')].map((b) => ({ id: b.getAttribute('data-jump'), h: Math.round(b.getBoundingClientRect().height) })));
   if (jump.length !== 8 || jump.some((j) => j.h < 44)) fail(`the section list is not eight 44 px buttons: ${JSON.stringify(jump)}`);
-  if (await page.locator('#page .sg-jump a, #page a[href^="#"]:not(a.sg-sym)').count()) fail('the section list holds an address anchor');
+  if (await page.locator('#page .sg-jump a, #page a[href^="#"]:not(a.sg-sym):not(a.sg-open)').count()) fail('the section list holds an address anchor');
   if (st.name === 'full' && width === 1440) {
     const hash = await page.evaluate(() => location.hash);
     await page.focus('.sg-jump button[data-jump="sg-screen"]'); await page.keyboard.press('Enter'); await page.waitForTimeout(150);
@@ -1557,11 +1563,12 @@ async function strategy7Inner(page, st, width, fail) {
   const odd = await page.evaluate(() => [...document.querySelectorAll('#page button, #page a, #page input, #page select, #page textarea')]
     .filter((e) => e.id !== 'tv-attr-logo')   // the attribution link the chart library's licence requires
     .filter((e) => !(e.tagName === 'A' && e.matches('a.sg-sym') && /^#research\?stock=[A-Z0-9&.^=-]+$/.test(e.getAttribute('href') || '')))   // a pick links to the research page's stock drawer, nowhere else
-    .filter((e) => !(e.tagName === 'BUTTON' && (e.matches('[data-retry], button[role="tab"][data-acct], button[role="tab"][data-h], button[data-more], button[data-jump]') || (e.matches('[data-action="refresh-paper"]') && /^Refresh/.test(e.textContent.trim())))))
+    .filter((e) => !(e.tagName === 'A' && e.matches('[data-section="sg-screen"] a.sg-open') && /^#screener\?p=momentum&u=[A-Z0-9]+$/.test(e.getAttribute('href') || '')))   // the same list in the Screener (stage 9b, part 4)
+    .filter((e) => !(e.tagName === 'BUTTON' && (e.matches('[data-retry], button[role="tab"][data-acct], button[role="tab"][data-h], button[data-more], button[data-jump]') || (e.matches('button[data-save]') && e.textContent === 'Export JSON') || (e.matches('[data-action="refresh-paper"]') && /^Refresh/.test(e.textContent.trim())))))
     .map((e) => `${e.tagName.toLowerCase()}:${(e.textContent || '').trim().slice(0, 30)}`));
   odd.forEach((c) => fail(`an unexpected control on a page that only reads: ${c}`));
   const flat = await page.evaluate(() => document.querySelector('#page').textContent.replace(/\s+/g, ' '));
-  if (await page.locator('#page a[href]:not(#tv-attr-logo):not(a.sg-sym)').count()) fail('the Strategy lab holds a link other than a pick');
+  if (await page.locator('#page a[href]:not(#tv-attr-logo):not(a.sg-sym):not(a.sg-open)').count()) fail('the Strategy lab holds a link other than a pick or the way to the Screener');
   if (!flat.includes('Research results, not recommendations and not orders. Nothing on this page starts a run, changes a setting or places an order.')) fail('the lead line is missing');
   if (await page.locator('#page button').filter({ hasText: /^\s*(Run|Start|Execute|Enable|Apply)\b/i }).count()) fail('a button starts or applies something');
   for (const w of ['Change this in Settings on the current dashboard.', "Set in the server's settings file, not on the dashboard.", "Fixed in the engine's code."]) if (!flat.includes(w)) fail(`the settings never say "${w}"`);
@@ -2807,8 +2814,7 @@ async function screenerDrawer(page, st, fail) {
     const after = st.log.slice(n);
     if (after.some((l) => l.method !== 'GET') || after.some((l) => l.path === '/api/screener')) fail(`leaving for the stock page sent ${JSON.stringify(after.filter((l) => l.method !== 'GET' || l.path === '/api/screener'))}`);
   } else {
-    if (d.links.length) fail(`another market's stock has a link: ${JSON.stringify(d.links)}`);
-    if (!/The stock page covers NSE stocks only\./.test(d.text)) fail('the drawer of another market does not say there is no stock page');
+    if (JSON.stringify(d.links) !== JSON.stringify([['#research?stock=SAMPLEUS.US', 'Open stock page']])) fail(`the way on from another market's stock is ${JSON.stringify(d.links)}`);   // (its page is for viewing only: stage 9b, part 4)
     await page.keyboard.press('Escape'); await page.waitForTimeout(150);
   }
   if (reads() !== before) fail(`the drawer caused ${reads() - before} screener reads`);
@@ -4808,7 +4814,7 @@ function s9b3Pictures(only) { return Object.entries(Object.assign({}, H9B3_SHOTS
 const S9B3_FX = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'ask.json'), 'utf8'));
 const S9B3_Q = 'how is my portfolio';
 const S9B3_BUTTON = 'Search a share or page, or ask';
-const S9B3_SCOPE = 'Finds shares listed in India and this dashboard\'s pages. Ctrl K or Cmd K opens and closes this box.';
+const S9B3_SCOPE = 'Finds shares of the market you pick, and this dashboard\'s pages. Ctrl K or Cmd K opens and closes this box.';
 const S9B3_NEWS_ROW = 'Today\'s news on what you hold';
 const S9B3_UNAVAILABLE = 'Share search is unavailable right now.';
 const S9B3_ACTIONS_NOTE = 'Three links. Practice buy opens the practice order form with this stock filled in. Nothing is sent from here.';
@@ -5474,6 +5480,468 @@ async function runStage9b3(browser, base, problems, shots) {
   rep.missing.forEach((n) => problems.push(`no coverage was read for ${n} (it never loaded)`));
 }
 
+// ===================== Stage 9b, part 4 (the rest of the stock page, US, UK and Japan stocks, the fan, the two files), the dedicated check: --stage9b4 ============================================================
+// The full stock drawer, the two market pickers and the Strategy lab's fan, Export JSON and Open in Screener, in Chromium, with every request answered by this tool and every request recorded:
+//  - the stock answers, the chart series, the headlines and the foreign searches come from tests/fixtures/next/stock-page.json (built by the real engine over invented input:
+//    tests/next_stock_answers.py); announcements, insider trades, fund deals and the Indian look-up from research-stock.json; the holdings from portfolio-live.json; the backtest results from
+//    strategy-backtest.json and strategy-tools.json. The look-up answer of a foreign stock is the one thing put together here (s9b4ForeignLookup), from two of those answers;
+//  - only a GET is answered. Any other method, any other origin, any address without a fixture and any practice read outside the Practice state fail the run and are aborted;
+//  - every state names the reads it may cause, address and parameters. They are compared exactly, so a holding read on opening, a second read for one press, or a size, practice, announcements,
+//    insider or fund read for a foreign stock fails the state that made it;
+//  - on a foreign card, drawer and search step the drawn text is read, and the text the chart paints on its canvas (s9b4CanvasWords), and a rupee sign fails the run;
+//  - both files are really saved by Chromium and read back from the disk.
+// The states of S9B4_DEFS run at 1440, 1024, 768 and 390 px, with the generic rules of every stage once the drawer is closed and the same rules inside the open drawer (s9b4DrawerChecks).
+// Pictures (--stage9b4 --shots) go only to docs/design/rebuild/stage9b-4, from the fixtures only.
+const QUALITY9B4 = 45;
+const S9B4_COVERED = ['/next/static/pages/research-stock.js', '/next/static/pages/stock-sections.js', '/next/static/pages/stock-more-model.js', '/next/static/components/candle-chart.js', '/next/static/components/fan-chart.js', '/next/static/components/file-save.js', '/next/static/components/markets.js', '/next/static/pages/palette.js'];
+const S9B4_ALL = [1440, 1024, 768, 390];
+// the pictures: the whole drawer (the window is made as tall as the drawer's content), the window as it is, or one part of the page
+const H9B4_DRAWER_SHOTS = { stock: [1440, 1024, 768, 390], fund: [1440, 1024, 768, 390], us: [1440, 1024, 768, 390], uk: [1440, 1024, 768, 390], jp: [1440, 1024, 768, 390] };
+const H9B4_VIEW_SHOTS = { bse: [1440, 1024, 768, 390], part_failed: [1440, 1024, 768, 390], holding: [1440, 1024, 768, 390], pick_search: [1440, 1024, 768, 390], search_step: [1440, 1024, 768, 390] };
+const H9B4_PART_SHOTS = { day: [1440, 1024, 768, 390], candles: [1440, 1024, 768, 390], pick_lookup: [1440, 1024, 768, 390], foreign_card: [1440, 1024, 768, 390], fan: [1440, 1024, 768, 390], no_fan: [1440, 1024, 768, 390], export_screen: [1440, 1024, 768, 390], export_deals: [1440, 1024, 768, 390] };
+const S9B4_OWNER = { search_step: 'pick_search', foreign_card: 'pick_lookup', export_screen: 'exports', export_deals: 'exports' };   // a picture made by a state of another name
+const h9b4Shots = () => Object.assign({}, H9B4_DRAWER_SHOTS, H9B4_VIEW_SHOTS, H9B4_PART_SHOTS);
+function s9b4Pictures(only) { return Object.entries(h9b4Shots()).filter(([n]) => !only || only.includes(S9B4_OWNER[n] || n)); }
+const S9B4_TALLY = { pages: 0, gets: 0, foreign: 0 };
+const S9B4_NOTE = 'US, UK and Japan stocks are for viewing only: no orders, practice or real.';
+const S9B4_SHELL_READS = ['/api/state', '/api/approvals', '/api/freshness', '/api/scorecard', '/api/paper-accounts'];   // what the shell and the page behind the drawer read by themselves
+const S9B4_OVERVIEW_READS = ['/api/equity-history', '/api/health', '/api/integration', '/api/my-portfolio', '/api/regime'];   // what the Overview page reads by itself, under the search dialog
+const S9B4_INDIAN_ONLY = ['/api/size', '/api/announcements', '/api/insider', '/api/big-money', '/api/my-portfolio'];   // never read for a foreign stock
+let s9b4Cov = null;
+// the reads a stock's drawer makes on opening; `x` is the exchange, null for a foreign stock (the client's default word NSE goes with that read, and the engine ignores it)
+const s9b4Opens = (sym, x) => (x === null ? [`/api/stock?exchange=NSE&ticker=${sym}`, `/api/candles?range=6M&ticker=${sym}`]
+  : [`/api/stock?exchange=${x}&ticker=${sym}`, `/api/candles?${x === 'BSE' ? 'exchange=BSE&' : ''}range=6M&ticker=${sym}`, `/api/announcements?exchange=${x}&ticker=${sym}`, `/api/insider?symbol=${sym}`, `/api/big-money?symbol=${sym}`]);
+const s9b4Key = (p, u) => { const q = [...u.searchParams.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join('&'); return p + (q ? `?${q}` : ''); };
+const s9b4Market = (t) => (/\.US$/i.test(t) ? 'us' : /\.L$/i.test(t) ? 'uk' : /\.T$/i.test(t) ? 'jp' : null);
+// The engine's look-up answer for a foreign stock (App._foreign_lookup): its trend figures and the market's own facts. Put together from the look-up and the stock page answers the engine built.
+function s9b4ForeignLookup(K, stock) {
+  const m = Object.assign({}, K.lookup.momentum, { last_close: stock.price.last }), pick = {};
+  for (const k of ['ticker', 'name', 'foreign', 'market', 'market_name', 'exchange', 'currency', 'view_only', 'note']) pick[k] = stock[k];
+  return Object.assign({ momentum: m, momentum_summary: K.lookup.momentum_summary, matched_from: null, announcements: [], announcements_error: null, history: [], price: stock.price.last }, pick);
+}
+function s9b4Answers(st) {
+  const P = st.fx, K = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'research-stock.json'), 'utf8')), d = st.def, of = (u) => u.searchParams.get('ticker') || '';
+  return Object.assign(researchAnswers('live'), {
+    '/api/search': (u) => { const m = u.searchParams.get('market'); return m ? P['search_' + m.toLowerCase()] : K.search; },
+    '/api/lookup': (u) => { const m = s9b4Market(of(u)); return m ? s9b4ForeignLookup(K, P['stock_' + m]) : K.lookup; },
+    '/api/stock': (u) => { const m = s9b4Market(of(u)); return m ? P['stock_' + m] : d.stock ? P[d.stock] : u.searchParams.get('exchange') === 'BSE' ? P.stock_bse : P.stock_nse; },
+    '/api/candles': (u) => { const r = u.searchParams.get('range'); return s9b4Market(of(u)) ? P.candles_us : r === '1D' ? P.candles_day : r === '1W' ? P.candles_week : u.searchParams.get('exchange') === 'BSE' ? P.candles_daily_bse : P.candles_daily; },
+    '/api/news': P.news_half, '/api/insider': K.insider_for, '/api/big-money': K.funds_for, '/api/my-portfolio': FX('portfolio-live').holdings,
+    '/api/announcements': (u) => (u.searchParams.get('exchange') === 'BSE' ? Object.assign({}, K.announcements_error, { exchange: 'BSE', error: 'BSE refused this server (invented)' }) : K.announcements),
+  });
+}
+function s9b4Handler(st) {
+  return (origin, fail) => async (route) => {
+    const r = route.request(), u = new URL(r.url()), p = u.pathname, m = r.method();
+    if (u.origin !== origin) { fail(`blocked request to another host ${m} ${r.url()}`); return route.abort(); }
+    const practice = p === S9B_PREFIX || p.startsWith(S9B_PREFIX + '/'), inner = practice ? p.slice(S9B_PREFIX.length) : p;
+    if (m !== 'GET') { st.log.push({ method: m, path: p, key: p }); fail(`blocked ${m} ${p}: this part sends nothing`); return route.abort(); }
+    const json = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (!practice && !p.startsWith('/api/')) {
+      if (!SC_SHELL_FILES.test(p) || u.search) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
+      return route.continue();   // (the sample server serves the shell's own files; nothing else gets past this handler)
+    }
+    const rec = { method: m, path: p, key: s9b4Key(p, u) };
+    st.log.push(rec); S9B4_TALLY.gets += 1;
+    if (practice && (st.practice !== true || inner !== '/api/state')) { fail(`a practice read this state may not make: GET ${p}${u.search}`); return json(404, { error: 'no fixture' }); }
+    const asked = `${u.searchParams.get('ticker') || ''} ${u.searchParams.get('symbol') || ''}`.trim();
+    if (s9b4Market(asked)) { S9B4_TALLY.foreign += 1; if (S9B4_INDIAN_ONLY.includes(inner) || practice) fail(`a read a foreign stock must never cause: GET ${p}${u.search}`); }
+    const a = practice ? st.practiceState : st.answers[p], v = typeof a === 'function' ? a(u) : a;
+    if (v === undefined) { fail(`no fixture for GET ${p}${u.search}`); return json(404, { error: 'no fixture' }); }
+    if (st.hold && st.hold.key === rec.key) await st.hold.wait;   // (the state lets this one answer come late)
+    return v && v.__error ? json(v.__error.status, { error: v.__error.message }) : json(200, v);
+  };
+}
+// Runs in the page before its scripts: every text painted on a canvas is kept beside the canvas, because the prices on a chart's axis are painted and are not in the page's text.
+function s9b4CanvasWords() {
+  const draw = CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText = function (...a) { (this.canvas.__words = this.canvas.__words || []).push(String(a[0])); return draw.apply(this, a); };
+}
+
+// ---- what is on the screen --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+const s9b4Read = (page, sel) => page.evaluate((s) => {   // one part of the page: what it says (labels too), what its charts painted, its controls and its sections
+  const e = document.querySelector(s); if (!e) return null;
+  const flat = (x) => x.replace(/\s+/g, ' ').trim();
+  return { text: flat(e.textContent), labels: [e, ...e.querySelectorAll('*')].map((x) => [x.getAttribute('aria-label'), x.getAttribute('title')].filter(Boolean).join(' ')).filter(Boolean).join(' | '),
+    painted: [...e.querySelectorAll('canvas')].flatMap((c) => c.__words || []),
+    sections: [...e.querySelectorAll('[data-section]')].map((x) => [x.getAttribute('data-section'), x.getAttribute('data-state')]),
+    titles: Object.fromEntries([...e.querySelectorAll('[data-section]')].map((x) => [x.getAttribute('data-section'), flat((x.querySelector('h2') || {}).textContent || '')])),
+    controls: [...e.querySelectorAll('a[href], button, input, select, textarea')].map((x) => ({ words: flat(x.textContent || x.getAttribute('aria-label') || ''), href: x.getAttribute('href'), does: [...x.attributes].filter((y) => /^data-(action|size-for|handoff|rs-send|kind|market|pal)$/.test(y.name)).map((y) => `${y.name}=${y.value}`).join(' ') })) };
+}, sel);
+const s9b4Part = (page, id) => page.evaluate((i) => { const e = document.querySelector(`.detail-drawer [data-section="${i}"]`); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, id);
+const s9b4Pressed = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(s)].map((b) => { const c = getComputedStyle(b); return { words: b.textContent.trim(), on: b.getAttribute('aria-pressed'), look: [c.color, c.borderTopColor, c.backgroundColor].join(' ') }; }), sel);
+// one button of a group is the pressed one, it is `words`, and it looks different from every other one
+async function s9b4OnePressed(page, fail, sel, words, all) {
+  const b = await s9b4Pressed(page, sel), on = b.filter((x) => x.on === 'true'), off = b.filter((x) => x.on === 'false');
+  s9b3Same(fail, `the buttons ${sel}`, b.map((x) => x.words), all);
+  if (on.length !== 1 || on[0].words !== words || on.length + off.length !== b.length) fail(`${words} is not the one pressed button of ${sel}: ${JSON.stringify(b.map((x) => [x.words, x.on]))}`);
+  else if (off.some((x) => x.look === on[0].look)) fail(`the pressed button "${words}" of ${sel} looks like the others (${on[0].look})`);
+}
+const S9B4_MARKETS = ['India', 'US', 'UK', 'Japan'];
+// A foreign card, drawer or search step: no rupee sign in its words, its labels or its chart, the engine's own note, and no control that leads to a size, an order, an approval or the practice account.
+async function s9b4Foreign(page, fail, sel, when, sign, line) {   // (the axis of the plain line chart has figures without a sign, for an Indian stock too)
+  const g = await s9b4Read(page, sel); if (!g) { fail(`${when}: ${sel} is not on the page`); return; }
+  for (const [what, text] of [['text', g.text], ['labels', g.labels], ['chart', g.painted.join(' ')]]) if (text.includes('\u20b9')) fail(`${when}: a rupee sign in the ${what} of a foreign stock: "${text.slice(Math.max(0, text.indexOf('\u20b9') - 40), text.indexOf('\u20b9') + 20)}"`);
+  if (!g.text.includes(S9B4_NOTE)) fail(`${when}: the engine's view-only note is missing`);
+  if (sign) for (const [what, text] of [['text', g.text], ...(g.painted.length && !line ? [['chart', g.painted.join(' ')]] : [])]) if (!text.includes(sign)) fail(`${when}: the ${what} never shows a price in ${JSON.stringify(sign)}`);
+  g.controls.filter((c) => !/^https?:/.test(c.href || '') && c.words !== 'Stop all trading' && /size|buy|sell|order|approve|practice|dismiss/i.test([c.words, c.href, c.does].join(' '))).forEach((c) => fail(`${when}: a control of a foreign stock leads to an order or a size: ${JSON.stringify(c)}`));
+}
+// The open drawer, whatever it shows: it fits, its text can be read, its controls are 44 px, no table is cut without a cue, and Tab stays inside, reaches every control and always shows where it is.
+async function s9b4DrawerChecks(page, fail, when) {
+  const g = await page.evaluate(() => {
+    const d = document.querySelector('.detail-drawer'); if (!d) return null;
+    const r = d.getBoundingClientRect(), seen = {}, twice = []; document.querySelectorAll('[id]').forEach((e) => { if (seen[e.id]) twice.push(e.id); seen[e.id] = 1; });
+    const els = [...d.querySelectorAll('a[href], button, input, select, [tabindex="0"]')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && !e.disabled && !e.closest('[hidden]') && e.id !== 'tv-attr-logo'; });   // (the chart library's attribution link is not a Tab stop and not ours to resize)
+    els.forEach((e, i) => e.setAttribute('data-p4', String(i)));
+    return { box: [Math.round(r.left), Math.round(r.right), window.innerWidth], wide: d.scrollWidth - d.clientWidth, doc: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth, text: d.innerText, twice,
+      controls: els.map((e) => { const b = e.getBoundingClientRect(); return { words: (e.textContent || e.getAttribute('aria-label') || '').trim().slice(0, 30), w: Math.round(b.width), h: Math.round(b.height), region: e.getAttribute('role') === 'region' }; }),
+      cut: [...d.querySelectorAll('.table-box')].filter((b) => b.scrollWidth > b.clientWidth + 1 && b.scrollLeft === 0 && b.getAttribute('data-more') !== 'right').map((b) => b.getAttribute('aria-label')),
+      clipped: [...d.querySelectorAll('h2, h3, p, dt, dd, th, td, button, a, li, figcaption')].filter((e) => { const c = getComputedStyle(e); return (c.overflowX === 'hidden' || c.textOverflow === 'ellipsis') && e.scrollWidth > e.clientWidth + 1 && !e.closest('.ov-sr') && !e.matches('.ov-sr'); }).map((e) => e.textContent.trim().slice(0, 40)) };
+  });
+  if (!g) { fail(`${when}: the stock drawer is not open`); return; }
+  if (g.box[0] < 0 || g.box[1] > g.box[2] || g.wide > 1 || g.doc > 0) fail(`${when}: the drawer does not fit the window (${JSON.stringify([g.box, g.wide, g.doc])})`);
+  g.twice.forEach((d) => fail(`${when}: duplicate id "${d}"`));
+  g.cut.forEach((t) => fail(`${when}: a table wider than its box has no scroll cue: ${t}`));
+  g.clipped.forEach((t) => fail(`${when}: a text is cut off: "${t}"`));
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /\[object/, /Loading…/, /Paper trading only/, /Claude/]) if (bad.test(g.text)) fail(`${when}: the drawer's text holds ${bad}`);
+  g.controls.filter((c) => !c.region && (c.w < 44 || c.h < 44)).forEach((c) => fail(`${when}: a control of the drawer under 44 px: "${c.words}" is ${c.w}x${c.h}`));
+  (await page.evaluate(contrastFailures, MIN_CONTRAST)).slice(0, 6).forEach((l) => fail(`${when}: contrast ${l.ratio}:1 under ${MIN_CONTRAST} for "${l.text}" in ${l.where}`));
+  const seen = new Set(), dull = new Set();
+  await page.focus('.detail-drawer .drawer-close');
+  for (let k = 0; k < g.controls.length + 4; k++) {
+    const f = await page.evaluate(() => { const a = document.activeElement, d = document.querySelector('.detail-drawer'), c = getComputedStyle(a); return { inside: !!d && d.contains(a), i: a.getAttribute('data-p4'), what: (a.textContent || a.getAttribute('aria-label') || a.tagName).trim().slice(0, 30), ring: c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0 }; });
+    if (!f.inside) { fail(`${when}: Tab left the drawer (on "${f.what}")`); break; }
+    if (k > 0 && !f.ring) dull.add(f.what);
+    if (f.i !== null) seen.add(Number(f.i));
+    await page.keyboard.press('Tab');
+  }
+  dull.forEach((w) => fail(`${when}: no visible focus outline on "${w}" in the drawer`));
+  g.controls.forEach((c, i) => { if (!seen.has(i)) fail(`${when}: Tab never reached "${c.words}" in the drawer`); });
+}
+
+// ---- the flows: each drives the page's own controls, and nothing else ------------------------------------------------------------------------------------------------------------------------------
+// Every part of the drawer has its answer (or its reason), and the reads so far are exactly the ones the state names.
+const s9b4Ready = (page, fail, what) => s9bWait(page, fail, () => { const d = document.querySelector('.detail-drawer'); return !!d && !!d.querySelector('[data-section]') && !d.querySelector('[data-state="loading"]'); }, null, `the stock drawer with every part answered (${what})`);
+function s9b4ReadsAre(st, fail, want, when) { s9b3Same(fail, `${when}: the reads`, st.log.filter((l) => !S9B4_SHELL_READS.includes(l.path) && l.path !== S9B_PREFIX + '/api/state').map((l) => l.key).sort(), want.slice().sort()); }
+const s9b4Press = async (page, sel) => { await page.click(`.detail-drawer ${sel}`); await page.waitForTimeout(250); };
+const s9b4Show = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s), d = e && e.closest('.detail-drawer'); if (d) { const head = d.querySelector('.drawer-head').getBoundingClientRect().height; d.scrollTop += e.getBoundingClientRect().top - d.getBoundingClientRect().top - head - 12; } }, sel);
+async function s9b4Shut(page, fail) {   // Escape closes the drawer and the stock leaves the address
+  await page.keyboard.press('Escape');
+  if (await s9bWait(page, fail, () => !document.querySelector('.detail-drawer'), null, 'the closed drawer')) { const h = await page.evaluate(() => location.hash); if (/stock=/.test(h)) fail(`closing the drawer left the stock in the address: ${h}`); }
+  await s9bRest(page);
+}
+async function s9b4Snap(page, st, name, sel) {
+  const widths = h9b4Shots()[name], size = page.viewportSize(), drawer = Object.prototype.hasOwnProperty.call(H9B4_DRAWER_SHOTS, name), part = Object.prototype.hasOwnProperty.call(H9B4_PART_SHOTS, name);
+  if (!widths || (S9B4_OWNER[name] || name) !== st.name) throw new Error(`the state ${st.name} has no picture called "${name}"`);
+  st.snapped.push(name);
+  if (!SHOTS || !widths.includes(size.width)) return;
+  const file = path.join(SHOTS_DIR9B4, `part4-${name.replace(/_/g, '-')}-${size.width}.jpg`), o = { path: file, type: 'jpeg', quality: QUALITY9B4 };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  await dismissToasts(page); await page.mouse.move(2, 2);   // (a pointer resting on a chart would draw its cross in the picture)
+  if (drawer || part) {   // the window is made tall enough to hold the whole of it, and put back afterwards
+    const box = drawer ? '.detail-drawer' : sel;
+    const tall = await page.evaluate(([s, d]) => { const e = document.querySelector(s); return d ? e.scrollHeight : Math.ceil(e.getBoundingClientRect().height) + 400; }, [box, drawer]);
+    await page.setViewportSize({ width: size.width, height: Math.max(size.height, tall) });
+    await page.waitForTimeout(350);
+    await page.locator(box).first().screenshot(o);
+    await page.setViewportSize(size); await page.waitForTimeout(200);
+  } else { await page.waitForTimeout(250); await page.screenshot(o); }
+  st.shots.push(file);
+}
+const s9b4Says = async (page, fail, id, words, when) => { const t = await s9b4Part(page, id); for (const w of words) if (t === null || !t.includes(w)) fail(`${when}: ${id} does not say ${JSON.stringify(w)}: ${JSON.stringify((t || '').slice(0, 300))}`); };
+const S9B4_FULL = ['st-price', 'st-holding', 'st-chart', 'st-figures', 'st-performance', 'st-technicals', 'st-financials', 'st-shareholding', 'st-similar', 'st-about', 'st-news', 'st-announcements', 'st-insider', 'st-funds'];
+const s9b4Sections = async (page, fail, want, when) => { const g = await s9b4Read(page, '.detail-drawer'); s9b3Same(fail, `${when}: the sections`, g ? g.sections.map((s) => s[0]) : null, want); return g; };
+// a US, UK or Japan page, opened from its address
+function s9b4ForeignDef(sym, name, words, sign) {
+  return { hash: `research?stock=${sym}`, reads: [...s9b4Opens(sym, null), `/api/news?ticker=${sym}`],
+    flow: async (page, fail, st) => {
+      if (!(await s9b4Ready(page, fail, st.name))) return;
+      s9b4ReadsAre(st, fail, s9b4Opens(sym, null), 'on opening');
+      const g = await s9b4Sections(page, fail, ['st-price', 'st-chart', 'st-figures', 'st-performance', 'st-technicals', 'st-financials', 'st-about', 'st-news'], st.name);
+      for (const w of ['View only', ...words]) if (g && !g.text.includes(w)) fail(`the ${st.name} page does not say ${JSON.stringify(w)}`);
+      if (await page.locator('.detail-drawer [data-exchange]').count()) fail('a foreign stock offers NSE and BSE');
+      await s9b4Press(page, '[data-type="candles"]'); await s9b4Foreign(page, fail, '.detail-drawer', `${st.name}, candles`, sign);
+      await s9b4Press(page, '[data-type="line"]'); await s9b4Press(page, '[data-action="show-news"]'); await s9b4Ready(page, fail, 'news');
+      const t = await page.evaluate(() => document.querySelector('.drawer-title').textContent); if (t !== name) fail(`the drawer's title is ${JSON.stringify(t)}, not ${JSON.stringify(name)}`);
+      await s9b4Foreign(page, fail, '.detail-drawer', st.name, sign, true);
+      await s9b4Snap(page, st, st.name);
+      await s9b4DrawerChecks(page, fail, st.name);
+      await s9b4Shut(page, fail);
+    } };
+}
+// A press on a control that saves a file: the browser really saves it, and the file is read back from the disk.
+async function s9b4Saved(page, fail, key, name, want) {
+  const [d] = await Promise.all([page.waitForEvent('download', { timeout: 8000 }).catch(() => null), page.click(`button[data-save="${key}"]`)]);
+  if (!d) { fail(`Export JSON (${key}) saved no file`); return; }
+  const raw = fs.readFileSync(await d.path());
+  if (d.suggestedFilename() !== name) fail(`Export JSON (${key}) named the file ${JSON.stringify(d.suggestedFilename())}, expected ${JSON.stringify(name)}`);
+  if (raw[0] !== 0x7b) fail(`the file of ${key} does not start with "{" (a byte-order mark?)`);
+  let got = null; try { got = JSON.parse(raw.toString('utf8')); } catch (e) { fail(`the file of ${key} is not JSON: ${e.message}`); return; }
+  if (JSON.stringify(got) !== JSON.stringify(want)) fail(`the file of ${key} is not exactly the result the engine sent`);
+  await s9bWait(page, fail, ([k, n]) => { const e = document.querySelector(`button[data-save="${k}"]`).closest('.sg-actions').querySelector('[data-save-note]'); return !!e && e.textContent.includes(n); }, [key, name], `the line that names the saved file (${key})`);
+}
+const s9b4OpenFold = (page, name) => page.evaluate((n) => { const d = document.querySelector(`details[data-fold="${n}"]`); if (d) d.open = true; return !!d; }, name);
+
+// name -> {page (AI research unless said), hash, view, stock (the key of stock-page.json every Indian stock read gets), strategy ([state, paper, source] of the Strategy lab), reads (every read beyond the
+//          shell's own that the state may cause, once each unless it is listed twice), flow, after}
+const S9B4_DEFS = {
+  stock: { hash: 'research?stock=SAMPLE-A', reads: [...s9b4Opens('SAMPLE-A', 'NSE'), '/api/news?ticker=SAMPLE-A'],
+    flow: async (page, fail, st) => {
+      if (!(await s9b4Ready(page, fail, 'the stock page'))) return;
+      s9b4ReadsAre(st, fail, s9b4Opens('SAMPLE-A', 'NSE'), 'on opening');   // no news, no holding, no look-up without a press
+      const g = await s9b4Sections(page, fail, S9B4_FULL, 'an Indian company');
+      if (g) g.sections.filter((s) => s[1] !== 'ready').forEach((s) => fail(`the section ${s[0]} is ${s[1]}`));
+      await s9b4OnePressed(page, fail, '.detail-drawer [data-exchange]', 'NSE', ['NSE', 'BSE']);
+      await s9b4Press(page, '[data-action="show-news"]'); await s9b4Ready(page, fail, 'news');
+      await s9b4Says(page, fail, 'st-news', ['Positive · Order win · high confidence'], 'the labels');
+      await s9b4Snap(page, st, 'stock');
+      await s9b4Press(page, 'button[data-kind="yearly"]'); await s9b4OnePressed(page, fail, '.detail-drawer [data-action="fin-kind"]', 'Yearly', ['Quarterly', 'Yearly']);
+      await s9b4Press(page, 'button[data-quarter="2"]'); await s9b4Says(page, fail, 'st-shareholding', ['61.2%', 'Not available'], 'the third quarter');
+      await s9b4DrawerChecks(page, fail, 'the stock page');
+      await s9b4Shut(page, fail);
+    } },
+  bse: { hash: 'research?stock=SAMPLE-A', reads: [...s9b4Opens('SAMPLE-A', 'NSE'), ...s9b4Opens('SAMPLE-A', 'BSE').slice(0, 3)],
+    flow: async (page, fail, st) => {   // the exchange is changed: the stock, the chart and the announcements are read again, the two others are not
+      if (!(await s9b4Ready(page, fail, 'NSE'))) return;
+      const nse = await s9b4Part(page, 'st-price');
+      await s9b4Press(page, '[data-exchange="BSE"]'); if (!(await s9b4Ready(page, fail, 'BSE'))) return;
+      await s9b4OnePressed(page, fail, '.detail-drawer [data-exchange]', 'BSE', ['NSE', 'BSE']);
+      const g = await s9b4Read(page, '.detail-drawer');
+      for (const id of ['st-price', 'st-chart', 'st-figures', 'st-performance', 'st-technicals', 'st-announcements']) if (!/ · BSE$/.test(g.titles[id] || '')) fail(`the title of ${id} does not say BSE: ${JSON.stringify(g.titles[id])}`);
+      if ((await s9b4Part(page, 'st-price')) === nse) fail('the price part did not change with the exchange');
+      await s9b4Says(page, fail, 'st-announcements', ['BSE refused this server (invented)'], 'announcements BSE refused');
+      await s9b4Snap(page, st, 'bse');
+      await s9b4DrawerChecks(page, fail, 'BSE');
+      await s9b4Press(page, '[data-exchange="NSE"]'); await s9b4Ready(page, fail, 'NSE again');   // read less than a minute ago: nothing is asked again
+      if ((await s9b4Part(page, 'st-price')) !== nse) fail('back on NSE the price part is not the one read first');
+      await s9b4Shut(page, fail);
+    } },
+  late: { hash: 'research?stock=SAMPLE-A', reads: [...s9b4Opens('SAMPLE-A', 'NSE'), ...s9b4Opens('SAMPLE-A', 'BSE').slice(0, 3)], late: s9b4Opens('SAMPLE-A', 'NSE')[0],
+    flow: async (page, fail, st) => {   // the NSE answer comes after BSE was picked and answered: it is never drawn
+      await s9b4Press(page, '[data-exchange="BSE"]');
+      if (!(await s9b4Ready(page, fail, 'BSE while the NSE answer is out'))) { st.hold.go(); return; }
+      const bse = await s9b4Part(page, 'st-price'), other = st.fx.stock_nse.price.last;
+      st.hold.go(); await page.waitForTimeout(500);
+      const now = await s9b4Part(page, 'st-price');
+      if (now !== bse || st.fx.stock_bse.price.last === other) fail(`a late NSE answer replaced the BSE one: ${JSON.stringify(now)}`);
+      await s9b4Shut(page, fail);
+    } },
+  similar: { hash: 'research?stock=SAMPLE-A', reads: [...s9b4Opens('SAMPLE-A', 'NSE'), ...s9b4Opens('SAMPLE-B', 'NSE'), ...s9b4Opens('SAMPLE-A', 'NSE')],
+    flow: async (page, fail, st) => {   // a similar stock opens its own page and changes the address; Back returns. The page is drawn again at each address, so the first stock is read again.
+      const read = async (n) => { for (let k = 0; k < 40 && st.log.filter((l) => l.path === '/api/stock').length < n; k++) await page.waitForTimeout(100); await page.waitForTimeout(150); };
+      if (!(await s9b4Ready(page, fail, 'SAMPLE-A'))) return;
+      await page.click('.detail-drawer a[href="#research?stock=SAMPLE-B"]'); await read(2);
+      if (!(await s9b4Ready(page, fail, 'SAMPLE-B'))) return;
+      if ((await page.evaluate(() => location.hash)) !== '#research?stock=SAMPLE-B') fail('a similar stock did not change the address');
+      await page.goBack(); await read(3);
+      if (!(await s9b4Ready(page, fail, 'after Back'))) return;
+      if ((await page.evaluate(() => location.hash)) !== '#research?stock=SAMPLE-A') fail('Back did not return to the first stock');
+      await s9b4Shut(page, fail);
+    } },
+  fund: { hash: 'research?stock=SAMPLE-F', stock: 'stock_fund', reads: s9b4Opens('SAMPLE-F', 'NSE'),
+    flow: async (page, fail, st) => {
+      if (!(await s9b4Ready(page, fail, 'a fund'))) return;
+      const g = await s9b4Sections(page, fail, ['st-price', 'st-holding', 'st-chart', 'st-performance', 'st-technicals', 'st-about', 'st-news', 'st-announcements'], 'a fund');
+      if (g && !g.text.includes('A fund has no company figures.')) fail('a fund does not say why the company sections are missing');
+      await s9b4Snap(page, st, 'fund');
+      await s9b4DrawerChecks(page, fail, 'a fund');
+      await s9b4Shut(page, fail);
+    } },
+  part_failed: { hash: 'research?stock=SAMPLE-A', stock: 'stock_part_failed', reads: s9b4Opens('SAMPLE-A', 'NSE'),
+    flow: async (page, fail, st) => {   // two parts of one answer could not be read: each says why, the others stay
+      if (!(await s9b4Ready(page, fail, 'a failed part'))) return;
+      const g = await s9b4Sections(page, fail, S9B4_FULL, 'a failed part');
+      if (g) s9b3Same(fail, 'the parts that are not there', g.sections.filter((s) => s[1] !== 'ready').map((s) => s[0]), ['st-technicals', 'st-similar']);
+      await s9b4Says(page, fail, 'st-technicals', ['Could not be read', 'no price history (invented)'], 'technicals');
+      await s9b4Show(page, '.detail-drawer [data-section="st-technicals"]');
+      await s9b4Snap(page, st, 'part_failed');
+      await s9b4DrawerChecks(page, fail, 'a failed part');
+      await s9b4Shut(page, fail);
+    } },
+  day: { hash: 'research?stock=SAMPLE-A', reads: [...s9b4Opens('SAMPLE-A', 'NSE'), '/api/candles?range=1D&ticker=SAMPLE-A'],
+    flow: async (page, fail, st) => {
+      if (!(await s9b4Ready(page, fail, 'before 1D'))) return;
+      await s9b4Press(page, '[data-range="1D"]');
+      await s9bWait(page, fail, () => { const b = document.querySelector('.detail-drawer [data-range="1D"]'); return !!b && b.getAttribute('aria-pressed') === 'true'; }, null, 'the 1D range');
+      await s9b4OnePressed(page, fail, '.detail-drawer [data-range]', '1D', ['1D', '1W', '1M', '3M', '6M', '1Y', '5Y', 'All']);
+      await s9b4Says(page, fail, 'st-chart', ['Prices of 15 Dec 2026, India time.', 'Previous close', 'the dashed line'], '1D');
+      const g = await s9b4Read(page, '.detail-drawer');
+      if (!g.painted.some((w) => /^(09|1[0-5]):\d\d$/.test(w))) fail(`the 1D chart's axis shows no hour of the India session (the browser is in New York): ${JSON.stringify([...new Set(g.painted)].slice(0, 20))}`);
+      if (g.painted.some((w) => /^(2[0-3]|0[0-8]):\d\d$/.test(w))) fail('the 1D chart shows an hour outside the India session: the times were moved again');
+      await s9b4Snap(page, st, 'day', '.detail-drawer [data-section="st-chart"]');
+      await s9b4DrawerChecks(page, fail, '1D');
+      await s9b4Shut(page, fail);
+    } },
+  candles: { hash: 'research?stock=SAMPLE-A', reads: s9b4Opens('SAMPLE-A', 'NSE'),
+    flow: async (page, fail, st) => {   // every indicator on; choosing what is drawn reads nothing
+      if (!(await s9b4Ready(page, fail, 'before candles'))) return;
+      await s9b4Press(page, '[data-type="candles"]'); await s9b4OnePressed(page, fail, '.detail-drawer [data-type]', 'Candles', ['Line', 'Candles']);
+      s9b3Same(fail, 'the indicators that start on', (await s9b4Pressed(page, '.detail-drawer [data-show]')).map((b) => [b.words, b.on]), [['Averages', 'true'], ['Bollinger', 'false'], ['RSI', 'false'], ['MACD', 'false'], ['Volume', 'true']]);
+      for (const k of ['bb', 'rsi', 'macd']) await s9b4Press(page, `[data-show="${k}"]`);
+      if ((await s9b4Pressed(page, '.detail-drawer [data-show]')).some((b) => b.on !== 'true')) fail('an indicator that was pressed is not on');
+      await s9b4Says(page, fail, 'st-chart', ['20-day EMA', '50-day EMA', '200-day average', 'Bollinger upper', 'RSI (14)', 'MACD signal', 'Volume'], 'the text line under the candles');
+      if (!(await page.locator('.detail-drawer #tv-attr-logo').count())) fail('the chart library\'s attribution is missing');
+      await s9b4Snap(page, st, 'candles', '.detail-drawer [data-section="st-chart"]');
+      await s9b4DrawerChecks(page, fail, 'candles');
+      await s9b4Shut(page, fail);
+    } },
+  holding: { hash: 'research?stock=SAMPLE-A', reads: [...s9b4Opens('SAMPLE-A', 'NSE'), '/api/my-portfolio', '/api/my-portfolio'],
+    flow: async (page, fail, st) => {   // read only on a press, once for each press
+      if (!(await s9b4Ready(page, fail, 'before the press'))) return;
+      await page.waitForTimeout(800);
+      const reads = () => st.log.filter((l) => l.path === '/api/my-portfolio').length;
+      if (reads() !== 0) fail(`the holding was read ${reads()} times before any press`);
+      await s9b4Says(page, fail, 'st-holding', ['Your Groww holding (read-only)', 'Not read until you press.', 'A press can use one of Groww\'s daily logins.'], 'before the press');
+      await s9b4Press(page, '[data-action="show-holding"]'); await page.waitForTimeout(500);
+      if (reads() !== 1) fail(`one press read the holding ${reads()} times`);
+      await s9b4Says(page, fail, 'st-holding', ['100', '₹11,000', 'Read my holding again'], 'after the press');
+      await s9b4Show(page, '.detail-drawer [data-section="st-price"]');
+      await s9b4Snap(page, st, 'holding');
+      await s9b4DrawerChecks(page, fail, 'the holding');
+      if (reads() !== 1) fail('moving through the drawer read the holding again');
+      await s9b4Press(page, '[data-action="show-holding"]'); await page.waitForTimeout(500);
+      if (reads() !== 2) fail(`the second press made it ${reads()} reads, not 2`);
+      await s9b4Shut(page, fail);
+    } },
+  not_held: { hash: 'research?stock=SAMPLE-F', stock: 'stock_fund', reads: [...s9b4Opens('SAMPLE-F', 'NSE'), '/api/my-portfolio'],
+    flow: async (page, fail) => {
+      if (!(await s9b4Ready(page, fail, 'a stock that is not held'))) return;
+      await s9b4Press(page, '[data-action="show-holding"]'); await page.waitForTimeout(400);
+      await s9b4Says(page, fail, 'st-holding', ['You do not hold this in Groww.'], 'not held');
+      await s9b4Shut(page, fail);
+    } },
+  practice: { view: 'practice', hash: 'research?account=practice&stock=SAMPLE-A', reads: s9b4Opens('SAMPLE-A', 'NSE'),
+    flow: async (page, fail) => {   // the Practice view: the same market data, no Groww holding, and no market picker (its look-up takes NSE codes only)
+      if (!(await s9b4Ready(page, fail, 'the Practice view'))) return;
+      await s9b4Sections(page, fail, S9B4_FULL.filter((s) => s !== 'st-holding'), 'the Practice view');
+      if (await page.locator('#page [data-market]').count()) fail('the look-up offers other markets in the Practice view');
+      await s9b4DrawerChecks(page, fail, 'the Practice view');
+      await s9b4Shut(page, fail);
+    } },
+  us: s9b4ForeignDef('SAMPLEUS.US', 'Sample US Company', ['United States', 'NYSE / Nasdaq', 'USD', '$212.40'], '$'),
+  uk: s9b4ForeignDef('SAMPLEUK.L', 'Sample UK Company', ['United Kingdom', 'LSE', 'GBp (pence)'], null),
+  jp: s9b4ForeignDef('SAMPLEJP.T', 'Sample Japan Company', ['Japan', 'TSE', 'JPY'], '\u00a5'),
+  pick_lookup: { reads: ['/api/search?market=US&q=sampleus', '/api/lookup?ticker=SAMPLEUS.US'],
+    flow: async (page, fail, st) => {   // the picker of the look-up: India on opening, US picked, a suggestion list of that market, then the card
+      const at = '#page [data-market]';
+      await s9b4OnePressed(page, fail, at, 'India', S9B4_MARKETS);
+      await page.click(`${at}[data-market="US"]`); await s9b4OnePressed(page, fail, at, 'US', S9B4_MARKETS);
+      await page.fill('#rs-q', 'sampleus');
+      if (!(await s9bWait(page, fail, () => document.querySelectorAll('#page [role="option"]').length === 2, null, 'the two US suggestions'))) return;
+      await s9b4Snap(page, st, 'pick_lookup', '#page [data-slot="rs-lookup"]');
+      await page.click('#page [data-action="lookup"]');
+      if (!(await s9bWait(page, fail, () => !!document.querySelector('.rs-stock-card'), null, 'the card of the US stock'))) return;
+      await s9b4OnePressed(page, fail, at, 'US', S9B4_MARKETS);
+      await s9b4Foreign(page, fail, '.rs-stock-card', 'the US card', '$');
+      const g = await s9b4Read(page, '.rs-stock-card');
+      s9b3Same(fail, 'the controls of the US card', g.controls.map((c) => c.words), ['Open stock page']);
+      for (const w of ['United States', 'NYSE / Nasdaq', 'USD', 'View only']) if (!g.text.includes(w)) fail(`the US card does not say ${JSON.stringify(w)}`);
+      await s9b4Snap(page, st, 'foreign_card', '#page [data-slot="rs-lookup"]');
+      await s9bRest(page);
+    } },
+  pick_search: { page: 'overview', reads: [...S9B4_OVERVIEW_READS, '/api/search?q=sample', '/api/search?market=JP&q=sample', ...s9b4Opens('SAMPLEJP.T', null)], stand: true,
+    flow: async (page, fail, st) => {   // the picker of the search dialog: India on every opening, Japan picked, the typed text searched there, then a share's one link
+      const at = 'dialog.pal-dialog [data-market]';
+      if (!(await s9b3Open(page, fail))) return;
+      await s9b4OnePressed(page, fail, at, 'India', S9B4_MARKETS);
+      if (!(await s9b3Type(page, fail, 'sample'))) return;
+      await page.click(`${at}[data-market="JP"]`); await page.waitForTimeout(300);
+      if (!(await s9bWait(page, fail, () => { const n = document.querySelectorAll('dialog.pal-dialog li[data-kind="share"]'); return n.length === 1 && /SAMPLEJP\.T/.test(n[0].textContent); }, null, 'the one share of Japan'))) return;
+      await s9b4OnePressed(page, fail, at, 'Japan', S9B4_MARKETS);
+      await s9b4Snap(page, st, 'pick_search');
+      await s9b3DialogChecks(page, fail, 'Japan picked');
+      await page.focus('#pal-input'); await page.keyboard.press('Enter');
+      const g = await s9b3Dialog(page);
+      s9b3Same(fail, 'the second step of a Japan share', g.step && [g.step.links, g.step.fine], [[['Open stock page', '#research?stock=SAMPLEJP.T', null]], S9B4_NOTE]);
+      await s9b4Foreign(page, fail, 'dialog.pal-dialog [data-pal="two"]', 'the search step of a Japan share', null);
+      await s9b4Snap(page, st, 'search_step');
+      await s9b3DialogChecks(page, fail, 'the step of a Japan share');
+      await s9b3Escape(page, fail, 'the step of a Japan share');
+      if (await s9b3Open(page, fail)) { await s9b4OnePressed(page, fail, at, 'India', S9B4_MARKETS); await s9b3Escape(page, fail, 'India again on the next opening'); }
+      await s9bRest(page);
+    },
+    after: async (page, st, width, fail) => {   // the link is followed: the page of the Japan stock opens, and only its own two reads are made
+      await page.evaluate(() => { location.hash = '#research?stock=SAMPLEJP.T'; });
+      if (await s9b4Ready(page, fail, 'the Japan stock from the search')) await s9b4Foreign(page, fail, '.detail-drawer', 'the Japan page from the search', '\u00a5', true);
+    } },
+  fan: { page: 'strategy', strategy: ['state_factor_noisy', 'paper_factor_noisy', 'bt'], reads: [],
+    flow: async (page, fail, st) => {
+      if (!(await s9b4OpenFold(page, 'luck-resample'))) { fail('the resampled ranges are not on the page'); return; }
+      const mc = st.state.factor_backtest.validation.monte_carlo, months = mc.fan.p50.length - 1;
+      const g = await page.evaluate(() => { const f = document.querySelector('[data-fold="luck-resample"] figure.fan'); if (!f) return null; const t = (s) => [...f.querySelectorAll(s)].map((e) => e.textContent.replace(/\s+/g, ' ').trim());
+        return { bands: f.querySelectorAll('.fan-draw:first-child polygon').length, lines: f.querySelectorAll('.fan-draw:first-child polyline').length, key: t('.fan-key li'), rows: t('.fan-last tbody tr'), caption: t('.fan-last caption')[0], alts: [...f.querySelectorAll('svg[role="img"]')].map((s) => s.getAttribute('aria-label')), inline: f.querySelectorAll('[style]').length, bars: f.querySelectorAll('.fan-bar').length, small: [...f.querySelectorAll('svg text')].filter((x) => x.getBoundingClientRect().height < 9).length }; });
+      if (!g) { fail('the fan is not drawn'); return; }
+      if (g.bands < 2 || g.lines < 2 || g.bars < 1 || g.inline || g.alts.length !== 2 || g.alts.some((a) => !a)) fail(`the fan's drawing reads ${JSON.stringify(g)}`);
+      if (g.key.length < 4 || g.rows.length < 5 || !g.caption.includes(`month ${months}`)) fail(`the fan's legend or its table of month ${months} is short: ${JSON.stringify([g.key, g.rows, g.caption])}`);
+      if (g.small) fail(`${g.small} texts of the fan are drawn under 9 px tall`);
+      await s9b4Snap(page, st, 'fan', '[data-fold="luck-resample"]');
+      await s9bRest(page);
+    } },
+  no_fan: { page: 'strategy', strategy: ['state_factor_novalidation', 'paper_factor_novalidation', 'bt'], reads: [],
+    flow: async (page, fail, st) => {   // an older result without the resampled months: no fan, no empty box in its place
+      if (await page.locator('#page .fan, #page [class^="fan-"]').count()) fail('a result without a fan draws a part of one');
+      const s = await page.evaluate(() => { const e = document.querySelector('[data-section="sg-validation"]'); return e ? [e.getAttribute('data-state'), e.textContent.trim().length > 40] : null; });
+      s9b3Same(fail, 'the luck check of a result without a fan', s, ['ready', true]);
+      await s9b4Snap(page, st, 'no_fan', '[data-section="sg-validation"]');
+      await s9bRest(page);
+    } },
+  exports: { page: 'strategy', strategy: ['state_full', 'paper', 'tfull'], reads: [],
+    flow: async (page, fail, st) => {
+      const from = st.log.length;
+      await s9b4Saved(page, fail, 'screen', `screen-${st.state.screen.universe}.json`, st.state.screen);
+      await s9b4Snap(page, st, 'export_screen', '[data-section="sg-screen"]');
+      const file = `backtest-${st.state.backtest.summary.investor.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}.json`;
+      await s9b4Saved(page, fail, 'deals', file, st.state.backtest);
+      await s9b4Snap(page, st, 'export_deals', '[data-section="sg-deals"]');
+      if (st.log.length !== from) fail(`saving a file asked the engine something: ${JSON.stringify(st.log.slice(from).map((l) => l.key))}`);
+      await s9bRest(page);
+    },
+    after: async (page, st, width, fail) => {   // Open in Screener: the same list with the Momentum leaders preset; a list of 150 stocks waits for its own button, so nothing is read
+      await page.click('#page a.sg-open');
+      if (!(await s9bWait(page, fail, () => document.getElementById('title').textContent === 'Screener' && !!document.querySelector('[data-action="load-list"]'), null, 'the Screener with the list waiting to be loaded'))) return;
+      const at = await page.evaluate(() => [location.hash, [...document.querySelectorAll('[data-section="sc-presets"] [aria-pressed="true"]')].map((b) => b.textContent.replace(/\s+/g, ' ').trim())]);
+      if (at[0] !== '#screener?p=momentum&u=NIFTYMIDCAP150' || !at[1].some((t) => /Momentum leaders/.test(t))) fail(`Open in Screener went to ${JSON.stringify(at)}`);
+    } },
+};
+
+// ---- what every state's page must hold at the end (on top of the rules of every stage) ----------------------------------------------------------------------------------------------------------------
+async function s9b4Checks(page, st, width, fail) {
+  const d = st.def, g = await page.evaluate(() => ({ dialogs: document.querySelectorAll('dialog[open], .detail-drawer').length, text: document.body.innerText, local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie }));
+  if (g.dialogs) fail('a dialog or the drawer is still open after the flow');
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /\[object/, /Loading…/, /Paper trading only/]) if (bad.test(g.text)) fail(`the page text holds ${bad}`);
+  if (g.local.some((k) => k !== 'liveSeen') || g.session.length || g.cookie) fail(`something other than the last-visit marker is in browser storage: ${JSON.stringify([g.local, g.session, g.cookie])}`);
+  (await page.evaluate(tablesWithoutCue)).filter((t) => !/^Investor activity/.test(t)).forEach((t) => fail(`a table wider than its box has no scroll cue: ${t}`));   // (the Overview's own table has no cue on a phone: older than this part, named in the README)
+  s9b3Same(fail, 'the pictures the flow reached', st.snapped.slice().sort(), Object.keys(h9b4Shots()).filter((n) => (S9B4_OWNER[n] || n) === st.name).sort());
+  if (d.after) await d.after(page, st, width, fail);
+  s9b4ReadsAre(st, fail, d.reads, 'in the whole state');
+  const other = st.log.filter((l) => l.method !== 'GET'); if (other.length) fail(`a request that is not a GET: ${JSON.stringify(other.map((l) => l.method + ' ' + l.path))}`);
+  S9B4_TALLY.pages += 1;
+}
+function s9b4Build(name, cov) {
+  const d = S9B4_DEFS[name], practice = d.view === 'practice', page = d.page || 'research';
+  const st = { name, def: d, stage9b4: true, practice, hash: d.hash || page, coverage: cov, timezone: H9_TZ, scale: 1, stopped: false, clock: HEALTH_NOW, allow: [], dropped: [], log: [], snapped: [], fx: FX('stock-page'), hold: null, shoot: () => false, dialog: false, practiceState: S9B_STATE().full };
+  if (d.late) st.hold = Object.assign(r8Gate(), { key: d.late });
+  st.answers = d.strategy ? strategyAnswers('live', d.strategy[0], d.strategy[1], d.strategy[2]) : page === 'overview' ? Object.assign(s9b4Answers(st), overviewAnswers('live')) : s9b4Answers(st);
+  if (d.strategy) st.state = JSON.parse(JSON.stringify(FX(d.strategy[2] === 'bt' ? 'strategy-backtest' : 'strategy-tools')[d.strategy[0]]));
+  st.handler = s9b4Handler(st);
+  st.before = async (pg) => { await pg.addInitScript(s9b4CanvasWords); if (d.stand) await pg.addInitScript(s9b3StandIns, { voice: 'none', mic: 'quiet', words: '' }); };
+  st.early = async (pg, fail) => { await d.flow(pg, fail, st); };
+  return st;
+}
+async function runStage9b4(browser, base, problems, shots) {
+  const only = process.env.STAGE9B4_ONLY ? process.env.STAGE9B4_ONLY.split(',') : null;
+  s9b4Cov = h9Coverage(S9B4_COVERED);
+  for (const name of Object.keys(S9B4_DEFS)) {
+    if (only && !only.includes(name)) continue;
+    for (const w of S9B4_ALL) { const st = s9b4Build(name, s9b4Cov); st.shots = shots; await checkOne(browser, base, S9B4_DEFS[name].page || 'research', S9B_SIZES[w], problems, shots, st); }
+  }
+  const rep = s9b4Cov.report();
+  console.log(`Part 4 requests: ${S9B4_TALLY.pages} pages; ${S9B4_TALLY.gets} engine reads, every one a GET answered from fixtures; ${S9B4_TALLY.foreign} of them for a US, UK or Japan stock`);
+  console.log(`Part 4 JS coverage: ${rep.line}`);
+  if (rep.never.length) console.log(`functions of the part 4 files the run never called (information, not a failure): ${rep.never.length}: ${rep.never.slice(0, 40).join('; ')}`);
+  if (!only) rep.missing.forEach((n) => problems.push(`no coverage was read for ${n} (it never loaded)`));
+}
+
 async function main() {
   const plan = shotsPlan(process.argv.slice(2), process.env), dir = plan.dir;
   if (STAGE7) SHOTS_DIR7 = dir;
@@ -5484,6 +5952,7 @@ async function main() {
   if (STAGE9B) SHOTS_DIR9B = dir;
   if (STAGE9B2) SHOTS_DIR9B2 = dir;
   if (STAGE9B3) SHOTS_DIR9B3 = dir;
+  if (STAGE9B4) SHOTS_DIR9B4 = dir;
   if (SHOTS) clearShots(dir, plan.pattern);   // only this stage's own pictures directly in its folder (stage 7: strategy-*.jpg)
   const sample = ARG_BASE ? null : await startSample();
   ownSample = sample !== null;
@@ -5502,6 +5971,7 @@ async function main() {
     else if (STAGE9B) await runStage9b(browser, base, problems, shots);
     else if (STAGE9B2) await runStage9b2(browser, base, problems, shots);
     else if (STAGE9B3) await runStage9b3(browser, base, problems, shots);
+    else if (STAGE9B4) await runStage9b4(browser, base, problems, shots);
     else if (STAGE6) { await runStage6(browser, base, problems, shots); await runResearch6(browser, base, problems, shots); }
     else if (process.env.SCREENER_ONLY) await runScreener8b(browser, base, problems, shots);   // (while working on the Screener's states: only those)
     else {
@@ -5529,7 +5999,8 @@ async function main() {
   const total7 = written7.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
   const written9b2 = SHOTS && STAGE9B2 ? fs.readdirSync(dir).filter((f) => STAGE9B2_FILES.test(f)) : [];
   const written9b3 = SHOTS && STAGE9B3 ? fs.readdirSync(dir).filter((f) => STAGE9B3_FILES.test(f)) : [];
-  console.log(SHOTS ? (STAGE9B3 ? `${written9b3.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B2 ? `${written9b2.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B ? `${written9b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9S ? `${written9s.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9 ? `${written9.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8B ? `${written8b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
+  const written9b4 = SHOTS && STAGE9B4 ? fs.readdirSync(dir).filter((f) => STAGE9B4_FILES.test(f)) : [];
+  console.log(SHOTS ? (STAGE9B4 ? `${written9b4.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B3 ? `${written9b3.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B2 ? `${written9b2.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B ? `${written9b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9S ? `${written9s.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9 ? `${written9.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8B ? `${written8b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
   if (SHOTS && STAGE7) { if (written7.length !== 4 + SHOT_STATES7.length) problems.push(`expected ${4 + SHOT_STATES7.length} stage 7 screenshots, wrote ${written7.length}`); if (total7 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total7 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   if (SHOTS && STAGE8) { const only8 = process.env.STAGE8_ONLY ? process.env.STAGE8_ONLY.split(',') : null, want8 = r8Defs().filter((d) => !only8 || only8.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8.length !== want8) problems.push(`expected ${want8} stage 8 screenshots, wrote ${written8.length}`); if (total8 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total8 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   if (SHOTS && STAGE8B) { const only8b = process.env.STAGE8B_ONLY ? process.env.STAGE8B_ONLY.split(',') : null, want8b = sc8bDefs().filter((d) => !only8b || only8b.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8b.length !== want8b) problems.push(`expected ${want8b} stage 8b screenshots, wrote ${written8b.length}`); if (total > 6 * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
@@ -5558,9 +6029,14 @@ async function main() {
     const want9b3 = s9b3Pictures(only9b3).reduce((n, [, w]) => n + w.length, 0);
     if (written9b3.length !== want9b3) problems.push(`expected ${want9b3} stage 9b part 3 screenshots, wrote ${written9b3.length}`);
   }
+  if (SHOTS && STAGE9B4) {
+    const only9b4 = process.env.STAGE9B4_ONLY ? process.env.STAGE9B4_ONLY.split(',') : null;
+    const want9b4 = s9b4Pictures(only9b4).reduce((n, [, w]) => n + w.length, 0);
+    if (written9b4.length !== want9b4) problems.push(`expected ${want9b4} stage 9b part 4 screenshots, wrote ${written9b4.length}`);
+  }
   const wantShots = STAGE6 ? 26 : STAGE5 ? 2 * 3 * SIZES.length + 6 : PAGES.length * SIZES.length;   // stage 5: live, saved and not linked at three widths per page, plus six more states at 1440
-  if (SHOTS && !STAGE7 && !STAGE8 && !STAGE8B && !STAGE9 && !STAGE9S && !STAGE9B && !STAGE9B2 && !STAGE9B3 && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
-  const limitMb = STAGE8 || STAGE8B || STAGE9 || STAGE9S || STAGE9B || STAGE9B2 || STAGE9B3 ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
+  if (SHOTS && !STAGE7 && !STAGE8 && !STAGE8B && !STAGE9 && !STAGE9S && !STAGE9B && !STAGE9B2 && !STAGE9B3 && !STAGE9B4 && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
+  const limitMb = STAGE8 || STAGE8B || STAGE9 || STAGE9S || STAGE9B || STAGE9B2 || STAGE9B3 || STAGE9B4 ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
   if (SHOTS && total > limitMb * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the ${limitMb} MB limit`);
   CSP_HITS.forEach((h) => problems.push(`Content-Security-Policy violation: ${h}`));
   console.log(`Content-Security-Policy: ${CSP_HITS.length} violation(s) in ${cspPages} page(s)`);
@@ -5576,7 +6052,7 @@ async function main() {
 // states alone while working on them) prints a loud PARTIAL RUN line instead and exits with 3, so nothing that reads the exit code or the last line takes it for the real result.
 // Every *_ONLY switch this file reads must be listed here (a test reads the file and fails on one that is not).
 const OK_LINE = 'OK: no sideways scroll, no console errors, every control reachable by Tab with a visible outline, contrast at least 4.5:1, no request other than a same-origin GET';
-const PARTIAL_SWITCHES = { SCREENER_ONLY: 'Screener states', STAGE8_ONLY: 'Replay (stage 8) states', STAGE8B_ONLY: 'Screener (stage 8b) states', STAGE9_ONLY: 'System health (stage 9) states', STAGE9S_ONLY: 'Settings (stage 9s) states', STAGE9B_ONLY: 'practice side (stage 9b) states', STAGE9B2_ONLY: 'stage 9b part 2 states', STAGE9B3_ONLY: 'stage 9b part 3 states' };
+const PARTIAL_SWITCHES = { SCREENER_ONLY: 'Screener states', STAGE8_ONLY: 'Replay (stage 8) states', STAGE8B_ONLY: 'Screener (stage 8b) states', STAGE9_ONLY: 'System health (stage 9) states', STAGE9S_ONLY: 'Settings (stage 9s) states', STAGE9B_ONLY: 'practice side (stage 9b) states', STAGE9B2_ONLY: 'stage 9b part 2 states', STAGE9B3_ONLY: 'stage 9b part 3 states', STAGE9B4_ONLY: 'stage 9b part 4 states' };
 function finish(env, problems) {
   if (problems && problems.length) return { code: 1, text: `FAILED: ${problems.length} problem(s)` };
   const narrowed = Object.keys(PARTIAL_SWITCHES).filter((k) => env[k]);
@@ -5585,4 +6061,4 @@ function finish(env, problems) {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-else module.exports = { finish, ratingProblems, csvCells, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, STAGE8B_FILES, OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, OUT9B, OUT9B2, OUT9B3, STAGE9_FILES, STAGE9S_FILES, STAGE9B_FILES, STAGE9B2_FILES, STAGE9B3_FILES };
+else module.exports = { finish, ratingProblems, csvCells, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, STAGE8B_FILES, OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, OUT9B, OUT9B2, OUT9B3, OUT9B4, STAGE9_FILES, STAGE9S_FILES, STAGE9B_FILES, STAGE9B2_FILES, STAGE9B3_FILES, STAGE9B4_FILES };

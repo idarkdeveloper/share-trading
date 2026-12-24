@@ -11,7 +11,7 @@
 //  - every time shown is made from deps.now(), the page's clock, so nothing depends on the real date;
 //  - the chosen paper account lives in the address (acct) through IDEV.Address, never in browser storage.
 // A results section is {id, title, draw(stateResult, params, now) -> {state, message?, body}, onClick?(target, ctx) -> boolean}; ctx is {params(), setParams(o),
-// repaint()}. create(deps) is for tests; the browser registers one instance as "strategy".
+// repaint(), save(name, text) (components/file-save.js: a file made in the browser from what the page already holds)}. create(deps) is for tests; the browser registers one instance as "strategy".
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
@@ -298,10 +298,11 @@
       focusHeading(id);
     }
     function focusIn(id, sel) { var el = slot(id), n = el && typeof el.querySelector === "function" ? el.querySelector(sel) : null; if (n && typeof n.focus === "function") n.focus(); }
-    function ctx() { return {params: addr, setParams: setParams, mem: mem, repaint: function (id) { paintState(typeof id === "string" ? id : undefined); }, focusIn: focusIn, state: function () { return stateGood && stateGood.data; }}; }
+    function ctx() { return {params: addr, setParams: setParams, mem: mem, repaint: function (id) { paintState(typeof id === "string" ? id : undefined); }, focusIn: focusIn, state: function () { return stateGood && stateGood.data; }, save: deps.Save ? deps.Save.save : null}; }
 
     function teardown() {
       alive = false;
+      if (deps.Save) deps.Save.release();
       Object.keys(loaders).forEach(function (k) { loaders[k].cancel(); });
       stopTimer();
       RESULT_SLOTS.forEach(dropChart);
@@ -365,7 +366,7 @@
     var I = window.IDEV;
     // State: the shared read of /api/state with the time it began ({data, at})
     if (I.App && I.StrategyService && I.Loader && I.StrategyModel && I.ChartPanel && I.Address) {
-      I.App.register("strategy", create({State: function (o) { return I.App.state(o).then(function (r) { return r.ok === true ? {data: r.data, at: r.at} : Promise.reject({status: r.status, message: r.message}); }); }, Strategy: I.StrategyService, Loader: I.Loader, Model: I.StrategyModel, Address: I.Address, Chart: I.ChartPanel,
+      I.App.register("strategy", create({State: function (o) { return I.App.state(o).then(function (r) { return r.ok === true ? {data: r.data, at: r.at} : Promise.reject({status: r.status, message: r.message}); }); }, Strategy: I.StrategyService, Loader: I.Loader, Model: I.StrategyModel, Address: I.Address, Chart: I.ChartPanel, Save: I.FileSave ? I.FileSave.create(window, document) : null,
         history: window.history, doc: document, win: window, now: function () { return Date.now(); },
         setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }}));
     }

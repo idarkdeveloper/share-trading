@@ -313,13 +313,14 @@ check("second step: a plain press on a link goes there and closes the dialog; a 
     }
   }
 });
-check("second step: a valid code that matched no share is offered as typed; a US, UK or Japan code gets no links and the line that says why; markup in a name stays text", async () => {
+check("second step: a valid code that matched no share is offered as typed; a US, UK or Japan code gets one link, its stock page, and the view-only line; markup in a name stays text", async () => {
   const r = rig().open(); r.search([]); await r.type("zzqq");
   assert.deepStrictEqual(r.rowTexts(), ["ZZQQ as typed", "Ask: zzqq"]); r.key("Enter");
   assert.strictEqual(r.q('[data-pal="two"] h3').textContent, "ZZQQ"); assert.deepStrictEqual(r.q('[data-pal="two"]').querySelectorAll("a").map((a) => a.getAttribute("href")), M.actions("ZZQQ").map((a) => a.href));
   r.q('[data-pal="back"]').click(); await r.type("sampleus.us"); r.key("Enter");
-  assert.strictEqual(r.q('[data-pal="two"]').querySelectorAll("a").length, 0); assert.ok(r.q('[data-pal="two"]').textContent.includes(M.FOREIGN_NOTE));
-  assert.strictEqual(r.doc.activeElement, r.q('[data-pal="two"] h3'), "with no link the focus is on the share's name");
+  { const two = r.q('[data-pal="two"]'), a = two.querySelectorAll("a"); assert.deepStrictEqual(a.map((x) => [x.textContent, x.getAttribute("href")]), [["Open stock page", "#research?stock=SAMPLEUS.US"]]);
+    assert.ok(two.textContent.includes("US, UK and Japan stocks are for viewing only: no orders, practice or real.") && !two.textContent.includes(M.ACTIONS_NOTE)); assert.strictEqual(r.doc.activeElement, a[0]);
+    for (const e of a.concat(two.querySelectorAll("button"))) assert.ok(!/size|buy|sell|order|approve/i.test(e.textContent + " " + (e.getAttribute("href") || "")), e.textContent); }
   r.q('[data-pal="back"]').click();
   // hostile text: in what is typed and in a name the engine sent
   r.search([{symbol: "SAMPLE-A", name: HOSTILE, score: 1}, {symbol: "<b>X</b>", name: "bad code", score: 1}, {symbol: "SAMPLE-B", name: "Sample Company B", score: 1}]);
@@ -327,6 +328,16 @@ check("second step: a valid code that matched no share is offered as typed; a US
   assert.deepStrictEqual(r.rowTexts(), ["SAMPLE-A · " + HOSTILE, "SAMPLE-B · Sample Company B"], "a row with a code that fails the check is not drawn");
   assert.strictEqual(r.dlg().querySelectorAll("b").length, 0); r.key("Enter"); assert.strictEqual(r.q('[data-pal="two"] h3').textContent, "SAMPLE-A · " + HOSTILE); assert.strictEqual(r.dlg().querySelectorAll("b").length, 0);
   r.done();
+});
+
+check("market: four real buttons, India on every open; the search carries the market, a late answer of the other market never draws, and the pressed button keeps the focus", async () => {
+  const r = rig().open(), mk = (k) => r.q('button[data-market="' + k + '"]'), pressed = () => r.dlg().querySelectorAll("button[data-market]").map((b) => b.getAttribute("aria-pressed"));
+  assert.deepStrictEqual(r.dlg().querySelectorAll("button[data-market]").map((b) => [b.getAttribute("type"), b.textContent]), [["button", "India"], ["button", "US"], ["button", "UK"], ["button", "Japan"]]); assert.deepStrictEqual(pressed(), ["true", "false", "false", "false"]);
+  const gates = []; r.search((c) => { const g = deferred(); gates.push([c.url, g]); return g.p; }); await r.type("sample"); mk("US").focus(); mk("US").click(); assert.deepStrictEqual(pressed(), ["false", "true", "false", "false"]); assert.strictEqual(r.doc.activeElement, mk("US")); assert.strictEqual(r.box().value, "sample");
+  r.timers.advance(Palette.SEARCH_WAIT_MS); await settle(); assert.deepStrictEqual(gates.map((g) => g[0]), ["/api/search?q=sample", "/api/search?q=sample&market=US"]);
+  gates[1][1].res(wire([{symbol: "SAMPLEUS.US", name: "Sample US Company"}])); await settle(); gates[0][1].res(wire(SHARES())); await settle(); assert.deepStrictEqual(r.rowTexts(), ["SAMPLEUS.US · Sample US Company"]);
+  r.search([]); await r.type("zzqq"); assert.strictEqual(r.rowTexts()[0], "ZZQQ.US as typed"); assert.strictEqual(r.note(), "No match, or the search could not be reached. You can still look up the code.");
+  r.pal.close(); r.open(); assert.deepStrictEqual(pressed(), ["true", "false", "false", "false"], "nothing is remembered"); assert.deepStrictEqual(r.sent(), []); r.done();
 });
 
 // ==== task 6: asking ========================================================================================================================================
@@ -472,9 +483,9 @@ check("answer: an answer that names a page opens it at once, by the model's own 
     r.done();
   }
 });
-check("answer: a stock that fails the check, or a US, UK or Japan one, is not opened; a local model's answer says so; refused and not understood are the sentence only", async () => {
+check("answer: a stock that fails the check is not opened, a US, UK or Japan one opens its page with the view-only line; a local model's answer says so; refused and not understood are the sentence only", async () => {
   const f = rig(); f.answer(fx("stock_foreign")); await f.ask("open sample us");
-  assert.deepStrictEqual(f.went, []); assert.ok(f.text().includes(fx("stock_foreign").say) && f.text().includes(M.FOREIGN_NOTE)); assert.strictEqual(f.slot.querySelectorAll("a").length, 0); f.done();
+  assert.deepStrictEqual(f.went, ["#research?stock=SAMPLEUS.US"]); assert.ok(f.text().includes(fx("stock_foreign").say) && f.text().includes(M.FOREIGN_NOTE)); assert.strictEqual(f.slot.querySelectorAll("a").length, 0); f.done();
   const bad = fx("stock"); bad.args.ticker = "../../api/x"; bad.args.alternatives = [{symbol: "javascript:alert(1)", name: "x"}, {symbol: "#deals", name: "y"}];
   const b = rig(); b.answer(bad); await b.ask("open it"); assert.deepStrictEqual(b.went, []); assert.strictEqual(b.slot.querySelectorAll("a").length, 0); assert.strictEqual(b.hash(), "#overview"); b.done();
   const m = rig(); m.answer(fx("model_stock")); await m.ask("the one with the sample"); assert.ok(m.text().includes(M.MODEL_NOTE)); m.done();

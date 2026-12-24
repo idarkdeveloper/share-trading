@@ -1,4 +1,4 @@
-// Shared formatting: HTML escaping, Indian rupees, signed figures and India time. Pure functions, no DOM.
+// Shared formatting: HTML escaping, Indian rupees, a foreign stock's own currency, signed figures and India time. Pure functions, no DOM.
 (function () {
   "use strict";
 
@@ -35,7 +35,42 @@
     return (v < 0 && body !== "0" ? MINUS : "") + "₹" + body;
   }
 
-  function signed(v, kind) {
+  // ---- a figure in the currency the engine names (a US, UK or Japan stock). Nothing is ever converted, and with no currency known the figure is not shown.
+  var CURRENCY = /^[A-Za-z]{3}$/;
+  function isPence(c) { return c === "GBp" || c === "GBX"; }
+  function sign(c) { return c === "USD" ? "$" : c === "GBP" ? "£" : c === "JPY" ? "¥" : c === "INR" ? "₹" : c + " "; }   // any other code is written before the figure
+  function byThrees(digits) { return digits.replace(/\B(?=(\d{3})+$)/g, ","); }
+  // The magnitude with its currency: "$1,234.50", "72.50p" (pence), "EUR 12.50". null when it cannot be exact or the currency is not known.
+  function moneyBody(abs, currency) {
+    if (typeof currency !== "string" || !CURRENCY.test(currency) || abs > Number.MAX_SAFE_INTEGER) return null;
+    if (currency === "INR") return "₹" + rupeeBody(abs);
+    var p = abs.toFixed(2).split("."), body = byThrees(p[0]) + (p[1] === "00" ? "" : "." + p[1]);
+    return isPence(currency) ? body + "p" : sign(currency) + body;
+  }
+  function isZero(body) { return !/[1-9]/.test(body); }
+  function money(v, currency) {
+    var body = isNum(v) ? moneyBody(Math.abs(v), currency) : null;
+    return body === null ? NA : (v < 0 && !isZero(body) ? MINUS : "") + body;
+  }
+
+  // A large amount the engine gives in crore (one crore is ten million), written out in full units of its own currency with K, M, B or T: 0.5 crore dollars is "$5.00M".
+  // A fixed change of unit: no exchange rate. Pence are for prices only: the large figures of a London stock are in pounds. Rupees stay in crore.
+  var CRORE = 1e7, UNITS = [["K", 1e3], ["M", 1e6], ["B", 1e9], ["T", 1e12]];
+  function large(crore, currency) {
+    if (!isNum(crore) || typeof currency !== "string" || !CURRENCY.test(currency)) return NA;
+    if (currency === "INR") { var r = inr(crore); return r === NA ? NA : r + " Cr"; }
+    var c = isPence(currency) ? "GBP" : currency, full = Math.abs(crore) * CRORE, minus = crore < 0 ? MINUS : "", text = null;
+    if (full > Number.MAX_SAFE_INTEGER) return NA;
+    if (full < 999.5) return money(crore < 0 ? -full : full, c);
+    UNITS.forEach(function (u) {   // the first unit whose rounded figure stays below a thousand; the last one takes the rest
+      if (text !== null) return;
+      var n = full / u[1], t = n.toFixed(n >= 99.95 ? 0 : n >= 9.995 ? 1 : 2);
+      if (Number(t) < 1000 || u[0] === "T") text = byThrees(t.split(".")[0]) + (t.indexOf(".") < 0 ? "" : "." + t.split(".")[1]) + u[0];
+    });
+    return minus + sign(c) + text;
+  }
+
+  function signed(v, kind, currency) {
     var none = {text: NA, tone: "none"};
     if (!isNum(v)) return none;
     var body;
@@ -50,10 +85,13 @@
       var r = rupeeBody(Math.abs(v));
       if (r === null) return none;
       body = "₹" + r;
+    } else if (kind === "money") {   // a change in the currency the engine names (the third argument)
+      body = moneyBody(Math.abs(v), currency);
+      if (body === null) return none;
     } else {
       return none;
     }
-    var zero = kind === "pct" || kind === "percent" ? body === "0.00%" : body === "₹0";
+    var zero = kind === "pct" || kind === "percent" ? body === "0.00%" : kind === "money" ? isZero(body) : body === "₹0";
     if (zero) return {text: body, tone: "flat"};
     return v > 0 ? {text: "▲ +" + body, tone: "profit"} : {text: "▼ " + MINUS + body, tone: "loss"};
   }
@@ -180,7 +218,7 @@
     return v;
   }
 
-  var api = {esc: esc, inr: inr, pct: pct, pctWhole: pctWhole, requireClock: requireClock, day: day, MONTHS: MONTHS, signed: signed, ist: ist, istDay: istDay, isTime: isTime, toMs: toMs, number: number, shown: shown, NA: NA};
+  var api = {esc: esc, inr: inr, money: money, large: large, pct: pct, pctWhole: pctWhole, requireClock: requireClock, day: day, MONTHS: MONTHS, signed: signed, ist: ist, istDay: istDay, isTime: isTime, toMs: toMs, number: number, shown: shown, NA: NA};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Format = api; }
 })();

@@ -55,3 +55,41 @@
 .rt-none::before, .rt-problem::before { content: "\26A0\00a0"; }
 .rt-table { max-height: none; margin-top: 10px; }
 .rt-table th[scope="row"] { font-weight: 500; text-align: left; white-space: normal; }
+
+/* ---- stage 9b, part 4: the full stock drawer. Tokens only; every control is at least 44 px (the buttons take .chart-ranges, charts.css). ---- */
+.rs-exchange { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.rs-exchange .rs-label { margin: 0; }
+.rs-choices { margin: 0 0 8px; }
+.rs-markets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.rs-markets [aria-pressed="true"] { color: var(--accent); background: var(--panel-2); border-color: var(--accent); }
+.rs-view-only { margin: 8px 0 0; font-weight: 600; }
+.rs-choices button:disabled { color: var(--muted); border-color: var(--edge); cursor: not-allowed; }
+.rs-drawer .section h3 { margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
+.rs-drawer .rs-table { max-height: none; }
+.rs-more-table th[scope="row"], .rs-more-table td { position: static; padding: 6px 10px; text-align: left; vertical-align: top; white-space: normal; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--text); background: none; border-bottom: 0; }
+.rs-more-table thead th { padding: 6px 10px; }
+.rs-more-table td { font-family: var(--mono); color: var(--tone, var(--text)); overflow-wrap: normal; }
+.rs-more-table td:nth-child(2) { min-width: 72px; }
+.rs-drawer .rs-facts { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.rs-more-table tbody tr:not(:first-child) th[scope="row"] { border-top: 1px solid var(--edge); }
+.rs-amount { display: block; }
+.rs-loss-word { margin-left: 6px; font-size: 11px; color: var(--loss); }
+.rs-change { font-size: 12px; color: var(--tone, var(--muted)); }
+.rs-from { font-size: 11px; color: var(--muted); }
+.rs-bar { display: block; width: 100%; max-width: 160px; height: 6px; margin: 4px 0; }
+.rs-bar-track { fill: var(--edge); }
+.rs-bar-fill { fill: var(--accent); }
+.rs-bar[data-kind="profit"] .rs-bar-fill { fill: var(--profit); }
+.rs-bar[data-kind="loss"] .rs-bar-fill { fill: var(--loss); }
+.rs-range h3:first-child { margin-top: 4px; }
+.rs-track { display: block; width: 100%; height: 12px; overflow: visible; }
+.rs-track circle { fill: var(--accent); stroke: var(--ground); stroke-width: 2; }
+.rs-ends { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.rs-ends b { font-family: var(--mono); font-weight: 500; color: var(--text); }
+.rs-about { margin: 4px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
+.rs-label-words { font-size: 12px; color: var(--tone, var(--muted)); }
+.rs-drawer [data-slot]:empty { display: none; }
+.rs-drawer .ov-button[aria-disabled="true"] { color: var(--muted); cursor: progress; }
+.rs-more-table tr:has(.rs-link) > * { vertical-align: middle; }   /* a name link is 44 px tall: the figures of its row stand beside it, not above it */
+.rs-more-table tr:has(.rs-link) > td { white-space: nowrap; }   /* an arrow stays beside its figure */
+.rs-whole { white-space: nowrap; }

@@ -481,6 +481,7 @@
         practiceSize: function (t) { return I.PracticeService ? I.PracticeService.size(t) : Promise.reject({status: 0, message: "Could not load this."}); },
         freshState: function () { return I.App.state({fresh: true}); }, practiceState: function () { return I.App.practiceState({maxAgeMs: 60000}); },
         paper: function () { return I.PracticePage ? I.PracticePage.orders() : null; }, Tools: I.ToolsModel,
+        More: I.StockSections, Candles: I.CandleChart, Portfolio: I.PortfolioService, Markets: I.Markets,   // the full stock drawer and the market picker of the look-up (stage 9b, part 4)
         setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); },
         setTimeout: function (f, ms) { return window.setTimeout(f, ms); }, clearTimeout: function (h) { window.clearTimeout(h); }}));
     }

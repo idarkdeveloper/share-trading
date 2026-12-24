@@ -107,8 +107,9 @@
     }
     function askSize() {
       if (size.busy) return Promise.resolve();
-      var sym = Tools.symbol(valueOf("size-input")), practice = inPractice();
+      var typed = valueOf("size-input"), sym = Tools.symbol(typed), practice = inPractice();
       size.answer = null; size.error = null;
+      if (Tools.viewOnly(typed)) { size.note = Tools.VIEW_ONLY; paintSize(); return Promise.resolve(); }   // a US, UK or Japan stock is never sized
       if (sym === null) { size.note = Tools.BAD_SYMBOL; paintSize(); return Promise.resolve(); }
       if (practice && typeof deps.practiceSize !== "function") { size.note = Tools.NO_PRACTICE_SIZE; paintSize(); return Promise.resolve(); }
       size.symbol = sym; size.practice = practice;

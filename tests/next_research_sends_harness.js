@@ -16,6 +16,7 @@ const ResearchService = require(path.join(dir, "services", "research-service.js"
 const PracticeService = require(path.join(dir, "services", "practice-service.js"));
 const R = require(path.join(dir, "pages", "research-model.js"));
 const T = require(path.join(dir, "pages", "tools-model.js"));
+const StockM = require(path.join(dir, "pages", "stock-model.js"));
 const PM = require(path.join(dir, "pages", "practice-model.js"));
 const PracticePage = require(path.join(dir, "pages", "practice.js"));
 const Address = require(path.join(dir, "state", "address.js"));
@@ -632,6 +633,58 @@ check("size from the address: '#research?size=SYM' fills the size box once, leav
   // without the tools handed in, the parameter is left alone and nothing breaks
   const none = rig({without: ["Tools"]}); none.dom.win.location.hash = "#research?size=SAMPLE-A"; await none.open();
   assert.strictEqual(none.box("size-input"), null); assert.strictEqual(none.dom.history.replaced.length, 0); none.page.leave();
+});
+
+// ==== stage 9b, part 4: a US, UK or Japan stock is for viewing only, in its own currency =====================================================================
+const NOTE = "US, UK and Japan stocks are for viewing only: no orders, practice or real.";
+const FOREIGN = [["SAMPLEUS.US", "US", "United States", "NYSE / Nasdaq", "USD", "$210.50", "$3.00T"], ["SAMPLEUK.L", "UK", "United Kingdom", "LSE", "GBp", "210.50p", "£3.00T"], ["7203.T", "JP", "Japan", "TSE", "JPY", "¥210.50", "¥3.00T"]];
+// the engine's own shapes for a foreign stock (ui.py _foreign_lookup and stockpage.py): no band, filter or holding fields in the look-up, and a rupee text beside the market cap
+function foreignAnswers([ticker, market, market_name, exchange, currency]) {
+  const info = {market, market_name, exchange, currency, view_only: true, note: NOTE}, S = fx("research-stock");
+  return Object.assign({info}, {lookup: Object.assign({ticker, name: "Sample Foreign Company", price: 210.5, momentum: S.lookup.momentum, momentum_summary: "strong"}, info),
+    stock: Object.assign(clone(S.stock), info, {ticker, name: "Sample Foreign Company", foreign: true, price: {last: 210.5, open: 208, prev_close: 209.25, day_low: 207.5, day_high: 211, change: 1.25, change_pct: 0.006, volume: 1000},
+      week52: {low: 150.5, high: 230}, fundamentals: Object.assign({}, S.stock.fundamentals, {market_cap_cr: 300000, market_cap_text: "₹3,00,000 Cr", eps: 6.5, book_value: 4.25, face_value: null, industry_pe: null})}),
+    candles: S.candles["6M"], news: S.news});
+}
+async function foreignRig(row, o) {
+  const a = foreignAnswers(row), asked = [], r = rig(o), give = (name, v) => (...args) => { asked.push(name + " " + args[0]); return Promise.resolve(clone(v)); };
+  Object.assign(r.deps.Research, {lookup: give("lookup", a.lookup), stock: give("stock", a.stock), candles: give("candles", a.candles), news: give("news", a.news), announcements: give("announcements", {})});
+  Object.assign(r.deps.Deals, {insiderFor: give("insider", {}), fundsFor: give("funds", {})});
+  r.asked = asked; r.answers = a; return r;
+}
+check("foreign: the look-up card shows the price in the stock's own currency and has no rupee sign, no Practice buy or sell and no Position size; the engine's note is on it", async () => {
+  for (const row of FOREIGN) {
+    const r = await foreignRig(row); await r.open(); await r.lookUp(row[0]);
+    const card = r.root.querySelector("[data-symbol-card]"), h = card.outerHTML || card.innerHTML;
+    assert.ok(!card.textContent.includes("₹"), row[0] + ": " + card.textContent); assert.ok(card.textContent.includes(row[5]), card.textContent);
+    assert.ok(!/data-handoff|data-size-for/.test(h), h); assert.deepStrictEqual(card.querySelectorAll("button").map((b) => b.textContent), ["Open stock page"]); assert.strictEqual(card.querySelectorAll("a").length, 0);
+    assert.ok(card.textContent.includes(NOTE)); assert.ok(!/Price band|Buy rule flags|Groww/.test(card.textContent), "the Indian band, the buy filters and Groww say nothing about it");
+    r.page.leave();
+  }
+});
+check("foreign: the drawer shows price, key figures and chart in the stock's own currency, never the engine's rupee market cap text; it has no link to an order, and never asks for announcements, insider trades or fund deals", async () => {
+  for (const row of FOREIGN) {
+    const r = await foreignRig(row); r.dom.win.location.hash = "#research?stock=" + row[0]; await r.open();
+    const d = r.drawers[0].host, t = d.textContent;
+    assert.ok(!t.includes("₹"), row[0] + ": " + t); assert.ok(!/data-handoff|data-size-for/.test(d.innerHTML)); assert.strictEqual(d.querySelectorAll('a[href^="#"]').length, 0);
+    assert.ok(t.includes(row[5]) && t.includes(row[6]), t); assert.ok(t.includes(NOTE)); assert.ok(t.includes("This panel only reads."));
+    assert.deepStrictEqual(r.asked.sort(), ["candles " + row[0], "stock " + row[0]]);
+    assert.ok(t.includes("Announcements, insider trades and fund deals are not shown: they cover Indian stocks only."));
+    for (const s of ["st-announcements", "st-insider", "st-funds"]) assert.strictEqual(d.querySelectorAll('[data-slot="' + s + '"]').length, 0, s);
+    r.page.leave();
+  }
+});
+check("foreign: a figure whose currency the engine did not name reads Not available, on the card and in the drawer", async () => {
+  const r = await foreignRig(FOREIGN[0]); delete r.answers.lookup.currency; delete r.answers.stock.currency;
+  const S = StockM.card({ok: true, data: r.answers.lookup}, null, NOW); assert.strictEqual(S.price, "Not available");
+  const d = StockM.drawer({stock: {ok: true, data: r.answers.stock}}, NOW); assert.ok(d.price.rows.concat(d.figures.rows).every((x) => !/[₹$£¥]/.test(x.value))); assert.strictEqual(d.price.rows[0].value, "Not available");
+});
+check("foreign: a code typed in the size box, or named in the address, asks nothing, in Live and in Practice; the box says View only", async () => {
+  for (const account of ["live", "practice"]) for (const [sym] of FOREIGN) {
+    const r = await rig({account}).open(), before = r.http.length; await sized(r, sym.toLowerCase());
+    assert.strictEqual(r.http.length, before, "nothing is asked"); assert.strictEqual(r.out("rt-size-out"), "View only: no orders for US, UK or Japan stocks."); r.page.leave();
+    const q = rig({account}); q.dom.win.location.hash = "#research?size=" + sym; await q.open(); assert.strictEqual(q.box("size-input").value, ""); q.page.leave();
+  }
 });
 
 check("requests: every send any check made was a dismiss or a restore to the Live address with one whole number, or a paper order under the practice prefix; nothing else", () => {

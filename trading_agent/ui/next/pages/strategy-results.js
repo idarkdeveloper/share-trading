@@ -10,6 +10,7 @@
   var F = lib("Format", "../components/format.js"), Metric = lib("MetricCard", "../components/metric-card.js"), Model = lib("StrategyBacktest", "./strategy-backtest-model.js");
   var Address = lib("Address", "../state/address.js"), Tools = lib("StrategyTools", "./strategy-tools-model.js"), Bars = lib("BarList", "../components/bar-list.js");
   var Research = lib("ResearchService", "../services/research-service.js");
+  var Fan = lib("FanChart", "../components/fan-chart.js");
   var PAGE = 20;   // rows shown at first, and added by each "Show 20 more"
 
   var WHO_NOTE = "The engine counts this at the last horizon the run was asked for and does not say which it is (60 days for the usual 5, 20 and 60).";
@@ -75,7 +76,7 @@
     }
     var odds = '<p class="sg-odds">' + esc(m.odds) + "</p>";
     var resample = fold("luck-resample", "Resampled ranges: " + (m.resample ? m.resample[2].label.toLowerCase() + " " + m.resample[2].value : "too few monthly returns to resample"),
-      m.resample ? pairs(m.resample, "resample") : '<p class="sg-note">' + esc(m.resampleNote) + "</p>");
+      m.resample ? (m.fan ? Fan.html(m.fan) : "") + pairs(m.resample, "resample") : '<p class="sg-note">' + esc(m.resampleNote) + "</p>");
     var flatter = fold("luck-bias", "What could flatter the result: " + m.bias[0].value, pairs(m.bias, "bias"));
     var tried = fold("luck-trials", "Tries counted: portfolio sizes tried " + m.trials[0].value, pairs(m.trials, "trials"));
     var body = jobHtml(m.job) + head + walk + odds + resample + flatter + tried + '<p class="sg-note">' + esc(m.notServed) + '</p><p class="sg-note">' + esc(AGAIN) + "</p>";
@@ -130,6 +131,27 @@
   }
 
   // ---- the factor screen -----------------------------------------------------------------------------------------------------------
+  // the bar under a result: "Export JSON" (the engine's object as this page received it), and for a screen the way to the Screener
+  function saveBar(key, extra) {
+    return '<div class="sg-actions"><button type="button" class="ov-button" data-save="' + key + '">Export JSON</button>' + (extra || "") + '<span class="sg-note" role="status" data-save-note></span></div>';
+  }
+  // the Screener's model is loaded after this file, so it is asked for when a section is drawn
+  function toScreener(list) {
+    var href = Tools.screenerLink(list, lib("ScreenerModel", "./screener-model.js"), Address);
+    return href === null ? "" : '<a class="sg-open" href="' + F.esc(href) + '">Open in Screener</a><span class="sg-note">The Screener\'s own figures, not this run.</span>';
+  }
+  function saveClick(t, ctx, own) {   // the file is made from the object the page holds, looked up again at the press: with no result nothing is saved
+    var b = t && typeof t.closest === "function" ? t.closest("button[data-save]") : null;
+    if (!b) return false;
+    var key = b.getAttribute("data-save"); if (key !== own) return false;   // the other result's button: the section it belongs to answers the press
+    var f = Tools.exportOf(key, ctx.state());
+    if (f === null) return true;
+    var made = false; try { made = typeof ctx.save === "function" && ctx.save(f.name, f.text) === true; } catch (e) { made = false; }
+    var bar = b.closest(".sg-actions"), note = bar ? bar.querySelector("[data-save-note]") : null;
+    if (note) note.textContent = made ? "Saved as " + f.name + "." : "The file could not be made.";
+    return true;
+  }
+
   function screenDraw(st, params, now, ui) {
     var m = Tools.screen(st, now);
     if (m.state !== "ready") return notReady(m);
@@ -142,7 +164,7 @@
         '</td><td data-align="right">' + esc(r.from52w) + "</td><td>" + esc(r.band) + "</td><td>" + esc(r.flags) + "</td>" +
         (m.fundamentals ? '<td data-align="right">' + esc(r.roe) + '</td><td data-align="right">' + esc(r.de) + '</td><td data-align="right">' + esc(r.pe) + "</td>" : "") + "</tr>";
     }).join("")) : '<p class="sg-note">No stock is eligible.</p>';
-    var body = '<p class="sg-lead-line">' + esc(m.line) + "</p>" + jobHtml(m.job) + m.notes.map(function (n) { return '<p class="sg-note">' + esc(n) + "</p>"; }).join("") + table + more("screen", shown, m.rows.length) +
+    var body = '<p class="sg-lead-line">' + esc(m.line) + "</p>" + jobHtml(m.job) + m.notes.map(function (n) { return '<p class="sg-note">' + esc(n) + "</p>"; }).join("") + table + more("screen", shown, m.rows.length) + saveBar("screen", toScreener(m.list)) +
       '<p class="sg-note">' + esc(AGAIN) + "</p>";
     return {state: "ready", body: body};
   }
@@ -167,7 +189,7 @@
         return '<tr data-row="' + i + '" tabindex="-1"><td class="sg-name">' + link(o.symbol) + "</td><td>" + esc(o.investor) + '</td><td title="' + F.esc(o.size) + '">' + esc(o.side) + " " + esc(o.size) + "</td><td>" + esc(o.date) + "</td><td>" + esc(o.entry) + '</td><td data-align="right">' + esc(o.price) + "</td>" +
           o.excess.map(function (x) { return '<td data-align="right">' + esc(x.text) + "</td>"; }).join("") + "<td>" + F.esc(o.error || "") + "</td></tr>";
       }).join("")) + more("deals", shown, m.outcomes.length)) : "";
-    var body = '<p class="sg-lead-line">' + esc(m.line) + "</p>" + jobHtml(m.job) + sides + people + who + outs + '<p class="sg-note">' + esc(AGAIN) + "</p>";
+    var body = '<p class="sg-lead-line">' + esc(m.line) + "</p>" + jobHtml(m.job) + sides + people + who + outs + saveBar("deals") + '<p class="sg-note">' + esc(AGAIN) + "</p>";
     return {state: "ready", body: body};
   }
   function moreClick(t, ctx) {   // "Show 20 more": more rows, and the focus on the first new one
@@ -183,8 +205,8 @@
   }
 
   var sections = [{id: "sg-factor", title: "Portfolio backtest", draw: factorDraw}, {id: "sg-validation", title: "Is it skill or luck?", draw: luckDraw},
-    {id: "sg-signals", title: "Signal lab", draw: signalsDraw, onClick: signalsClick, onKey: signalsKey}, {id: "sg-screen", title: "Factor screen", draw: screenDraw, onClick: moreClick},
-    {id: "sg-deals", title: "Investor deals backtest", draw: dealsDraw, onClick: moreClick}];
+    {id: "sg-signals", title: "Signal lab", draw: signalsDraw, onClick: signalsClick, onKey: signalsKey}, {id: "sg-screen", title: "Factor screen", draw: screenDraw, onClick: function (t, ctx) { return saveClick(t, ctx, "screen") || moreClick(t, ctx); }},
+    {id: "sg-deals", title: "Investor deals backtest", draw: dealsDraw, onClick: function (t, ctx) { return saveClick(t, ctx, "deals") || moreClick(t, ctx); }}];
   var api = {sections: sections, AGAIN: AGAIN};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.StrategyResults = api; }

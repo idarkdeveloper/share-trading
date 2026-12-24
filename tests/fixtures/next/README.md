@@ -504,3 +504,20 @@ broker or notifier the engine tries to make, the Claude client, and any connecti
   that market headlines are not available), `news_last_day` (nothing dated today: the last 24 hours, with the note), `news_none`, `news_bad_stock` (the handler's 400),
   `news_too_many` (the eleventh read in a minute: 429).
 - The refusals of a question, in the `__error` form: `too_long` (400), `bad_ticker` (400), `too_many` (429), `switched_off` (403).
+
+## `stock-page.json` (stage 9b, part 4: the full stock drawer, and the US, UK and Japan stocks)
+
+Built by the engine's own code over invented sources (`tests/next_stock_answers.py`; rebuilt on purpose with `python -m tests.next_stock_answers`). `tests/test_next_stock.py`
+rebuilds it and compares it to the last character. The clock is 15 Dec 2026, 10:30 IST. No network, no Groww client, no AI client: the builder fails if one is touched.
+
+- `stock_*`: `StockService.get`. `stock_nse`, `stock_bse` (the same company on the two exchanges; the NSE one's description carries markup that must stay text), `stock_fund`,
+  `stock_no_holders` (NSE did not give the shareholding), `stock_part_failed` (no price history and no index list), `stock_loss` (loss-making years and quarters, one quarter with no
+  sales), `stock_unread` (Yahoo failed, the other sources answered), `stock_nothing` (nothing answered), `stock_us`, `stock_uk` (priced in pence, reports in euros), `stock_jp` (60 days
+  of prices, so no 200-day average).
+- `candles_*`: `App.candles`. `candles_daily` and `candles_daily_bse` (1M; `position` is the one practice holding), `candles_day` (1D, 5 minute bars), `candles_week` (1W, 30 minute
+  bars), `candles_us`, and the two empty answers `candles_none` and `candles_day_none` with the engine's reason. The number times of 1D and 1W are already in India time.
+- `news_*`: `news.news_for` with a stand-in for the language model: `news_labelled`, `news_half` (one of three has its label), `news_unlabelled` (`tagger` is `none`).
+- `search_*`: `App.search` with a market; Yahoo's name search is stood in. `search_empty` is what the engine answers both for no match and for a search that failed.
+
+What the engine does not supply or words oddly: the market cap text is in rupees for every stock, foreign ones too; a foreign stock's shareholding says "unavailable from NSE right now",
+though there never is any; the search does not say why it is empty. A result without the fan of a luck check is in `strategy-backtest.json` already (`state_factor_novalidation`).
