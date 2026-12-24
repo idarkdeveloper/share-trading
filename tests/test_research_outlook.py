@@ -1,0 +1,103 @@
+"""The 3-month outlook test's own arithmetic, on made-up prices (no NSE file is read here)."""
+from datetime import date, timedelta
+
+import pytest
+
+from trading_agent import research_outlook as ro
+from trading_agent.research_india import build_series
+
+
+def _days(n):
+    out, d = [], date(2020, 1, 1)
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d.isoformat())
+        d += timedelta(days=1)
+    return out
+
+
+def test_the_columns_match_the_india_tests_series_bar_for_bar():
+    days = _days(12)
+    files = {d: [{"symbol": "OLD" if i < 4 else "NEW", "close": 100.0 + i if i < 6 else 52.0 + i, "volume": 10.0, "value": 5.0,
+                  "isin": "INE1"},
+                 {"symbol": "FUND", "close": 10.0, "volume": 1.0, "value": 1.0, "isin": "INF9"}] for i, d in enumerate(days)}
+    del files[days[8]][0]                                   # a day the share did not trade
+    actions = {"splits": {"NEW": [(days[6], 2.0)]}, "dividends": {"NEW": [(days[9], 2.0), (days[3], 90.0)]},
+               "split_records": [("NEW", days[6])]}
+    rename = lambda s, d: "NEW" if s == "OLD" else s   # noqa: E731
+    series, info = build_series(days, files, rename, actions)
+    cols, mine = ro.build_columns(days, files.get, rename, actions)
+    assert mine == info and info["funds"] == {"FUND"} and info["dividends_skipped"] == 1
+    assert [days[k] for k in cols["NEW"].k] == [b["date"] for b in series["NEW"]]
+    assert list(cols["NEW"].adj) == pytest.approx([b["adj_close"] for b in series["NEW"]], rel=1e-12)
+    assert list(cols["NEW"].raw) == [b["raw_close"] for b in series["NEW"]]
+    assert cols["NEW"].cum[-1] == 55.0
+
+
+def _market(n_days=420, shares=120):
+    """Share i gains a steady i/40 of a percent a day, so last year's winners are next quarter's too; share 0 stops trading."""
+    days = _days(n_days)
+    cols = {}
+    for i in range(shares):
+        c = ro.Cols()
+        for k in range(n_days if i else 330):
+            price = 100.0 * (1 + (i - 60) / 40000.0) ** k * (1 + 0.01 * ((k * 7 + i) % 5 - 2) / 5)
+            c.k.append(k)
+            c.raw.append(price)
+            c.adj.append(price)
+            c.val.append(1e7 * (shares - i))                # share 0 trades the most
+        c.cum = ro.array("d", ro.accumulate(c.val, initial=0.0))
+        cols[f"S{i:03d}"] = c
+    return days, cols
+
+
+def test_groups_ranking_and_outcomes_on_a_market_where_the_past_repeats():
+    days, cols = _market()
+    t = 320
+    groups = ro.groups_at(cols, sorted(cols), t)
+    assert groups["Large"][0] == "S000" and len(groups["Large"]) == 100 and len(groups["Mid"]) == 20
+    assert groups["Small"] == [] and groups[ro.SMALLER] == []
+    rows = ro.rank_group(cols, groups["Large"], t)
+    assert rows[0]["symbol"] >= "S090" and rows[-1]["symbol"] <= "S009"          # fast risers first, fast fallers last
+    assert ro.stats_at(cols["S050"], 200)["ret_12_1"] is None                    # not a year of bars yet: not ranked
+    r, stopped = ro.outcome(cols["S000"], t)
+    assert stopped and r == pytest.approx((cols["S000"].adj[329] / cols["S000"].adj[320]) * 0.7 - 1)
+    assert ro.outcome(cols["S099"], t)[1] is False
+    m = ro.month_result(cols, rows, t)
+    assert m["n"] == 100 and m["calls"] == 20 and m["stopped"] == 1
+    assert m["better_hits"] == 20 and m["worse_hits"] == 20 and m["better_excess"] > 0 > m["worse_excess"]
+    assert m["better_rose"] == 20 and m["worse_fell"] == 20
+
+
+def _months(better, worse, hits=11):
+    return [{"calls": 20, "better_excess": b, "worse_excess": w, "better_hits": hits, "worse_hits": hits, "better_rose": 12,
+             "worse_fell": 9, "trend_better": [10, 6, b], "trend_worse": [0, 0, None]} for b, w in zip(better, worse)]
+
+
+def test_a_side_passes_only_with_the_hit_rate_the_t_and_every_third():
+    steady = [0.02, 0.03, 0.01, 0.02, 0.03, 0.02, 0.01, 0.03, 0.02] * 4
+    months = _months(steady, [-x for x in steady])
+    assert ro.side(months, "better")["passes"] and ro.side(months, "worse")["passes"]
+    assert ro.side(months, "better")["hit"] == 0.55 and ro.side(months, "better")["trend"]["hit"] == 0.6
+    assert ro.side(months, "worse")["trend"] == {"calls": 0, "hit": None, "excess": None}
+    assert not ro.side(_months(steady, steady), "worse")["passes"]                         # the wrong sign
+    assert not ro.side(_months(steady, steady, hits=10), "better")["passes"]               # right only half the time
+    late = [-0.01] * 12 + steady[:24]
+    assert not ro.side(_months(late, late), "better")["passes"]                            # one third went the other way
+    noisy = [0.5, -0.49] * 18
+    assert not ro.side(_months(noisy, noisy), "better")["passes"]                          # an average with no t behind it
+
+
+def test_the_gate_stops_the_run_before_any_measure(monkeypatch):
+    days, cols = _market()
+    actions = {"splits": {}, "dividends": {}, "split_records": [], "split_rows": 10, "split_read": 9}
+    monkeypatch.setattr(ro, "CALLS_FROM", days[300])
+    out = ro.run(days, cols, set(), actions)
+    assert out["gate"]["passed"] is False and "groups" not in out and "FAILED" in ro.format_result(out)
+    monkeypatch.setattr(ro, "GATE_YEARS", range(2020, 2021))
+    monkeypatch.setattr(ro, "GROUPS", (("Large", 0, 100),))
+    actions["split_read"] = 10
+    out = ro.run(days, cols, set(), actions)
+    assert out["gate"]["passed"] and out["months"] == 3 and out["groups"]["Large"]["months"] == 3
+    assert out["groups"]["Large"]["better"]["hit"] == 1.0 and out["split_like_unrecorded"] == 0
+    assert "Large    better" in ro.format_result(out)
