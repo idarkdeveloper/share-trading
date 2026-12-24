@@ -41,6 +41,10 @@ String formatForeign(num? v, String symbol, {int decimals = 2}) {
 }
 
 /// A change with a sign and an arrow, never colour alone. [percent] takes a fraction (0.0068 = 0.68%).
+/// A number of shares without a needless ".0": 66.0 is "66", 1.5 stays "1.5".
+String qtyText(num? q) =>
+    q == null ? '?' : (q == q.roundToDouble() ? '${q.toInt()}' : '$q');
+
 ({String text, Tone tone}) formatSigned(num? v, {bool percent = false}) {
   if (!_ok(v)) return (text: notAvailable, tone: Tone.none);
   final body = percent

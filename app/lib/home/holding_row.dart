@@ -53,7 +53,6 @@ class _HoldingTableRowState extends State<HoldingTableRow> {
   bool _open = false;
 
   String _money(num? v) => widget.hide ? hiddenAmount : formatInr(v);
-  String _qty(num q) => q == q.roundToDouble() ? '${q.toInt()}' : '$q';
 
   Widget _kv(String label, String text, {Color color = Tokens.text}) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -114,7 +113,7 @@ class _HoldingTableRowState extends State<HoldingTableRow> {
                           'Quantity',
                           qty == null
                               ? notAvailable
-                              : (widget.hide ? hiddenAmount : _qty(qty)),
+                              : (widget.hide ? hiddenAmount : qtyText(qty)),
                         ),
                       ),
                       at(

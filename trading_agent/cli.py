@@ -2472,11 +2472,20 @@ def _app_feed_cash(settings: Any) -> Any:
     return cash
 
 
-def _app_feed_prev_close(prices: Any) -> Any:
+def _app_feed_prev_close(prices: Any, state_dir: Any) -> Any:
     from datetime import datetime
     from .day_brake import prev_close_fn
+    from .groww_fill import official_close
     from .timezones import IST
-    return lambda symbol: prev_close_fn(prices, datetime.now(IST).date())(symbol)   # the date moves on in a long run
+
+    def prev(symbol: str) -> float | None:
+        today = datetime.now(IST).date()   # the date moves on in a long run
+        close = prev_close_fn(prices, today)(symbol)
+        if close is None:
+            return None
+        day = max(str(b["date"]) for b in prices.history(symbol, "1mo") if str(b.get("date") or "") < today.isoformat())
+        return official_close(state_dir, symbol, day, close)
+    return prev
 
 
 def _app_feed_trend(prices: Any) -> Any:
@@ -2490,7 +2499,7 @@ def _app_feed(settings: Any, holidays: Any) -> Any:
     from .app_feed import AppFeed
     from .runner import free_prices
     prices = free_prices(settings)
-    return AppFeed(settings, _app_feed_read(settings, prices), _app_feed_cash(settings), _app_feed_prev_close(prices),
+    return AppFeed(settings, _app_feed_read(settings, prices), _app_feed_cash(settings), _app_feed_prev_close(prices, settings.state_dir),
                    _app_feed_trend(prices), holidays)
 
 

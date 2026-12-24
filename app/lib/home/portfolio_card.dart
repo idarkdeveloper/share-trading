@@ -81,12 +81,17 @@ class _PortfolioCardState extends State<PortfolioCard> {
   }
 
   /// The points to draw, and whether they are an estimate from today's holdings (when the server has too little history).
-  ({List<ChartPoint> points, bool estimated}) _points(ViewStore s) {
-    var rows = <(DateTime, double)>[];
+  /// [invested] is the money in the shares on each of those days, null on a day the server did not save it.
+  ({List<ChartPoint> points, List<double?> invested, bool estimated}) _points(
+    ViewStore s,
+  ) {
+    var rows = <(DateTime, double, double?)>[];
     for (final r in rowsAt(s.state.data, 'points')) {
       final at = DateTime.tryParse(strAt(r, 'date') ?? '');
       final v = numAt(r, 'value')?.toDouble();
-      if (at != null && v != null) rows.add((at, v));
+      if (at != null && v != null) {
+        rows.add((at, v, numAt(r, 'invested')?.toDouble()));
+      }
     }
     // one value per trading day: a week is the change over the last 5 of them, as everywhere in the app
     if (_range == '1W' && rows.length > 6) {
@@ -95,6 +100,7 @@ class _PortfolioCardState extends State<PortfolioCard> {
     if (rows.length >= 2) {
       return (
         points: [for (final e in rows) ChartPoint(e.$2, _day(e.$1))],
+        invested: [for (final e in rows) e.$3],
         estimated: false,
       );
     }
@@ -103,11 +109,12 @@ class _PortfolioCardState extends State<PortfolioCard> {
       if (t != null) {
         return (
           points: [for (final v in t) ChartPoint(v, '')],
+          invested: const [],
           estimated: true,
         );
       }
     }
-    return (points: const [], estimated: false);
+    return (points: const [], invested: const [], estimated: false);
   }
 
   /// One figure in its own outlined tile. [sub] is a smaller second line (the return as a percentage).
@@ -274,6 +281,8 @@ class _PortfolioCardState extends State<PortfolioCard> {
                 );
               }
               final up = r.points.last.value >= r.points.first.value;
+              // a line needs two days
+              final put = r.invested.nonNulls.length < 2 ? null : r.invested;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -287,8 +296,18 @@ class _PortfolioCardState extends State<PortfolioCard> {
                       color: up ? Tokens.profit : Tokens.loss,
                       format: formatInr,
                       hideValues: _hidden,
+                      compare: put,
+                      compareName: 'invested',
                     ),
                   ),
+                  if (put != null)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Solid line: value. Dashed line: money invested.',
+                        style: TextStyle(fontSize: 12, color: Tokens.muted),
+                      ),
+                    ),
                   if (r.estimated)
                     const Padding(
                       padding: EdgeInsets.only(top: 4),

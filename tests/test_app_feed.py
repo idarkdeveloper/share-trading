@@ -307,7 +307,17 @@ def test_cli_trend_and_prev_close_come_from_the_free_prices(settings):
                 {"date": "2999-01-01", "close": 7.0}]
     trend = cli._app_feed_trend(Prices())("X")
     assert len(trend) == 30 and trend[-1] == 7.0 and trend[0] < trend[1]
-    assert cli._app_feed_prev_close(Prices())("X") == 30.0
+    prev = cli._app_feed_prev_close(Prices(), settings.state_dir)
+    assert prev("X") == 30.0
+    # NSE's own close of that day wins; one far from it (a split) does not, nor another day's file, nor a damaged one
+    folder = settings.state_dir / "cache" / "nse_bhav"
+    folder.mkdir(parents=True)
+    (folder / "2026-05-29.json").write_text(json.dumps({"X": [1, 1, 1, 29.5, 1]}))
+    assert prev("X") == 30.0
+    for text, want in (('{"X": [1, 1, 1, 30.4, 1]}', 30.4), ('{"X": [1, 1, 1, 60.0, 1]}', 30.0), ("{}", 30.0), ("{bad", 30.0), ("[1]", 30.0),
+                       ('{"X": [1]}', 30.0)):
+        (folder / "2026-05-30.json").write_text(text)
+        assert prev("X") == want, text
 
 
 @pytest.mark.parametrize("err", ["ReadTimeout: HTTPSConnectionPool(host='api.groww.in'): Read timed out.",

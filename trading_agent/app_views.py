@@ -219,7 +219,7 @@ class Views:
 
     FILES = {"mode": app_feed.MODE_FILE, "offers": app_feed.OFFERS_FILE, "ideas": app_feed.IDEAS_FILE,
              "practice": app_feed.PRACTICE_FILE, "system": app_feed.SYSTEM_FILE, "companies": app_feed.COMPANIES_FILE,
-             "replays": app_feed.REPLAYS_FILE}
+             "replays": app_feed.REPLAYS_FILE, "days": app_feed.DAYS_FILE}
 
     def __init__(self, settings: Any, app: Any, *, clock: Callable[[], datetime], dotenv: Path | None = None):
         self.settings = settings
@@ -479,6 +479,9 @@ class Views:
         keep = ("symbol", "name", "title", "source", "time_ist", "published")
         rows = [{**{k: r.get(k) for k in keep}, "sentiment": r.get("tag")} for r in (got.get("items") or [])[:20]
                 if isinstance(r, dict)]
+        for r in rows:   # some publishers are named by their address, which the scrubber blanks: no name is better than "[host]"
+            if "[" in str(_scrub_tree(r["source"])):
+                r["source"] = None
         return _scrub_tree({"items": rows, "note": got.get("note"), "as_of": got.get("as_of"), "read_at": self._as_of(None)})
 
     def _returns(self) -> dict[str, Any] | None:
@@ -584,6 +587,8 @@ class Views:
         cash = cash if cash is not None else start
         prices: dict[str, Any] = d["prices"] if isinstance(d.get("prices"), dict) else {}
         positions, total = [], cash
+        nse_day, nse = self._nse_closes()
+        stored = from_nse = unpriced = False
         if not isinstance(d.get("positions") or {}, dict):
             raise ValueError("the practice positions are not an object")
         for symbol, p in sorted((d.get("positions") or {}).items()):
@@ -593,24 +598,43 @@ class Views:
             if qty is None or avg is None:
                 continue
             price = _num(prices.get(symbol))
-            mark = price if price is not None else avg
-            total += qty * mark
+            if price is not None:
+                stored = True
+            else:   # the engine keeps a price only for what it last looked at: then NSE's last close, or none at all
+                bar = nse.get(symbol)
+                price = _num(bar[3]) if isinstance(bar, list) and len(bar) > 3 else None
+                from_nse, unpriced = from_nse or price is not None, unpriced or price is None
+            total += qty * (price or 0)
             stop = _plain(p.get("stop")) if isinstance(p.get("stop"), dict) else None
             positions.append({"symbol": symbol, "qty": p["qty"], "avg_price": avg, "price": price,
-                              "value": round(qty * mark, 2), "pl": round((mark - avg) * qty, 2),
-                              "pl_pct": round(mark / avg - 1, 4) if avg else None, "stop": stop})
+                              "value": round(qty * price, 2) if price is not None else None,
+                              "pl": round((price - avg) * qty, 2) if price is not None else None,
+                              "pl_pct": round(price / avg - 1, 4) if avg and price is not None else None, "stop": stop})
         orders = [{"symbol": o.get("symbol"), "side": o.get("side"), "qty": o.get("qty"), "price": o.get("filled_avg_price"),
                    "at": o.get("filled_at"), "status": o.get("status")}
                   for o in reversed(d.get("orders") or []) if isinstance(o, dict)][:20]
         doc = {"as_of": self._as_of(now), "started": bool(d), "since": _text(d.get("created_at"), 40),
-               "cash": round(cash, 2), "starting_cash": round(start, 2), "value": round(total, 2),
-               "pl": round(total - start, 2), "pl_pct": round(total / start - 1, 4) if start else None,
+               "cash": round(cash, 2), "starting_cash": round(start, 2),
+               "value": None if unpriced else round(total, 2), "pl": None if unpriced else round(total - start, 2),
+               "pl_pct": round(total / start - 1, 4) if start and not unpriced else None,
                "fees_paid": _num(d.get("fees_paid")), "positions": positions,
                "orders": [{k: (v if v is None or isinstance(v, _SCALARS) else None) for k, v in o.items()} for o in orders],
-               "priced_at": self._file_time(d),
+               "priced_at": min((t for t in (self._file_time(d) if stored or not from_nse else None,   # the older one
+                                            f"{nse_day}T15:30:00+05:30" if from_nse else None) if t), default=None),
                "accounts": _scrub_tree(self.app.paper_accounts())}
         self._put(app_feed.PRACTICE_FILE, doc)
         return doc
+
+    def _nse_closes(self) -> tuple[str, dict[str, Any]]:
+        """(day, {symbol: [open, high, low, close, volume]}) of the newest NSE daily file on disk, or ("", {})."""
+        for path in sorted((Path(self.settings.state_dir) / "cache" / "nse_bhav").glob("????-??-??.json"), reverse=True)[:3]:
+            try:
+                book = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(book, dict) and book:
+                return path.stem, book
+        return "", {}
 
     def _file_time(self, d: dict[str, Any]) -> str | None:
         """When the stored prices were last saved: the practice file's own modification time (IST), None without a file."""
@@ -631,6 +655,11 @@ class Views:
         return doc
 
     # -- companies ------------------------------------------------------------------------------------------------
+    def write_days(self, now: datetime | None = None) -> None:
+        """The dashboard's saved value and money invested per trading day, for the phone's portfolio graph."""
+        from .equity_history import read_days
+        self._put(app_feed.DAYS_FILE, {"as_of": self._as_of(now), "days": read_days(self.settings.state_dir)})
+
     def write_companies(self, now: datetime | None = None) -> int:
         names = self.app.names
         when = now or self.clock()
@@ -951,6 +980,13 @@ class Views:
         if folder.is_symlink():
             raise NotADirectoryError("screens is not a plain folder")
         folder.mkdir(mode=0o700, exist_ok=True)
+        if got.get("pending"):   # the engine has just started on this list: the saved one stays on the page until half is in
+            try:
+                saved = json.loads((folder / f"{universe}.json").read_text(encoding="utf-8"))
+                if len(rows) * 2 < len(saved["rows"]):
+                    doc = {**saved, "pending": doc["pending"], "loading": doc["loading"], "error": doc["error"]}
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
         app_feed._write_private(folder / f"{universe}.json", app_feed._finite(doc))
         return doc
 
@@ -1026,7 +1062,7 @@ class Views:
         try:
             for name, write in (("mode", self.write_mode), ("offers", self.write_offers), ("ideas", self.write_ideas),
                                 ("practice", self.write_practice), ("system", self.write_system),
-                                ("companies", self.write_companies), ("replays", self.write_replays)):
+                                ("companies", self.write_companies), ("replays", self.write_replays), ("days", self.write_days)):
                 try:
                     write(when)
                 except _FAILURES as e:

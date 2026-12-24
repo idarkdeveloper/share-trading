@@ -134,7 +134,7 @@ class _LwChartState extends State<LwChart> {
             const Padding(
               padding: EdgeInsets.only(top: 4),
               child: Text(
-                'Chart: TradingView Lightweight Charts™',
+                'Press and hold, then slide, to read a day. Chart: TradingView Lightweight Charts™',
                 style: TextStyle(fontSize: 11, color: Tokens.muted),
               ),
             ),

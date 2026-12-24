@@ -49,6 +49,18 @@ void main() {
     },
   );
 
+  testWidgets('a share with no price says so, not a profit of 0', (t) async {
+    final d = samplePractice();
+    (d['positions'] as List).first
+      ..['qty'] = 66.0
+      ..['price'] = null
+      ..['pl'] = 0;
+    await _open(t, standardRoutes()..['/v1/practice'] = (200, d));
+    expect(find.textContaining('×66'), findsOneWidget);
+    expect(find.textContaining('66.0'), findsNothing);
+    expect(find.text('no price'), findsOneWidget);
+  });
+
   testWidgets('no practice figure is shown next to a Groww label', (t) async {
     await _open(
       t,

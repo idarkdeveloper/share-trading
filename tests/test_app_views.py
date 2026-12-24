@@ -262,7 +262,7 @@ def _offers(open_=(), recent=(), on=True, mode="dry"):
 def test_write_all_writes_every_view_with_as_of(settings, views):
     _state(settings)
     names = views.write_all(NOW)
-    assert names == ["mode", "offers", "ideas", "practice", "system", "companies", "replays"]
+    assert names == ["mode", "offers", "ideas", "practice", "system", "companies", "replays", "days"]
     for n in ("mode", "offers", "ideas", "practice", "system", "companies"):
         doc = _read(settings, f"{n}.json")
         assert doc["as_of"] == AS_OF and "error" not in doc, n
@@ -1060,7 +1060,7 @@ def test_no_view_and_no_lookup_reaches_the_groww_login(settings, tmp_path, monke
     v.write_stock("ITC")
     for universe in ("HOLDINGS", "DEALS", "NIFTY50"):
         v.write_screen(universe)
-    assert names == ["mode", "offers", "ideas", "practice", "system", "companies", "replays"]
+    assert names == ["mode", "offers", "ideas", "practice", "system", "companies", "replays", "days"]
     assert hits == [], hits
     assert not [h for h in hosts if "groww" in h.lower()], hosts
     blob = "".join(p.read_text(encoding="utf-8") for p in app_feed.app_dir(live.state_dir).rglob("*.json"))
@@ -1317,3 +1317,64 @@ def test_an_unknown_order_reaches_the_phone_as_unknown_never_as_placed(settings,
     views.write_offers()
     got = views.write_ideas()["recommendations"]
     assert got[0]["order_state"] == "unknown"
+
+
+def _nse_day(settings, day, book):
+    folder = settings.state_dir / "cache" / "nse_bhav"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{day}.json").write_text(json.dumps(book), encoding="utf-8")
+
+
+def test_a_practice_share_without_a_stored_price_uses_nses_close_or_says_it_has_none(settings, views):
+    _state(settings)
+    f = settings.state_dir / "paper_broker.json"
+    f.write_text(json.dumps({"cash": 100.0, "starting_cash": 1000.0, "prices": {"OTHER": 5.0}, "orders": [],
+                             "positions": {"SAMPLEA": {"qty": 2.0, "avg_entry_price": 200.0}}}), encoding="utf-8")
+    doc = views.write_practice()
+    assert (doc["value"], doc["pl"], doc["pl_pct"]) == (None, None, None)      # what you paid is not a price
+    assert (doc["positions"][0]["price"], doc["positions"][0]["pl"], doc["positions"][0]["value"]) == (None, None, None)
+    _nse_day(settings, "2026-12-11", {"SAMPLEA": [1, 1, 1, 250.0, 9]})
+    doc = views.write_practice()
+    assert doc["value"] == 600.0 and doc["pl"] == -400.0 and doc["positions"][0]["pl"] == 100.0
+    assert doc["priced_at"] == "2026-12-11T15:30:00+05:30"
+
+
+def test_the_saved_screen_stays_until_half_of_the_new_one_is_in(settings, views, monkeypatch):
+    _state(settings)
+    got = {}
+    monkeypatch.setattr(views.app, "screener_data", lambda u: got, raising=False)
+
+    def screen(n, pending):
+        got.update(rows=[{"symbol": f"S{i}", "price": 1.0} for i in range(n)], total=n, pending=pending)
+        d = views.write_screen("NIFTY50")
+        return len(d["rows"]), d["pending"]
+    assert screen(0, 1) == (0, 1)
+    assert screen(10, 0) == (10, 0)
+    assert screen(0, 1) == (10, 1)
+    assert screen(4, 6) == (10, 6)
+    assert screen(5, 5) == (5, 5)
+    assert screen(0, 0) == (0, 0)
+
+
+def test_a_publisher_named_by_its_address_is_left_out(settings, views, monkeypatch):
+    monkeypatch.setattr(views.app, "news_today", lambda *a, **k: {"items": [
+        {"symbol": "SAMPLEA", "title": "T", "source": "news.example.com"}, {"symbol": "SAMPLEA", "title": "U", "source": "Mint"}]},
+        raising=False)
+    assert [r["source"] for r in views._news()["items"]] == [None, "Mint"]
+
+
+def test_the_graph_gets_the_money_invested_on_the_days_it_was_saved(settings, views):
+    from datetime import date
+    from trading_agent.equity_history import record_day
+    _state(settings)
+    app_feed.record_daily_value(settings.state_dir, {"value": 900.0, "cash": 1.0}, date(2026, 12, 9))
+    app_feed.record_daily_value(settings.state_dir, {"value": 910.0, "cash": 1.0}, date(2026, 12, 10))
+    record_day(settings.state_dir, "2026-12-08", 880.0, None)
+    record_day(settings.state_dir, "2026-12-10", 911.0, 1000.0)
+    views.write_days(NOW)
+    assert app_feed.load_history(settings.state_dir, "all") == [
+        {"date": "2026-12-08", "value": 880.0, "cash": None},                       # only the dashboard saved it
+        {"date": "2026-12-09", "value": 900.0, "cash": 1.0},                        # nothing known: nothing is made up
+        {"date": "2026-12-10", "value": 910.0, "cash": 1.0, "invested": 1000.0}]
+    (app_feed.app_dir(settings.state_dir) / app_feed.DAYS_FILE).write_text('{"as_of": "x", "error": "OSError"}')
+    assert len(app_feed.load_history(settings.state_dir, "all")) == 2

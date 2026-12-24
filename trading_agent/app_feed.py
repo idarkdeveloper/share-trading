@@ -33,6 +33,7 @@ IDEAS_FILE = "ideas.json"
 PRACTICE_FILE = "practice.json"
 SYSTEM_FILE = "system.json"
 COMPANIES_FILE = "companies.json"
+DAYS_FILE = "days.json"
 STOCKS_DIR = "stocks"   # stocks/<SYMBOL>.json
 SCREENS_DIR = "screens"   # screens/<UNIVERSE>.json, written only when the phone asks for one
 REPLAYS_FILE = "replays.json"
@@ -223,6 +224,15 @@ def _rows(state_dir: Path) -> list[dict[str, Any]]:
     return [r for r in data if isinstance(r, dict) and _good_date(r.get("date")) and _is_number(r.get("value"))]         if isinstance(data, list) else []
 
 
+def _saved_days(state_dir: Path) -> list[dict[str, Any]]:
+    """The dashboard's own daily figures, as the bridge copied them (this process may not read the original)."""
+    try:
+        days = json.loads((app_dir(state_dir) / DAYS_FILE).read_text(encoding="utf-8")).get("days") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [d for d in days if isinstance(d, dict) and _good_date(d.get("day")) and _is_number(d.get("value"))]         if isinstance(days, list) else []
+
+
 def _is_number(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
@@ -251,8 +261,14 @@ def record_daily_value(state_dir: Path, feed: dict[str, Any], session: date) -> 
 
 
 def load_history(state_dir: Path, range_: str) -> list[dict[str, Any]]:
-    """Oldest first; ``range_`` is 1m|3m|1y|all, counted back from the newest row."""
-    rows = sorted(_rows(state_dir), key=lambda r: r["date"])
+    """Oldest first; ``range_`` is 1m|3m|1y|all, counted back from the newest row. A day the dashboard also saved carries
+    the money ``invested`` that day; a day only the dashboard saved is added."""
+    by_day = {r["date"]: r for r in _rows(state_dir)}
+    for s in _saved_days(state_dir):
+        row = by_day.setdefault(s["day"], {"date": s["day"], "value": s["value"], "cash": None})
+        if _is_number(s.get("invested")):
+            row["invested"] = s["invested"]
+    rows = sorted(by_day.values(), key=lambda r: r["date"])
     days = _RANGE_DAYS.get(range_)
     if days and rows:
         cut = (date.fromisoformat(rows[-1]["date"]) - timedelta(days=days)).isoformat()
