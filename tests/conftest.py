@@ -1,10 +1,32 @@
 import json
+import os
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from trading_agent.config import Settings
+
+
+def part_of_the_tests(items: list[Any], part: str) -> list[Any]:
+    """The tests of one part, such as "2/4". They are dealt out in turn from the sorted names, so neighbours (often the slow ones of one
+    file) land in different parts, every test is in exactly one, and the order the files were found in does not matter."""
+    m = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", part)
+    if not m or int(m[1]) > int(m[2]):
+        raise pytest.UsageError(f"TEST_PART must look like 2/4, not {part!r}")
+    mine = set(sorted({i.nodeid for i in items})[int(m[1]) - 1::int(m[2])])
+    return [i for i in items if i.nodeid in mine]
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """GitHub runs the suite as four parts on four machines (TEST_PART, see .github/workflows/ci.yml). Without it, every test runs."""
+    part = os.environ.get("TEST_PART")
+    if part:
+        mine = part_of_the_tests(items, part)
+        chosen = set(map(id, mine))
+        config.hook.pytest_deselected(items=[i for i in items if id(i) not in chosen])
+        items[:] = mine
 
 
 @pytest.fixture
