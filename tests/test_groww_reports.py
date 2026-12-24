@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import zipfile
 from xml.sax.saxutils import escape
 
@@ -149,8 +150,61 @@ def test_saved_reports_keep_only_rows_and_survive_a_broken_file(tmp_path):
     gr.save(tmp_path, "dividends", gr.parse_dividend_text(DIV_TEXT))
     gr.save(tmp_path, "pnl", gr.parse_pnl_xlsx(make_xlsx({"Trade Level": PNL_ROWS})))
     data = gr.load(tmp_path)
-    assert set(data) == {"dividends", "pnl"} and data["dividends"]["imported_at"] and len(data["pnl"]["realised"]) == 3
+    assert set(data) == {"dividends", "pnl", "pnl_parts"} and data["dividends"]["imported_at"] and len(data["pnl"]["realised"]) == 3
     gr.path_for(tmp_path).write_text("{broken", encoding="utf-8")
     assert gr.load(tmp_path) == {}
     gr.path_for(tmp_path).write_text("[1]", encoding="utf-8")
     assert gr.load(tmp_path) == {}
+
+
+def _part(start, end, sold=(), held=(), charges=None):
+    lot = lambda n, v, b, e, x, r: {"name": n, "isin": n, "qty": 1.0, "buy_date": b, "buy_value": v, "end_date": e, "end_value": x,  # noqa: E731
+                                    "pnl": round(x - v, 2), "intraday": False, "realised": r}
+    c = charges or {}
+    return {"from": start, "to": end, "realised_pnl": round(sum(x[4] - x[1] for x in sold), 2), "unrealised_pnl": round(sum(h[3] - h[1] for h in held), 2), "charges": c,
+            "charges_total": round(sum(c.values()), 2), "realised": [lot(*s, True) for s in sold],
+            "unrealised": [lot(n, v, b, end, x, False) for n, v, b, x in held]}
+
+
+def test_reports_of_several_years_count_every_sale_and_charge_once_and_only_the_latest_holdings(tmp_path):
+    y1 = _part("2024-04-01", "2025-03-31", [("A", 100.0, "2024-05-01", "2025-01-01", 90.0)], [("B", 200.0, "2024-06-01", 210.0)], {"STT": 1.0, "DP": 2.0})
+    y2 = _part("2025-04-01", "2026-03-31", [("B", 200.0, "2024-06-01", "2025-08-01", 260.0)], [("C", 50.0, "2025-09-01", 40.0)], {"STT": 3.0})
+    for order in ((y1, y2), (y2, y1)):   # whichever is imported first
+        gr.path_for(tmp_path).unlink(missing_ok=True)
+        for p in order:
+            gr.save(tmp_path, "pnl", p)
+        got = gr.load(tmp_path)["pnl"]
+        assert (got["from"], got["to"], got["gaps"]) == ("2024-04-01", "2026-03-31", [])
+        assert got["realised_pnl"] == 50.0 and got["unrealised_pnl"] == -10.0
+        assert got["charges"] == {"STT": 4.0, "DP": 2.0} and got["charges_total"] == 6.0
+        assert [l["name"] for l in got["unrealised"]] == ["C"]   # B was sold in the second year: it is not held as well
+
+
+def test_a_wider_report_replaces_what_it_covers_and_a_partly_overlapping_one_changes_nothing(tmp_path):
+    a = _part("2025-04-01", "2025-12-31", [("A", 100.0, "2025-05-01", "2025-06-01", 110.0)])
+    gr.save(tmp_path, "pnl", a)
+    before = gr.path_for(tmp_path).read_text(encoding="utf-8")
+    with pytest.raises(gr.ReportError, match="partly overlap"):
+        gr.save(tmp_path, "pnl", _part("2025-10-01", "2026-03-31"))
+    with pytest.raises(gr.ReportError, match="covers these dates"):
+        gr.save(tmp_path, "pnl", _part("2025-05-01", "2025-06-30"))
+    with pytest.raises(gr.ReportError, match="which dates"):
+        gr.save(tmp_path, "pnl", _part(None, None))
+    assert gr.path_for(tmp_path).read_text(encoding="utf-8") == before
+    gr.save(tmp_path, "pnl", _part("2025-04-01", "2026-03-31", [("A", 100.0, "2025-05-01", "2025-06-01", 110.0)]))
+    data = gr.load(tmp_path)
+    assert len(data["pnl_parts"]) == 1 and data["pnl"]["realised_pnl"] == 10.0
+
+
+def test_a_report_saved_before_there_could_be_several_is_kept_and_a_gap_is_named(tmp_path):
+    gr.path_for(tmp_path).write_text(json.dumps({"pnl": _part("2024-04-01", "2025-03-31", [("A", 1.0, "2024-05-01", "2024-06-01", 3.0)])}), encoding="utf-8")
+    gr.save(tmp_path, "pnl", _part("2025-06-01", "2025-12-31", [("B", 1.0, "2025-07-01", "2025-08-01", 2.0)]))
+    got = gr.load(tmp_path)["pnl"]
+    assert got["realised_pnl"] == 3.0 and got["gaps"] == [{"from": "2025-04-01", "to": "2025-05-31"}]
+
+
+def test_the_summary_says_when_earlier_sales_are_missing():
+    from trading_agent import report_analysis as ra
+    late = _part("2026-04-01", "2026-12-23", [("A", 1.0, "2023-02-06", "2026-05-01", 2.0)])
+    assert ra.pnl_summary(late)["sales_missing_before"] == "2026-04-01" and ra.pnl_summary(late)["first_buy"] == "2023-02-06"
+    assert ra.pnl_summary({**late, "from": "2023-02-01"})["sales_missing_before"] is None

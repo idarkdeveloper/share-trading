@@ -1768,7 +1768,10 @@ class App:
             kind, parsed = gr.parse_report(raw)
         except gr.ReportError as e:
             raise ValueError(f"{name or 'This file'}: {e}") from None
-        gr.save(root.settings.state_dir, kind, parsed)
+        try:
+            gr.save(root.settings.state_dir, kind, parsed)
+        except gr.ReportError as e:   # its dates clash with a report already imported
+            raise ValueError(f"{name or 'This file'}: {e}") from None
         root._reports_cache = None
         if kind == "dividends":
             return {"ok": True, "kind": kind, "rows": len(parsed["rows"]), "total": parsed["total"], "check": parsed["check"]}
