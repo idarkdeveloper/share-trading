@@ -179,7 +179,13 @@ class _AssistantMicState extends State<AssistantMic>
     }
     setState(
       () => _answer =
-          said ?? (r is Done ? 'No answer came back.' : problemWords(r)),
+          said ??
+          (r is Done
+              ? 'No answer came back.'
+              // an older server does not know the assistant's request
+              : problemWords(r) == 'bad request'
+              ? 'The server does not have the assistant yet. It works once the server is updated.'
+              : problemWords(r)),
     );
     if (said == null) return _set(_Now.idle);
     final symbol = strAt(body, 'symbol'), page = _pages[strAt(body, 'tab')];
