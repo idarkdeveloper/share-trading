@@ -13,6 +13,7 @@ import '../widgets/mode_badge.dart';
 import '../widgets/status_pill.dart';
 import '../widgets/store_view.dart';
 import '../watchlist/watchlist_screen.dart';
+import 'app_update.dart';
 import 'settings.dart';
 
 /// Data health (failing first), the Groww login count, orders, the kill-switch state in words, and the app's settings.
@@ -42,9 +43,18 @@ class MoreScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final sv = ServicesScope.of(context);
     return RefreshIndicator(
-      onRefresh: () => Future.wait([sv.system.refresh(), sv.mode.refresh()]),
+      onRefresh: () => Future.wait([
+        sv.system.refresh(),
+        sv.mode.refresh(),
+        ?sv.update?.check(),
+      ]),
       child: ListenableBuilder(
-        listenable: Listenable.merge([sv.system, sv.settings, sv.mode]),
+        listenable: Listenable.merge([
+          sv.system,
+          sv.settings,
+          sv.mode,
+          sv.update,
+        ]),
         builder: (context, _) {
           final s = sv.system.state, d = s.data, health = mapAt(d, 'health');
           final sources = rowsAt(health, 'sources').toList()
@@ -63,6 +73,10 @@ class MoreScreen extends StatelessWidget {
               freshnessChip(s),
               const SizedBox(height: 8),
               _killSwitch(sv),
+              if (sv.update?.available ?? false) ...[
+                const SizedBox(height: 12),
+                UpdateCard(sv.update!),
+              ],
               const SizedBox(height: 12),
               if (d == null)
                 EmptyState(emptyText(s), icon: Icons.more_horiz_rounded)
@@ -88,6 +102,10 @@ class MoreScreen extends StatelessWidget {
               ],
               const SizedBox(height: 12),
               _settings(context, sv),
+              if (sv.update != null && !sv.update!.available) ...[
+                const SizedBox(height: 12),
+                UpdateCard(sv.update!),
+              ],
               const SizedBox(height: dockClearance),
             ],
           );

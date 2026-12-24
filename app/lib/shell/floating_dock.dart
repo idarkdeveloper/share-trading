@@ -24,10 +24,14 @@ class FloatingDock extends StatelessWidget {
     required this.index,
     required this.onSelect,
     this.ideasCount = 0,
+    this.updateReady = false,
   });
   final int index;
   final ValueChanged<int> onSelect;
   final int ideasCount;
+
+  /// A dot on More: a new version of the app is waiting there.
+  final bool updateReady;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -50,7 +54,12 @@ class FloatingDock extends StatelessWidget {
   Widget _button(int i) {
     final item = dockItems[i], active = i == index;
     final count = (item.label == 'Ideas' && ideasCount > 0) ? ideasCount : 0;
-    final label = count > 0 ? '${item.label}, $count waiting' : item.label;
+    final dot = item.label == 'More' && updateReady;
+    final label = count > 0
+        ? '${item.label}, $count waiting'
+        : dot
+        ? 'More, app update ready'
+        : item.label;
     final ink = active ? Tokens.accentText : Tokens.muted;
     return Semantics(
       button: true,
@@ -82,8 +91,8 @@ class FloatingDock extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Badge(
-                    isLabelVisible: count > 0,
-                    label: Text('$count'),
+                    isLabelVisible: count > 0 || dot,
+                    label: count > 0 ? Text('$count') : null,
                     child: Icon(item.icon, size: 24, color: ink),
                   ),
                   const SizedBox(height: 4),
