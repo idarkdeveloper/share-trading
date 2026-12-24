@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:app/more/app_update.dart';
 import 'package:app/data/action_client.dart' show ActionClient;
 import 'package:app/data/api_client.dart';
 import 'package:app/data/cache.dart';
@@ -127,7 +128,7 @@ class FakeServer {
     return http.Response(jsonEncode(hit.$2), hit.$1);
   });
 
-  AppServices services({DateTime? now}) {
+  AppServices services({DateTime? now, AppUpdate? update}) {
     SharedPreferences.setMockInitialValues({});
     final api = ApiClient(
       api: Uri.parse('http://100.101.102.103:8788'),
@@ -137,6 +138,7 @@ class FakeServer {
       timeout: const Duration(seconds: 2),
     );
     return AppServices(
+      update: update,
       api: api,
       actions: ActionClient(
         actionsServer: Uri.parse('http://100.101.102.103:8789'),

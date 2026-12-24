@@ -13,6 +13,7 @@ import '../theme/tokens.dart';
 import '../widgets/age_words.dart';
 import '../widgets/figure_text.dart';
 import '../widgets/freshness_line.dart';
+import 'foreign_market.dart';
 
 /// The server's fixed universe names and what to call them.
 const screenUniverses = {
@@ -24,6 +25,9 @@ const screenUniverses = {
   'NIFTYSMALLCAP250': 'Smallcap 250',
   'HOLDINGS': 'My holdings',
   'DEALS': 'Deal buys',
+  'SP500_US': 'USA · S&P 500',
+  'FTSE100_UK': 'UK · FTSE 100',
+  'TOPIX100_JP': 'Japan · TOPIX 100',
 };
 
 /// One way to order the list: the row field, its label, and whether it is a percentage and highest-first.
@@ -59,6 +63,20 @@ final Map<String, bool Function(Json)> screenFilters = {
   'I hold it': (r) => r['held'] == true,
   'Investor bought': (r) => r['deal'] == true,
 };
+
+/// What a foreign list has no figures for: holdings, disclosed deals and a market cap in crore are Indian only.
+const _indianOnly = {'I hold it', 'Investor bought', 'market_cap_cr'};
+
+List<ScreenSort> sortsFor(String universe) => [
+  for (final s in screenSorts)
+    if (!foreignUniverses.contains(universe) || !_indianOnly.contains(s.field))
+      s,
+];
+
+List<String> filtersFor(String universe) => [
+  for (final f in screenFilters.keys)
+    if (!foreignUniverses.contains(universe) || !_indianOnly.contains(f)) f,
+];
 
 /// The rows that pass every chosen filter and match the search, in the chosen order. A row with no value for the sort
 /// field goes last either way.
@@ -147,8 +165,12 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
   }
 
   /// The server has no screener route at all (a plain 404, not "not stored"): it runs a version from before this page.
+  /// A 400 for a foreign list is the same: a version that knows the screener but not that list.
   bool _tooOld(ViewState s) =>
-      s.data == null && s.why == 'The server answered 404';
+      s.data == null &&
+      (s.why == 'The server answered 404' ||
+          (foreignUniverses.contains(_universe) &&
+              s.why == 'The server answered 400'));
 
   bool _pending(ViewState s) =>
       s.data != null &&
@@ -160,6 +182,9 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
       _universe = universe;
       _problem = null;
       _asks = 0;
+      // nothing may go on filtering by something the new list does not have, or the list would look empty
+      _filters.retainAll(filtersFor(universe));
+      if (!sortsFor(universe).contains(_sort)) _sort = screenSorts.first;
     });
     final store = _store;
     await store.load();
@@ -228,6 +253,8 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
         query: _query,
       );
       final pending = (numAt(s.data, 'pending') ?? 0).toInt();
+      final market = ForeignMarket.of(s.data);
+      final pricesFrom = dayWords(strAt(s.data, 'prices_as_of'), _sv!.now());
       final head = <Widget>[
         if (s.loading || _asking) const LinearProgressIndicator(minHeight: 2),
         Row(
@@ -283,7 +310,7 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
                     label: _sort.label,
                     icon: Icons.swap_vert_rounded,
                     value: _sort,
-                    options: {for (final o in screenSorts) o: o.label},
+                    options: {for (final o in sortsFor(_universe)) o: o.label},
                     onSelected: (v) => setState(() => _sort = v),
                   ),
                 ),
@@ -305,7 +332,7 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final f in screenFilters.keys)
+                for (final f in filtersFor(_universe))
                   _Pill(
                     f,
                     on: _filters.contains(f),
@@ -319,6 +346,15 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
             ),
         ],
         const SizedBox(height: 8),
+        if (market != null)
+          Text(
+            '${market.words}${pricesFrom == null ? '' : ' · prices from $pricesFrom'}',
+            style: const TextStyle(
+              fontSize: 13,
+              height: 1.4,
+              color: Tokens.text,
+            ),
+          ),
         if (s.data != null)
           Text(
             _age(s),
@@ -386,7 +422,15 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
           return _ScreenRow(
             rows[i - head.length],
             sort: _sort,
-            onOpenStock: widget.onOpenStock,
+            market: market,
+            onTap: (symbol) => market == null
+                ? widget.onOpenStock(symbol)
+                : showForeignShare(
+                    context,
+                    rows[i - head.length],
+                    market,
+                    pricesFrom: pricesFrom,
+                  ),
           );
         },
       );
@@ -413,7 +457,9 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
   String _status(ViewState s, int all, int shown, int pending) {
     if (s.data == null) {
       if (_tooOld(s)) {
-        return 'The server does not have the screener yet. It needs the update that adds it; then this page works by itself.';
+        return s.why == 'The server answered 400'
+            ? 'The server does not have the foreign lists yet. It needs the update that adds them; then this list works by itself.'
+            : 'The server does not have the screener yet. It needs the update that adds it; then this page works by itself.';
       }
       if (_busy(s)) return 'Asking the server to build this list…';
       if (s.notStored) {
@@ -531,10 +577,18 @@ class _Pill extends StatelessWidget {
 }
 
 class _ScreenRow extends StatelessWidget {
-  const _ScreenRow(this.row, {required this.sort, required this.onOpenStock});
+  const _ScreenRow(
+    this.row, {
+    required this.sort,
+    required this.onTap,
+    this.market,
+  });
+
+  /// Set for a foreign list: whose money the price is in.
+  final ForeignMarket? market;
   final Json row;
   final ScreenSort sort;
-  final void Function(String symbol) onOpenStock;
+  final void Function(String symbol) onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -551,7 +605,7 @@ class _ScreenRow extends StatelessWidget {
       child: Glass(
         padding: EdgeInsets.zero,
         child: InkWell(
-          onTap: symbol.isEmpty ? null : () => onOpenStock(symbol),
+          onTap: symbol.isEmpty ? null : () => onTap(symbol),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             child: Row(
@@ -561,7 +615,7 @@ class _ScreenRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        symbol,
+                        market == null ? symbol : shortCode(symbol),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -597,7 +651,8 @@ class _ScreenRow extends StatelessWidget {
                         child: Text(
                           numAt(row, 'price') == null
                               ? notAvailable
-                              : formatInr(numAt(row, 'price')!),
+                              : market?.money(numAt(row, 'price')) ??
+                                    formatInr(numAt(row, 'price')!),
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,

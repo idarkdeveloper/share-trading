@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'data/action_client.dart' show ActionClient;
@@ -12,6 +14,7 @@ import 'home/home_screen.dart';
 import 'screener/screener_screen.dart';
 import 'ideas/ideas_screen.dart';
 import 'more/app_lock.dart';
+import 'more/app_update.dart';
 import 'more/more_screen.dart';
 import 'more/settings.dart';
 import 'more/watchlist.dart';
@@ -40,6 +43,7 @@ class Platform {
     Watchlist? watchlist,
     Authenticator? authenticator,
     Dictation? dictation,
+    this.update,
   }) : secrets = secrets ?? AndroidSecretStore(),
        key = key ?? BiometricDeviceKey(),
        cache = cache ?? PrefsCache(),
@@ -56,6 +60,9 @@ class Platform {
   final Watchlist watchlist;
   final Authenticator authenticator;
   final Dictation dictation;
+
+  /// Null where there is nothing to update (tests).
+  final AppUpdate? update;
 }
 
 class ShareTradeApp extends StatefulWidget {
@@ -91,6 +98,7 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
     key: p.key,
     settings: p.settings,
     watchlist: p.watchlist,
+    update: p.update,
   );
 
   Future<void> _boot() async {
@@ -105,6 +113,7 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
       _codeWaiting = _code != null && await p.connection.codeWaiting();
     }
     if (mounted) setState(() => _ready = true);
+    unawaited(p.update?.check());
   }
 
   void _openStock(String symbol) => _nav.currentState?.push(

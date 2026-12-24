@@ -95,7 +95,7 @@ class PricesLine extends StatelessWidget {
 /// the price traded today; an older server says no time, and then neither does this.
 String moveDay(Object? doc, DateTime now) {
   final at = timeAt(doc, 'price_at');
-  if (at == null) return 'since the previous close';
+  if (at == null) return 'since previous close';
   return sameIstDay(at, now)
       ? 'today'
       : 'on ${dayWords(strAt(doc, 'price_at'), now)}';

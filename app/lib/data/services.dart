@@ -6,6 +6,7 @@ import '../approve/pending_store.dart';
 import '../more/settings.dart';
 import '../stop/stop_controller.dart';
 import 'action_client.dart';
+import '../more/app_update.dart';
 import '../more/watchlist.dart';
 import 'cache.dart';
 import 'secret_store.dart';
@@ -22,6 +23,7 @@ class AppServices {
     Watchlist? watchlist,
     ActionClient? actions,
     PendingStore? pending,
+    this.update,
     Duration stopCheckEvery = const Duration(seconds: 5),
     Duration stopCheckFor = const Duration(seconds: 60),
     DateTime Function()? now,
@@ -61,6 +63,9 @@ class AppServices {
   final Watchlist watchlist;
   final PendingStore pending;
   final ActionClient actions;
+
+  /// Updates of the app itself; null in the sample.
+  final AppUpdate? update;
   final DateTime Function() _now;
 
   /// The clock the stores judge freshness by, so a page's "3 days ago" agrees with them.
@@ -110,7 +115,7 @@ class AppServices {
   );
 
   List<ViewStore> get all => [mode, portfolio, offers, ideas, practice, system];
-  Listenable get changes => Listenable.merge(all);
+  Listenable get changes => Listenable.merge([...all, update]);
   bool get unpaired => all.any((s) => s.state.unpaired);
   int get openOffers => (offers.state.data?['open'] is List)
       ? (offers.state.data!['open'] as List).length

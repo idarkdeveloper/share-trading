@@ -306,7 +306,7 @@ void main() {
 
     testWidgets('has the four views, and Performance is the first', (t) async {
       await open(t);
-      for (final n in ['Performance', 'Allocation', 'Risk', 'Income']) {
+      for (final n in ['Performance', 'Allocation', 'Risk', 'Returns']) {
         expect(find.text(n), findsOneWidget);
       }
       expect(find.text('Portfolio value'), findsOneWidget);
@@ -456,10 +456,126 @@ void main() {
       expect(t.takeException(), isNull);
     });
 
-    testWidgets('Income says dividends are not sent yet', (t) async {
-      await open(t);
-      await view(t, 'Income');
-      expect(find.textContaining('not sent by the server yet'), findsOneWidget);
+    group('Returns', () {
+      Map<String, dynamic> report({
+        String to = '2026-12-10',
+        Object? missing,
+      }) => {
+        'pnl': {
+          'from': '2026-04-01',
+          'to': to,
+          'realised': 5000.0,
+          'unrealised': -1500.0,
+          'charges_total': 200.0,
+          'charges': [
+            {'name': 'STT', 'amount': 200.0},
+          ],
+          'split': [
+            {'name': 'Over a year', 'pnl': 5000.0, 'lots': 3},
+            {'name': 'Intraday', 'pnl': 0.0, 'lots': 0},
+          ],
+          'gaps': missing == null
+              ? []
+              : [
+                  {'from': '2025-04-01', 'to': '2025-05-31'},
+                ],
+          'sales_missing_before': missing,
+        },
+        'xirr': {
+          'xirr': 0.051,
+          'from': '2023-02-06',
+          'to': to,
+          'with_dividends': false,
+          'benchmarks': [
+            {'label': 'Nifty 50', 'xirr': 0.062, 'gap': -0.011},
+          ],
+        },
+        'dividends': null,
+        'skipped': ['Nifty Midcap 150'],
+      };
+      Future<void> show(WidgetTester t, Map<String, dynamic>? insights) async {
+        setScreen(t, const Size(390, 2600));
+        await t.pumpWidget(
+          wrap(
+            HoldingsPage(
+              holdings: [_h('AAA', value: 3000, pct: 0.01)],
+              insights: insights,
+              onOpenStock: (_) {},
+            ),
+            services: FakeServer(standardRoutes()).services(),
+            overlay: true,
+            size: const Size(390, 2600),
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.tap(find.text('Analytics'));
+        await t.pumpAndSettle();
+        await view(t, 'Returns');
+      }
+
+      testWidgets(
+        'shows the return beside the index, and profit less the charges',
+        (t) async {
+          await show(t, {'returns': report()});
+          expect(find.text('▲ +5.10%'), findsOneWidget);
+          expect(find.text('▲ +6.20%'), findsOneWidget);
+          expect(find.text('▲ +₹4,800'), findsOneWidget); // 5,000 less 200
+          expect(
+            find.text('▲ +₹3,300'),
+            findsOneWidget,
+          ); // and less the 1,500 lost on what is held
+          expect(find.text('Sold after over a year (3)'), findsOneWidget);
+          expect(find.textContaining('Sold the same day'), findsNothing);
+          expect(
+            find.textContaining('Your dividends are not counted'),
+            findsOneWidget,
+          );
+          expect(find.textContaining('Nifty Midcap 150'), findsOneWidget);
+          expect(find.textContaining('Dividend Report (PDF)'), findsOneWidget);
+          expect(find.textContaining('Not your full return'), findsNothing);
+          expect(find.textContaining('days ago'), findsNothing);
+          expect(t.takeException(), isNull);
+        },
+      );
+
+      testWidgets(
+        'says when earlier sales, a gap or a recent report is missing',
+        (t) async {
+          await show(t, {
+            'returns': report(to: '2026-10-01', missing: '2026-04-01'),
+          });
+          expect(
+            find.textContaining(
+              'Not your full return: the reports start on 1 Apr 2026',
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining('No report covers 1 Apr 2025 to 31 May 2025'),
+            findsOneWidget,
+          );
+          expect(find.textContaining('74 days ago'), findsOneWidget);
+        },
+      );
+
+      testWidgets('tells an old server, no report and no answer apart', (
+        t,
+      ) async {
+        await show(t, {'nifty': []});
+        expect(
+          find.textContaining('needs the update that adds it'),
+          findsOneWidget,
+        );
+        await t.pumpWidget(const SizedBox());
+        await show(t, {'returns': null});
+        expect(
+          find.textContaining('No Groww report has been read yet'),
+          findsOneWidget,
+        );
+        await t.pumpWidget(const SizedBox());
+        await show(t, null);
+        expect(find.textContaining('has not answered'), findsOneWidget);
+      });
     });
 
     testWidgets('it fits at 360 wide with the text size turned right up', (
@@ -484,7 +600,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Analytics'));
       await t.pumpAndSettle();
-      for (final n in ['Allocation', 'Risk', 'Income', 'Performance']) {
+      for (final n in ['Allocation', 'Risk', 'Returns', 'Performance']) {
         await t.tap(find.text(n).first);
         await t.pumpAndSettle();
         expect(t.takeException(), isNull, reason: n);

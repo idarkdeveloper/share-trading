@@ -69,7 +69,7 @@ void main() {
           srv.services(now: sunday),
           load: false,
         );
-        expect(find.text('▲ +1.44% on 11 Dec'), findsOneWidget);
+        expect(find.text('on 11 Dec'), findsOneWidget);
         expect(find.textContaining('today'), findsNothing);
         expect(find.textContaining('Fresh'), findsNothing);
         expect(
@@ -95,7 +95,7 @@ void main() {
         srv.services(),
         load: false,
       );
-      expect(find.text('▲ +1.44% today'), findsOneWidget);
+      expect(find.text('today'), findsOneWidget);
       expect(find.text('Price from 13:57 IST, 3 minutes ago.'), findsOneWidget);
     });
 

@@ -166,6 +166,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     index: _i,
                     onSelect: _select,
                     ideasCount: sv.openOffers,
+                    updateReady: sv.update?.available ?? false,
                   ),
                 ),
               ],

@@ -1,7 +1,7 @@
 name: app
 description: "NafaNiti phone app: strategy behind every trade (look only: screens, reading, pairing)."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.14.3
@@ -29,6 +29,10 @@ flutter:
   assets:
     - assets/chart/
   fonts:
+    # Google's Material Symbols, only the icons in lib/theme/symbols.dart (Apache 2.0, licence beside the file)
+    - family: MaterialSymbolsRounded
+      fonts:
+        - asset: assets/fonts/MaterialSymbolsRounded-subset.ttf
     - family: Inter
       fonts:
         - asset: assets/fonts/Inter-Regular.ttf

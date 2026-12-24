@@ -465,6 +465,11 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(find.bySemanticsLabel('Stop all trading'), findsOneWidget);
+      final pill = t.getSize(find.byType(StopChip)).height;
+      expect(
+        pill,
+        inInclusiveRange(Tokens.minTouch, Tokens.minTouch + 4),
+      ); // not stretched to the bar, and still easy to hit
     });
   });
 }
