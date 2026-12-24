@@ -296,6 +296,7 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
             sections: [
               ('Orders', const OrdersScreen()),
               ('Practice', PracticeScreen(onOpenStock: _openStock)),
+              ('Paper accounts', PaperAccountsScreen(onOpenStock: _openStock)),
               ('Replays', const ReplayScreen()),
             ],
           ),

@@ -17,7 +17,7 @@ import 'practice_order.dart';
 
 const practiceMoney = 'Practice money';
 
-/// The practice portfolio and the paper accounts. Orders here are practice money. Nothing here is ever added to a Groww figure.
+/// The practice portfolio. Orders here are practice money. Nothing here is ever added to a Groww figure.
 class PracticeScreen extends StatelessWidget {
   const PracticeScreen({super.key, required this.onOpenStock});
   final void Function(String symbol) onOpenStock;
@@ -31,7 +31,6 @@ class PracticeScreen extends StatelessWidget {
         listenable: sv.practice,
         builder: (context, _) {
           final s = sv.practice.state, d = s.data;
-          final accounts = rowsAt(mapAt(d, 'accounts'), 'accounts');
           return ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
@@ -52,28 +51,6 @@ class PracticeScreen extends StatelessWidget {
                 _Portfolio(d: d, onOpenStock: onOpenStock),
                 const SizedBox(height: 12),
                 const PracticeOrderCard(),
-                const SizedBox(height: 16),
-                const Text(
-                  'Paper accounts',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: Tokens.text,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                if (accounts.isEmpty)
-                  const OnCard(
-                    child: Text(
-                      'No paper accounts yet.',
-                      style: TextStyle(fontSize: 14, color: Tokens.muted),
-                    ),
-                  ),
-                for (final a in accounts)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: _Account(a),
-                  ),
               ],
               const SizedBox(height: dockClearance),
             ],
@@ -248,16 +225,102 @@ class _Portfolio extends StatelessWidget {
   }
 }
 
-class _Account extends StatelessWidget {
-  const _Account(this.a);
-  final Json a;
+/// Every paper account in its own section: each one's value against its index fund by day, how far each fell at
+/// worst, what it paid in charges, and what it holds. Practice money: nothing here is ever added to a Groww figure.
+class PaperAccountsScreen extends StatelessWidget {
+  const PaperAccountsScreen({super.key, required this.onOpenStock});
+  final void Function(String symbol) onOpenStock;
 
   @override
   Widget build(BuildContext context) {
+    final sv = ServicesScope.of(context);
+    return RefreshIndicator(
+      onRefresh: () => sv.practice.refresh(),
+      child: ListenableBuilder(
+        listenable: sv.practice,
+        builder: (context, _) {
+          final s = sv.practice.state, d = s.data;
+          final accounts = rowsAt(mapAt(d, 'accounts'), 'accounts');
+          return ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, dockClearance),
+            children: [
+              if (s.loading) const LinearProgressIndicator(minHeight: 2),
+              freshnessChip(s),
+              const SizedBox(height: 8),
+              if (d == null)
+                EmptyState(emptyText(s), icon: Icons.school_outlined)
+              else if (accounts.isEmpty)
+                const EmptyState(
+                  'No paper accounts yet.',
+                  icon: Icons.school_outlined,
+                ),
+              for (final a in accounts)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _Account(a, onOpenStock: onOpenStock),
+                ),
+              if (accounts.isNotEmpty)
+                const Text(
+                  'Each account follows one set of rules with practice money, beside an index fund bought on the same day. A few months is too short to say which rules are better.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.4,
+                    color: Tokens.muted,
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _Account extends StatefulWidget {
+  const _Account(this.a, {required this.onOpenStock});
+  final Json a;
+  final void Function(String symbol) onOpenStock;
+
+  @override
+  State<_Account> createState() => _AccountState();
+}
+
+class _AccountState extends State<_Account> {
+  bool _open = false;
+
+  Widget _fact(String label, String text) => Padding(
+    padding: const EdgeInsets.only(top: 2),
+    child: Row(
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12.5, color: Tokens.muted),
+        ),
+        const SizedBox(width: 8),
+        // the figure takes what is left and shrinks to fit it
+        Expanded(
+          child: FigureText(text, size: 12.5, align: Alignment.centerRight),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final a = widget.a;
     final started = boolAt(a, 'started');
     final ret = formatSigned(numAt(a, 'strategy_return'), percent: true);
     final bench = formatSigned(numAt(a, 'benchmark_return'), percent: true);
     final gap = formatSigned(numAt(a, 'gap'), percent: true);
+    final fund = strAt(a, 'benchmark') ?? 'Benchmark';
+    final days = [
+      for (final p in rowsAt(a, 'history'))
+        if (numAt(p, 'equity') != null) p,
+    ];
+    final holdings = rowsAt(a, 'holdings');
+    String pct(num? v) =>
+        v == null ? notAvailable : '${(v * 100).toStringAsFixed(1)}%';
     return Glass(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -268,7 +331,7 @@ class _Account extends StatelessWidget {
                 child: Text(
                   strAt(a, 'title') ?? strAt(a, 'key') ?? 'Paper account',
                   style: const TextStyle(
-                    fontSize: 14,
+                    fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: Tokens.text,
                   ),
@@ -300,11 +363,100 @@ class _Account extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             FigureText(
-              'Strategy ${ret.text}   ${strAt(a, 'benchmark') ?? 'Benchmark'} ${bench.text}',
+              'Strategy ${ret.text}   $fund ${bench.text}',
               size: 14,
               color: Tokens.text,
             ),
             FigureText('Gap ${gap.text}', size: 12, color: toneColor(gap.tone)),
+            if (days.length >= 2) ...[
+              const SizedBox(height: 8),
+              Semantics(
+                label:
+                    'Value by day against $fund. Drag along it to read values.',
+                child: PerformanceChart(
+                  points: [
+                    for (final p in days)
+                      ChartPoint(
+                        numAt(p, 'equity')!.toDouble(),
+                        strAt(p, 'date') ?? '',
+                      ),
+                  ],
+                  compare: [
+                    for (final p in days) numAt(p, 'bench')?.toDouble(),
+                  ],
+                  compareName: fund,
+                  color: (numAt(a, 'gap') ?? 0) >= 0
+                      ? Tokens.profit
+                      : Tokens.loss,
+                  format: formatInr,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 4),
+                child: Text(
+                  'Solid line: this account. Dashed line: $fund, bought the same day.',
+                  style: const TextStyle(fontSize: 12, color: Tokens.muted),
+                ),
+              ),
+            ],
+            _fact(
+              'Worst fall so far',
+              '${pct(numAt(a, 'strategy_max_drawdown'))}  ·  $fund ${pct(numAt(a, 'benchmark_max_drawdown'))}',
+            ),
+            _fact('Charges paid', formatInr(numAt(a, 'charges_paid'))),
+            _fact(
+              'Monthly rebalances',
+              '${numAt(a, 'rebalances')?.toInt() ?? 0}, last ${strAt(a, 'last_rebalance') ?? 'not yet'}',
+            ),
+            for (final r in rowsAt(a, 'refs'))
+              _fact(
+                '${strAt(r, 'label') ?? 'Other'} over the same days',
+                formatSigned(numAt(r, 'return'), percent: true).text,
+              ),
+            if (holdings.isNotEmpty)
+              TextButton(
+                onPressed: () => setState(() => _open = !_open),
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, Tokens.minTouch),
+                ),
+                child: Text(
+                  _open
+                      ? 'Hide what it holds'
+                      : 'Show what it holds (${holdings.length})',
+                ),
+              ),
+            if (_open)
+              for (final h in holdings)
+                InkWell(
+                  onTap: strAt(h, 'symbol') == null
+                      ? null
+                      : () => widget.onOpenStock(strAt(h, 'symbol')!),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: Tokens.minTouch,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${strAt(h, 'symbol') ?? 'Unknown'}  ×${qtyText(numAt(h, 'qty'))}  ·  ${pct(numAt(h, 'weight'))}',
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              color: Tokens.text,
+                            ),
+                          ),
+                        ),
+                        FigureText(
+                          formatSigned(numAt(h, 'pl')).text,
+                          size: 13.5,
+                          align: Alignment.centerRight,
+                          color: toneColor(formatSigned(numAt(h, 'pl')).tone),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
           ],
           if (strAt(a, 'error') != null)
             const Padding(
