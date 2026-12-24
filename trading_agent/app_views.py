@@ -219,7 +219,7 @@ class Views:
 
     FILES = {"mode": app_feed.MODE_FILE, "offers": app_feed.OFFERS_FILE, "ideas": app_feed.IDEAS_FILE,
              "practice": app_feed.PRACTICE_FILE, "system": app_feed.SYSTEM_FILE, "companies": app_feed.COMPANIES_FILE,
-             "replays": app_feed.REPLAYS_FILE, "days": app_feed.DAYS_FILE}
+             "replays": app_feed.REPLAYS_FILE, "days": app_feed.DAYS_FILE, "outlook": app_feed.OUTLOOK_FILE}
 
     def __init__(self, settings: Any, app: Any, *, clock: Callable[[], datetime], dotenv: Path | None = None):
         self.settings = settings
@@ -660,6 +660,26 @@ class Views:
         from .equity_history import read_days
         self._put(app_feed.DAYS_FILE, {"as_of": self._as_of(now), "days": read_days(self.settings.state_dir)})
 
+    def write_outlook(self, now: datetime | None = None) -> None:
+        """The 3-month outlook lists (``outlook``), worked out once a day behind the pass. Off without APP_OUTLOOK."""
+        if not getattr(self.settings, "app_outlook", False):
+            self._put(app_feed.OUTLOOK_FILE, {"as_of": self._as_of(now), "off": True})
+            return
+        from . import outlook
+        when = now or self.clock()
+        with self._lock:
+            hit = self._memo.get("outlook")
+        got = self._cached("outlook", 3600, now, lambda: outlook.build(Path(self.settings.state_dir), when, last=hit[1] if hit else None),
+                           background=True)
+        if not isinstance(got, dict):
+            self._put(app_feed.OUTLOOK_FILE, {"as_of": self._as_of(now), "pending": True})
+            return
+        held = self.app._held_symbols()
+        names = self.app.names._nse_names() if self.app.names is not None else {}
+        groups = {g: {**d, **{side: [{**r, "name": names.get(r["symbol"]) or "", "held": r["symbol"] in held or None}
+                                     for r in d[side]] for side in ("better", "worse")}} for g, d in got["groups"].items()}
+        self._put(app_feed.OUTLOOK_FILE, _scrub_tree({**got, "groups": groups, "as_of": self._as_of(now)}))
+
     def write_companies(self, now: datetime | None = None) -> int:
         names = self.app.names
         when = now or self.clock()
@@ -1062,7 +1082,8 @@ class Views:
         try:
             for name, write in (("mode", self.write_mode), ("offers", self.write_offers), ("ideas", self.write_ideas),
                                 ("practice", self.write_practice), ("system", self.write_system),
-                                ("companies", self.write_companies), ("replays", self.write_replays), ("days", self.write_days)):
+                                ("companies", self.write_companies), ("replays", self.write_replays), ("days", self.write_days),
+                                ("outlook", self.write_outlook)):
                 try:
                     write(when)
                 except _FAILURES as e:

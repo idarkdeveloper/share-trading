@@ -101,3 +101,50 @@ def test_the_gate_stops_the_run_before_any_measure(monkeypatch):
     assert out["gate"]["passed"] and out["months"] == 3 and out["groups"]["Large"]["months"] == 3
     assert out["groups"]["Large"]["better"]["hit"] == 1.0 and out["split_like_unrecorded"] == 0
     assert "Large    better" in ro.format_result(out)
+
+
+# -- the phone's outlook, by the same code -------------------------------------------------------------------------
+def test_todays_lists_carry_the_tested_hit_rate_and_a_failed_group_shows_none(tmp_path):
+    from datetime import datetime, timezone
+
+    from trading_agent import outlook
+    days, cols = _market()
+    doc = outlook.lists(days, cols, set())
+    large, mid = doc["groups"]["Large"], doc["groups"]["Mid"]
+    assert large["ranked"] == 100 and large["better"] == [] and large["worse"] == []      # Large failed its test: no list
+    assert large["tested"] == {"better": None, "worse": None}
+    assert mid["ranked"] == 19 and mid["better"] == []                                    # too few to rank: no list either
+    assert doc["fell_hard"] is False and -0.15 < doc["market_3m"] < 0.15
+    outlook.TESTED["Large"] = {"better": 0.6, "worse": 0.6}
+    try:
+        large = outlook.lists(days, cols, set())["groups"]["Large"]
+        assert len(large["better"]) == 20 and large["better"][0]["symbol"] >= "S090" and large["worse"][0]["symbol"] <= "S009"
+        assert large["better"][0]["price"] == cols[large["better"][0]["symbol"]].raw[-1]
+        now = datetime(2021, 6, 1, tzinfo=timezone.utc)
+        early = days[:340]                                                               # the month's calls are saved...
+        cut = {s: _cut(c, 340) for s, c in cols.items()}
+        first = outlook.keep_score(tmp_path / "calls.json", early, cut, set(), now)
+        assert first[0]["score"] is None and first[0]["date"] == early[ro.month_starts(early)[-1]]
+        later = outlook.keep_score(tmp_path / "calls.json", days, cols, set(), now)      # ...and marked once 63 sessions passed
+        scored = [m for m in later if m["date"] == first[0]["date"]][0]["score"]["Large"]
+        assert scored["better"] == [20, 20] and scored["worse"] == [20, 20]
+    finally:
+        outlook.TESTED["Large"] = {"better": None, "worse": None}
+
+
+def _cut(c, n):
+    out = ro.Cols()
+    m = min(n, len(c.k))
+    out.k, out.raw, out.adj, out.val = c.k[:m], c.raw[:m], c.adj[:m], c.val[:m]
+    out.cum = ro.array("d", ro.accumulate(out.val, initial=0.0))
+    return out
+
+
+def test_the_days_asked_for_leave_today_out_until_its_file_is_published():
+    from datetime import datetime
+
+    from trading_agent import outlook
+    from trading_agent.timezones import IST
+    assert outlook.wanted_days(datetime(2026, 12, 23, 19, 0, tzinfo=IST))[-1] == "2026-12-22"
+    days = outlook.wanted_days(datetime(2026, 12, 23, 19, 30, tzinfo=IST))
+    assert days[-1] == "2026-12-23" and len(days) == 432 and days == sorted(days) and "2026-12-20" not in days

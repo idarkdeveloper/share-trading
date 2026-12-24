@@ -48,6 +48,7 @@ class AppServices {
     practice = _store('/v1/practice');
     system = _store('/v1/system');
     replays = _store('/v1/replays');
+    outlook = _store('/v1/outlook');
     stop = StopController(
       client: this.actions,
       mode: mode,
@@ -82,7 +83,8 @@ class AppServices {
       ideas,
       practice,
       system,
-      replays;
+      replays,
+      outlook;
   final Map<String, ViewStore> _stocks = {};
 
   ViewStore _store(

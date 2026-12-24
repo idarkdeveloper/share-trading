@@ -262,7 +262,7 @@ def _offers(open_=(), recent=(), on=True, mode="dry"):
 def test_write_all_writes_every_view_with_as_of(settings, views):
     _state(settings)
     names = views.write_all(NOW)
-    assert names == ["mode", "offers", "ideas", "practice", "system", "companies", "replays", "days"]
+    assert names == ["mode", "offers", "ideas", "practice", "system", "companies", "replays", "days", "outlook"]
     for n in ("mode", "offers", "ideas", "practice", "system", "companies"):
         doc = _read(settings, f"{n}.json")
         assert doc["as_of"] == AS_OF and "error" not in doc, n
@@ -1060,7 +1060,7 @@ def test_no_view_and_no_lookup_reaches_the_groww_login(settings, tmp_path, monke
     v.write_stock("ITC")
     for universe in ("HOLDINGS", "DEALS", "NIFTY50"):
         v.write_screen(universe)
-    assert names == ["mode", "offers", "ideas", "practice", "system", "companies", "replays", "days"]
+    assert names == ["mode", "offers", "ideas", "practice", "system", "companies", "replays", "days", "outlook"]
     assert hits == [], hits
     assert not [h for h in hosts if "groww" in h.lower()], hosts
     blob = "".join(p.read_text(encoding="utf-8") for p in app_feed.app_dir(live.state_dir).rglob("*.json"))

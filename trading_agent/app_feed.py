@@ -34,6 +34,7 @@ PRACTICE_FILE = "practice.json"
 SYSTEM_FILE = "system.json"
 COMPANIES_FILE = "companies.json"
 DAYS_FILE = "days.json"
+OUTLOOK_FILE = "outlook.json"
 STOCKS_DIR = "stocks"   # stocks/<SYMBOL>.json
 SCREENS_DIR = "screens"   # screens/<UNIVERSE>.json, written only when the phone asks for one
 REPLAYS_FILE = "replays.json"

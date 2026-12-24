@@ -23,6 +23,7 @@ import 'more/settings.dart';
 import 'more/watchlist.dart';
 import 'more/unpair.dart';
 import 'research/research_screen.dart';
+import 'outlook/outlook_screen.dart';
 import 'replay/replay_screen.dart';
 import 'pairing/device_key.dart';
 import 'pairing/pair_link.dart';
@@ -273,6 +274,7 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
             tab: tabIntelligence,
             sections: [
               ('Claude', IdeasScreen(onOpenStock: _openStock)),
+              ('Outlook', OutlookScreen(onOpenStock: _openStock)),
               ('Ask', const AskScreen()),
               ('Research', const ResearchScreen()),
               (

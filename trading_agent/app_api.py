@@ -39,7 +39,7 @@ MAX_MATCHES = 20
 MAX_QUERY_CHARS = 40
 VIEW_ROUTES = {"/v1/mode": app_feed.MODE_FILE, "/v1/offers": app_feed.OFFERS_FILE, "/v1/ideas": app_feed.IDEAS_FILE,
                "/v1/practice": app_feed.PRACTICE_FILE, "/v1/system": app_feed.SYSTEM_FILE,
-               "/v1/replays": app_feed.REPLAYS_FILE}
+               "/v1/replays": app_feed.REPLAYS_FILE, "/v1/outlook": app_feed.OUTLOOK_FILE}
 _SYMBOL = re.compile(app_feed.SYMBOL_PATTERN)
 _REQUEST_ID = re.compile(r"[0-9a-f]{32}")
 _NOT_READY = {"error": "not ready"}

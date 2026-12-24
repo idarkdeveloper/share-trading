@@ -354,6 +354,35 @@ MockClient demoClient({DateTime Function()? now}) {
                   'local': '18:00',
                 },
         };
+      case '/v1/outlook':
+        Map<String, dynamic> row(String s, num r) => {
+          'symbol': s,
+          'name': '$s Sample Ltd',
+          'price': 100,
+          'ret_6m': r,
+        };
+        body = {
+          'as_of': stamp,
+          'age_s': 0,
+          'prices_as_of': stamp.substring(0, 10),
+          'fell_hard': false,
+          'groups': {
+            'Large': {
+              'ranked': 100,
+              'tested': {'better': null, 'worse': null},
+              'better': <Object>[],
+              'worse': <Object>[],
+            },
+            for (final g in ['Mid', 'Small', 'Smaller'])
+              g: {
+                'ranked': 150,
+                'tested': {'better': 0.54, 'worse': 0.58},
+                'better': [row('SAMPLEC', 0.3), row('SAMPLED', 0.2)],
+                'worse': [row('SAMPLEE', -0.25)],
+              },
+          },
+          'history': <Object>[],
+        };
       case '/v1/replays':
         body = {
           'as_of': stamp,
