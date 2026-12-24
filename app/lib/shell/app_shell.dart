@@ -23,12 +23,17 @@ class AppShell extends StatefulWidget {
     required this.onPairAgain,
     this.onSearch,
     this.initialIndex = 0,
+    this.onTab,
     this.rereadEvery = const Duration(minutes: 1),
   });
   final List<Widget> pages; // Home, Ideas, Practice, More
   final VoidCallback onPairAgain;
   final VoidCallback? onSearch;
   final int initialIndex;
+
+  /// Told of every tab chosen here, so the owner's [initialIndex] never falls behind what is on the screen: asking for a
+  /// tab it believes is already open would change nothing.
+  final ValueChanged<int>? onTab;
 
   /// How often the mode and the offers are read again while the app is open.
   final Duration rereadEvery;
@@ -74,6 +79,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       ServicesScope.of(context).refreshAll();
       _startReading();
     }
+  }
+
+  void _select(int i) {
+    setState(() => _i = i);
+    widget.onTab?.call(i);
   }
 
   @override
@@ -138,7 +148,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                         ),
                       Expanded(
                         child: ShellNavScope(
-                          select: (i) => setState(() => _i = i),
+                          select: _select,
                           child: KeyedSubtree(
                             key: ValueKey(_i),
                             child: widget.pages[_i],
@@ -154,7 +164,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   bottom: 0,
                   child: FloatingDock(
                     index: _i,
-                    onSelect: (i) => setState(() => _i = i),
+                    onSelect: _select,
                     ideasCount: sv.openOffers,
                   ),
                 ),

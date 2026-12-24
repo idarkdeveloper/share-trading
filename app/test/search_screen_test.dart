@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:app/data/services.dart';
 import 'package:app/search/search_screen.dart';
+import 'package:app/shell/shell_nav.dart';
 
 import 'fakes.dart';
 import 'helpers.dart';
@@ -127,4 +128,16 @@ void main() {
     await t.pumpAndSettle();
     expect(went, [0]);
   });
+
+  testWidgets(
+    '"practice orders" goes to Practice and is not left as a share search',
+    (t) async {
+      final (_, opened, went) = await _open(t);
+      await t.enterText(find.byType(EditableText), 'practice orders');
+      await t.testTextInput.receiveAction(TextInputAction.search);
+      await t.pumpAndSettle();
+      expect(went, [tabPractice]);
+      expect(opened, isEmpty);
+    },
+  );
 }
