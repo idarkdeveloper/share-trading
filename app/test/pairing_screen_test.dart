@@ -293,7 +293,7 @@ void main() {
   );
 
   testWidgets(
-    'closed by Android while the code shows: the app opens on the code again, and More keeps it',
+    'closed by Android while the code shows: the app opens on the code again, and Settings keeps it',
     (t) async {
       setScreen(t, const Size(390, 3000));
       SharedPreferences.setMockInitialValues({});
@@ -328,7 +328,7 @@ void main() {
       await t.pumpWidget(app()); // opened once more: straight in
       await t.pumpAndSettle();
       expect(find.text('Continue'), findsNothing);
-      await t.tap(find.bySemanticsLabel('More'));
+      await t.tap(find.byTooltip('Settings'));
       await t.pumpAndSettle();
       expect(
         find.text('app-device confirm pixel af59 77fa c67a f50a'),

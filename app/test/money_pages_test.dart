@@ -7,6 +7,7 @@ import 'package:app/demo/demo_data.dart';
 import 'package:app/home/day_summary.dart';
 import 'package:app/home/feed_cards.dart';
 import 'package:app/home/home_screen.dart';
+import 'package:app/home/portfolio_screen.dart';
 import 'package:app/ideas/ideas_screen.dart';
 import 'package:app/practice/practice_screen.dart';
 import 'package:app/replay/replay_screen.dart';
@@ -133,11 +134,9 @@ void main() {
       (t) async {
         final srv = FakeServer(standardRoutes());
         final sv = srv.services();
-        await _show(t, HomeScreen(onOpenStock: (_) {}), sv);
-        await t.tap(find.text('View holdings'));
-        await t.pumpAndSettle();
-        for (final tab in ['Analytics', 'AI Insights', 'Holdings']) {
-          await t.tap(find.text(tab).last);
+        await _show(t, PortfolioScreen(onOpenStock: (_) {}), sv);
+        for (final tab in ['Analytics', 'AI Insights', 'Holdings (']) {
+          await t.tap(find.textContaining(tab).first);
           await t.pumpAndSettle();
           expect(
             find.textContaining('Prices from 13:58 IST, 2 minutes ago.'),
@@ -398,8 +397,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        await t.tap(find.text('View holdings'));
-        await t.pumpAndSettle();
+        await _show(t, PortfolioScreen(onOpenStock: (_) {}), srv.services());
         expect(find.text('₹900'), findsOneWidget);
         expect(
           find.textContaining(
@@ -433,7 +431,7 @@ void main() {
         );
         await t.pumpWidget(const SizedBox());
         await _show(t, IdeasScreen(onOpenStock: (_) {}), srv.services());
-        expect(find.text('Nothing here yet.'), findsNothing);
+        expect(find.text('No recommendations right now.'), findsNothing);
         await t.pumpWidget(const SizedBox());
       }
       final srv = FakeServer(standardRoutes(ideas: sampleIdeas(recs: [])));
@@ -610,7 +608,7 @@ void main() {
         wrap(
           SearchScreen(
             onOpenStock: (_) {},
-            onGoTo: (_) {},
+            onGoTo: (_, [_]) {},
             debounce: const Duration(milliseconds: 20),
           ),
           services: sv,

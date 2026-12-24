@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../pairing/device_key.dart';
 import 'api_client.dart';
 import '../approve/pending_store.dart';
+import '../home/holdings_math.dart' show HoldingSort;
 import '../more/settings.dart';
 import '../stop/stop_controller.dart';
 import 'action_client.dart';
@@ -63,6 +64,9 @@ class AppServices {
   final Watchlist watchlist;
   final PendingStore pending;
   final ActionClient actions;
+
+  /// How the Portfolio tab orders its rows the next time it opens (Home asks for today's movers).
+  HoldingSort nextHoldingSort = HoldingSort.value;
 
   /// Updates of the app itself; null in the sample.
   final AppUpdate? update;

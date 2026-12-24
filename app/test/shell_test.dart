@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:app/data/services.dart';
 import 'package:app/shell/app_shell.dart';
 import 'package:app/shell/floating_dock.dart';
+import 'package:app/shell/section_page.dart';
+import 'package:app/shell/shell_nav.dart';
 import 'package:app/shell/top_bar.dart';
 import 'package:app/theme/tokens.dart';
 
@@ -13,19 +15,29 @@ Widget _shell(
   AppServices sv, {
   VoidCallback? onPairAgain,
   VoidCallback? onSearch,
+  VoidCallback? onSettings,
+  void Function(int, int)? onTab,
 }) => wrap(
   ServicesScope(
     services: sv,
     child: AppShell(
       pages: const [
         Text('page-home'),
-        Text('page-watchlist'),
-        Text('page-ideas'),
-        Text('page-practice'),
-        Text('page-more'),
+        SectionPage(
+          tab: tabMarkets,
+          sections: [
+            ('One', Text('markets-one')),
+            ('Two', Text('markets-two')),
+          ],
+        ),
+        Text('page-portfolio'),
+        Text('page-intelligence'),
+        Text('page-activity'),
       ],
       onPairAgain: onPairAgain ?? () {},
       onSearch: onSearch,
+      onSettings: onSettings,
+      onTab: onTab,
     ),
   ),
   overlay: true,
@@ -42,7 +54,13 @@ void main() {
           Center(child: FloatingDock(index: 0, onSelect: (i) => picked = i)),
         ),
       );
-      final labels = ['Home', 'Screener', 'Ideas', 'Practice', 'More'];
+      final labels = [
+        'Home',
+        'Markets',
+        'Portfolio',
+        'Intelligence',
+        'Activity',
+      ];
       for (final l in labels) {
         expect(find.bySemanticsLabel(l), findsWidgets, reason: l);
       }
@@ -52,9 +70,9 @@ void main() {
       }
       expect(find.textContaining('Approve'), findsNothing);
       expect(find.bySemanticsLabel(RegExp('Approve')), findsNothing);
-      await t.tap(find.bySemanticsLabel('Practice'));
+      await t.tap(find.bySemanticsLabel('Intelligence'));
       expect(picked, 3);
-      await t.tap(find.bySemanticsLabel('Screener'));
+      await t.tap(find.bySemanticsLabel('Markets'));
       expect(picked, 1);
     },
   );
@@ -70,20 +88,19 @@ void main() {
     }
   });
 
-  testWidgets('the Ideas icon shows a count of waiting orders', (t) async {
+  testWidgets('the Activity icon shows a count of waiting orders', (t) async {
     await t.pumpWidget(
-      wrap(
-        Center(child: FloatingDock(index: 0, onSelect: (_) {}, ideasCount: 2)),
-      ),
+      wrap(Center(child: FloatingDock(index: 0, onSelect: (_) {}, waiting: 2))),
     );
     expect(find.text('2'), findsOneWidget);
-    expect(find.bySemanticsLabel('Ideas, 2 waiting'), findsWidgets);
+    expect(find.bySemanticsLabel('Activity, 2 waiting'), findsWidgets);
   });
 
   testWidgets('there is no Stop control in this stage', (t) async {
     await t.pumpWidget(
       wrap(
         const TopBar(
+          title: 'Markets',
           badge: 'recommend',
           modeText: 'Recommendations only: no orders',
         ),
@@ -108,9 +125,9 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Real orders: you approve each'), findsOneWidget);
       expect(find.text('page-home'), findsOneWidget);
-      await t.tap(find.bySemanticsLabel('More'));
+      await t.tap(find.bySemanticsLabel('Activity'));
       await t.pumpAndSettle();
-      expect(find.text('page-more'), findsOneWidget);
+      expect(find.text('page-activity'), findsOneWidget);
     },
   );
 
@@ -193,7 +210,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Real orders: you approve each'), findsOneWidget);
       expect(find.textContaining('Not confirmed: last known'), findsOneWidget);
-      await t.tap(find.bySemanticsLabel('More'));
+      await t.tap(find.bySemanticsLabel('Activity'));
       await t.pumpAndSettle();
       expect(find.textContaining('Not confirmed: last known'), findsOneWidget);
       server.routes['/v1/mode'] = (
@@ -249,4 +266,47 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'a tab keeps the section it was left on, and the owner is told of both',
+    (t) async {
+      final told = <(int, int)>[];
+      await t.pumpWidget(
+        _shell(
+          FakeServer(standardRoutes()).services(),
+          onTab: (i, s) => told.add((i, s)),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.bySemanticsLabel('Markets'));
+      await t.pumpAndSettle();
+      expect(find.text('markets-one'), findsOneWidget);
+      await t.tap(find.bySemanticsLabel('Show Two'));
+      await t.pumpAndSettle();
+      expect(find.text('markets-two'), findsOneWidget);
+      expect(find.text('markets-one'), findsNothing);
+      await t.tap(find.bySemanticsLabel('Home'));
+      await t.pumpAndSettle();
+      await t.tap(find.bySemanticsLabel('Markets'));
+      await t.pumpAndSettle();
+      expect(find.text('markets-two'), findsOneWidget);
+      expect(told, [(1, 0), (1, 1), (0, 0), (1, 1)]);
+    },
+  );
+
+  testWidgets('Settings is on Home and on the other tabs', (t) async {
+    var opened = 0;
+    await t.pumpWidget(
+      _shell(
+        FakeServer(standardRoutes()).services(),
+        onSettings: () => opened++,
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Settings'));
+    await t.tap(find.bySemanticsLabel('Portfolio'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Settings'));
+    expect(opened, 2);
+  });
 }

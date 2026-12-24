@@ -3,9 +3,8 @@ import 'package:app/theme/glass.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:app/data/services.dart';
 import 'package:app/home/holdings_page.dart';
-import 'package:app/home/home_screen.dart';
-import 'package:app/theme/tokens.dart';
-import 'package:app/stop/stop_sheet.dart';
+import 'package:app/home/holdings_math.dart';
+import 'package:app/home/portfolio_screen.dart';
 import 'package:app/widgets/entrance.dart';
 
 import 'fakes.dart';
@@ -75,11 +74,6 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('75.00%'), findsOneWidget);
     expect(t.takeException(), isNull);
-  });
-
-  testWidgets('the Stop control is still on the page', (t) async {
-    await _open(t, [_h('AAA', value: 1, pct: 0.01)]);
-    expect(find.byType(StopButton), findsOneWidget);
   });
 
   testWidgets('the Sort menu reorders the rows and ticks the chosen one', (
@@ -643,51 +637,43 @@ void main() {
   );
 
   testWidgets(
-    'pushed from Home, where the app\'s services are not above it: AI Insights draws and Stop opens',
+    'as the Portfolio tab: opens in the order Home asked for, once, and says so when there are no figures',
     (t) async {
-      Map<String, dynamic> rec(String s) => {
-        'index': 0,
-        'symbol': s,
-        'action': 'buy',
-        'summary': 'Reason for $s',
-        'at': istStamp(const Duration(hours: 1)),
-        'checks': [],
-        'order_state': null,
-        'dismissed': false,
-      };
+      final h = [
+        _h('AAA', value: 3000, pct: -0.01),
+        _h('BBB', value: 1000, pct: 0.02),
+      ];
       final sv = FakeServer(
-        standardRoutes(
-          portfolio: samplePortfolio(holdings: [sampleHolding('AAA')]),
-          ideas: sampleIdeas(recs: [rec('AAA')]),
-        ),
+        standardRoutes(portfolio: samplePortfolio(holdings: h)),
       ).services();
-      setScreen(t, const Size(390, 900));
-      sv.portfolio.load();
-      sv.ideas.load();
-      // like the real app: the services live inside `home`, below the Navigator
-      await t.pumpWidget(
-        MaterialApp(
-          theme: buildTheme(),
-          home: ServicesScope(
+      const size = Size(390, 1200);
+      setScreen(t, size);
+      Future<void> show(AppServices sv) async {
+        await t.pumpWidget(const SizedBox());
+        await t.pumpWidget(
+          wrap(
+            PortfolioScreen(onOpenStock: (_) {}),
             services: sv,
-            child: Scaffold(body: HomeScreen(onOpenStock: (_) {})),
+            overlay: true,
+            size: size,
           ),
-        ),
+        );
+        await sv.loadAll();
+        await t.pumpAndSettle();
+      }
+
+      sv.nextHoldingSort = HoldingSort.today;
+      await show(sv);
+      expect(_y(t, 'BBB'), lessThan(_y(t, 'AAA')));
+      await show(sv);
+      expect(_y(t, 'AAA'), lessThan(_y(t, 'BBB')));
+      await show(
+        FakeServer(
+          standardRoutes()..['/v1/portfolio'] = (503, {'error': 'no data yet'}),
+        ).services(),
       );
-      await t.pumpAndSettle();
-      await t.ensureVisible(find.text('Today at a glance'));
-      await t.pumpAndSettle();
-      await t.tap(find.text('Today at a glance'));
-      await t.pumpAndSettle();
-      expect(find.text('Holdings (1)'), findsOneWidget);
-      await t.tap(find.text('AI Insights'));
-      await t.pumpAndSettle();
-      expect(t.takeException(), isNull);
-      expect(find.text('Reason for AAA'), findsOneWidget);
-      await t.tap(find.text('Stop'));
-      await t.pumpAndSettle();
-      expect(t.takeException(), isNull);
-      expect(find.text(stopLines.first), findsOneWidget);
+      expect(find.textContaining('No figures yet'), findsOneWidget);
+      expect(find.textContaining('Holdings ('), findsNothing);
     },
   );
 
@@ -1209,13 +1195,14 @@ void main() {
             onOpenStock: opened.add,
             brief: brief,
             insights: feed,
-            initialTab: 2,
           ),
           services: sv,
           overlay: true,
           size: size,
         ),
       );
+      await t.pumpAndSettle();
+      await t.tap(find.text('AI Insights'));
       await t.pumpAndSettle();
       for (final text in [
         'Market mood',

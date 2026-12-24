@@ -35,7 +35,6 @@ class PracticeScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
             children: [
               if (s.loading) const LinearProgressIndicator(minHeight: 2),
-              screenTitle('Practice'),
               OnCard(
                 child: PricesLine(s, sv.now(), at: timeAt(d, 'priced_at')),
               ),

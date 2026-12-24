@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../data/services.dart';
 import '../data/json_read.dart';
 import '../theme/glass.dart';
-import '../theme/tokens.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mode_badge.dart';
 import '../stop/stop_sheet.dart';
@@ -14,7 +13,7 @@ import 'home_header.dart';
 import 'shell_nav.dart';
 import 'top_bar.dart';
 
-/// Ground, mode badge, the four screens and the floating dock. One blurred layer at most over another:
+/// Ground, mode badge, the five tabs and the floating dock. One blurred layer at most over another:
 /// the dock floats over the ground and the screens, and the cards on the screens sit under it.
 class AppShell extends StatefulWidget {
   const AppShell({
@@ -22,18 +21,20 @@ class AppShell extends StatefulWidget {
     required this.pages,
     required this.onPairAgain,
     this.onSearch,
+    this.onSettings,
     this.initialIndex = 0,
+    this.initialSection = 0,
     this.onTab,
     this.rereadEvery = const Duration(minutes: 1),
   });
-  final List<Widget> pages; // Home, Ideas, Practice, More
+  final List<Widget> pages; // Home, Markets, Portfolio, Intelligence, Activity
   final VoidCallback onPairAgain;
-  final VoidCallback? onSearch;
-  final int initialIndex;
+  final VoidCallback? onSearch, onSettings;
+  final int initialIndex, initialSection;
 
-  /// Told of every tab chosen here, so the owner's [initialIndex] never falls behind what is on the screen: asking for a
-  /// tab it believes is already open would change nothing.
-  final ValueChanged<int>? onTab;
+  /// Told of every tab and section chosen here, so the owner's [initialIndex] never falls behind what is on the screen:
+  /// asking for a place it believes is already open would change nothing.
+  final void Function(int tab, int section)? onTab;
 
   /// How often the mode and the offers are read again while the app is open.
   final Duration rereadEvery;
@@ -44,6 +45,12 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late int _i = widget.initialIndex;
+
+  /// Where each tab was left, so coming back to one finds it as it was.
+  late List<int> _sections = [
+    for (var i = 0; i < dockItems.length; i++)
+      i == widget.initialIndex ? widget.initialSection : 0,
+  ];
   bool _started = false;
   Timer? _reread;
 
@@ -81,15 +88,23 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
-  void _select(int i) {
-    setState(() => _i = i);
-    widget.onTab?.call(i);
+  void _open(int i, int section) {
+    _i = i;
+    _sections = [..._sections]..[i] = section;
+  }
+
+  void _select(int i, [int? section]) {
+    setState(() => _open(i, section ?? _sections[i]));
+    widget.onTab?.call(i, _sections[i]);
   }
 
   @override
   void didUpdateWidget(AppShell old) {
     super.didUpdateWidget(old);
-    if (old.initialIndex != widget.initialIndex) _i = widget.initialIndex;
+    if (old.initialIndex != widget.initialIndex ||
+        old.initialSection != widget.initialSection) {
+      _open(widget.initialIndex, widget.initialSection);
+    }
   }
 
   @override
@@ -123,6 +138,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             }
             final m = sv.mode.state.data;
             final doubt = modeDoubt(sv.mode.state, sv.now());
+            final updateReady = sv.update?.available ?? false;
             return Stack(
               children: [
                 SafeArea(
@@ -135,11 +151,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                           modeText: strAt(m, 'text') ?? 'Mode not known',
                           portfolio: sv.portfolio.state,
                           doubt: doubt,
+                          onSettings: widget.onSettings,
+                          updateReady: updateReady,
                           onSearch: widget.onSearch,
                           onStop: () => showStopSheet(context),
                         )
                       else
                         TopBar(
+                          title: dockItems[_i].label,
+                          onSettings: widget.onSettings,
+                          updateReady: updateReady,
                           doubt: doubt,
                           badge: strAt(m, 'badge') ?? 'unknown',
                           modeText: strAt(m, 'text') ?? 'Mode not known',
@@ -149,6 +170,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                       Expanded(
                         child: ShellNavScope(
                           select: _select,
+                          sections: _sections,
                           child: KeyedSubtree(
                             key: ValueKey(_i),
                             child: widget.pages[_i],
@@ -165,8 +187,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   child: FloatingDock(
                     index: _i,
                     onSelect: _select,
-                    ideasCount: sv.openOffers,
-                    updateReady: sv.update?.available ?? false,
+                    waiting: sv.openOffers,
                   ),
                 ),
               ],
@@ -180,15 +201,3 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
 /// Space the last row needs so the dock never hides it.
 const dockClearance = 96.0;
-
-Widget screenTitle(String s) => Padding(
-  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-  child: Text(
-    s,
-    style: const TextStyle(
-      fontSize: 16,
-      fontWeight: FontWeight.w600,
-      color: Tokens.text,
-    ),
-  ),
-);

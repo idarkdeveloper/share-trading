@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/tokens.dart';
+import 'shell_nav.dart';
 
 class _Item {
   const _Item(this.label, this.icon);
@@ -10,28 +11,26 @@ class _Item {
 
 const dockItems = [
   _Item('Home', Icons.home_rounded),
-  _Item('Screener', Icons.filter_alt_outlined),
-  _Item('Ideas', Icons.lightbulb_outline_rounded),
-  _Item('Practice', Icons.school_outlined),
-  _Item('More', Icons.more_horiz_rounded),
+  _Item('Markets', Icons.query_stats_rounded),
+  _Item('Portfolio', Icons.pie_chart_outline_rounded),
+  _Item('Intelligence', Icons.auto_awesome_outlined),
+  _Item('Activity', Icons.receipt_long_outlined),
 ];
 
-/// The floating bar: Home, Screener, Ideas, Practice, More, each with its name under its icon (an icon alone is guesswork). The
+/// The floating bar: Home, Markets, Portfolio, Intelligence, Activity, each with its name under its icon (an icon alone is guesswork). The
 /// active one has a rose line above it and rose, bolder words. A flat bar across the bottom edge, in five equal slots.
 class FloatingDock extends StatelessWidget {
   const FloatingDock({
     super.key,
     required this.index,
     required this.onSelect,
-    this.ideasCount = 0,
-    this.updateReady = false,
+    this.waiting = 0,
   });
   final int index;
   final ValueChanged<int> onSelect;
-  final int ideasCount;
 
-  /// A dot on More: a new version of the app is waiting there.
-  final bool updateReady;
+  /// How many orders wait for you, counted on Activity.
+  final int waiting;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -53,13 +52,8 @@ class FloatingDock extends StatelessWidget {
 
   Widget _button(int i) {
     final item = dockItems[i], active = i == index;
-    final count = (item.label == 'Ideas' && ideasCount > 0) ? ideasCount : 0;
-    final dot = item.label == 'More' && updateReady;
-    final label = count > 0
-        ? '${item.label}, $count waiting'
-        : dot
-        ? 'More, app update ready'
-        : item.label;
+    final count = i == tabActivity ? waiting : 0;
+    final label = count > 0 ? '${item.label}, $count waiting' : item.label;
     final ink = active ? Tokens.accentText : Tokens.muted;
     return Semantics(
       button: true,
@@ -91,21 +85,26 @@ class FloatingDock extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Badge(
-                    isLabelVisible: count > 0 || dot,
-                    label: count > 0 ? Text('$count') : null,
+                    isLabelVisible: count > 0,
+                    label: Text('$count'),
                     child: Icon(item.icon, size: 24, color: ink),
                   ),
                   const SizedBox(height: 4),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Text(
-                      item.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                        color: ink,
+                    // a long name shrinks on a small phone or with large text, rather than being cut
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        item.label,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: active
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: ink,
+                        ),
                       ),
                     ),
                   ),

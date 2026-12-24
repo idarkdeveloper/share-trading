@@ -134,6 +134,26 @@ MockClient demoClient({DateTime Function()? now}) {
           'as_of': stamp,
           'age_s': 0,
           'returns': _returns,
+          'news': {
+            'read_at': stamp,
+            'items': [
+              {
+                'symbol': 'SAMPLEA',
+                'title': 'Sample A opens a new plant (invented)',
+                'sentiment': 'positive',
+                'source': 'Sample Wire',
+              },
+            ],
+          },
+          'track_record': {
+            'recommendations': 12,
+            'pending': 4,
+            'by_action': {
+              'buy': {
+                '20': {'n': 8, 'mean_excess': 0.012},
+              },
+            },
+          },
           'recommendations': [
             _rec(
               'SAMPLEA',

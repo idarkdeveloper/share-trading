@@ -259,10 +259,9 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
         if (s.loading || _asking) const LinearProgressIndicator(minHeight: 2),
         Row(
           children: [
-            screenTitle('Screener'),
             Expanded(
               child: Align(
-                alignment: Alignment.centerRight,
+                alignment: Alignment.centerLeft,
                 child: _Menu<String>(
                   tooltip: 'Choose a list',
                   label: screenUniverses[_universe]!,

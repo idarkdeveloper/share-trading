@@ -360,7 +360,7 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(server.posts, isEmpty);
-      await t.tap(find.text('Screener'));
+      await t.tap(find.text('Markets'));
       await t.pumpAndSettle();
       expect(server.posts.length, 1);
       expect(find.text('Stop'), findsOneWidget);

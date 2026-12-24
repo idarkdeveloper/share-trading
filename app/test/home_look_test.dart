@@ -1,6 +1,7 @@
-import 'package:app/watchlist/watchlist_screen.dart';
+import 'package:app/home/holdings_math.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:app/data/services.dart';
 import 'package:app/home/holding_tile.dart';
 import 'package:app/home/home_screen.dart';
 import 'package:app/shell/shell_nav.dart';
@@ -23,9 +24,9 @@ Map<String, dynamic> _history(int n) => {
 Map<String, dynamic> _h(String s, num pct, {num value = 1000}) =>
     sampleHolding(s, value: value)..['day_change_pct'] = pct;
 
-Future<({FakeServer srv, List<String> opened})> _open(
+Future<({FakeServer srv, AppServices sv, List<String> opened})> _open(
   WidgetTester t, {
-  ValueChanged<int>? onSelect,
+  void Function(int, [int?])? onSelect,
   // tall, because the Home list builds lazily and the lower sections must exist to be found
   Size size = const Size(390, 2400),
   Map<String, (int, Object)>? routes,
@@ -39,7 +40,7 @@ Future<({FakeServer srv, List<String> opened})> _open(
   await t.pumpWidget(wrap(home, services: sv, overlay: true, size: size));
   await sv.loadAll();
   await t.pumpAndSettle();
-  return (srv: srv, opened: opened);
+  return (srv: srv, sv: sv, opened: opened);
 }
 
 /// The chart's read-out while a finger is on it: "₹1,250 · 6 Oct" (other lines on the card also contain " · ").
@@ -181,15 +182,16 @@ void main() {
   });
 
   group('ideas, summary and holdings', () {
-    testWidgets('the ideas row says how many and jumps to the Ideas tab', (
-      t,
-    ) async {
-      int? picked;
-      await _open(t, onSelect: (i) => picked = i);
-      expect(find.text('1 idea to review'), findsOneWidget);
-      await t.tap(find.text('Review'));
-      expect(picked, 2); // Ideas is the third tab, after Screener
-    });
+    testWidgets(
+      'the ideas row says how many and jumps to the Intelligence tab',
+      (t) async {
+        int? picked;
+        await _open(t, onSelect: (i, [_]) => picked = i);
+        expect(find.text('1 idea to review'), findsOneWidget);
+        await t.tap(find.text('Review'));
+        expect(picked, tabIntelligence);
+      },
+    );
 
     testWidgets(
       'outside the shell there is no Review button that would do nothing',
@@ -204,8 +206,10 @@ void main() {
       'Today at a glance counts the holdings, names the best and weakest, and opens the list',
       (t) async {
         final h = [_h('AAA', -0.01), _h('BBB', 0.02), _h('CCC', 0.005)];
-        await _open(
+        final picked = <(int, int?)>[];
+        final r = await _open(
           t,
+          onSelect: (i, [s]) => picked.add((i, s)),
           routes: standardRoutes(portfolio: samplePortfolio(holdings: h)),
         );
         expect(find.text('Today at a glance'), findsOneWidget);
@@ -218,7 +222,8 @@ void main() {
         expect(_plain('1 losers'), findsOneWidget);
         await t.tap(find.text('Today at a glance'));
         await t.pumpAndSettle();
-        expect(find.text('Holdings (3)'), findsOneWidget);
+        expect(picked, [(tabPortfolio, sectionHoldings)]);
+        expect(r.sv.nextHoldingSort, HoldingSort.today);
       },
     );
 
@@ -284,49 +289,35 @@ void main() {
   });
 
   group('the layout from the newer mockup', () {
-    testWidgets('quick actions open the pages and switch the tabs', (t) async {
-      final picked = <int>[];
-      await _open(t, onSelect: picked.add);
-      expect(find.text('Quick actions'), findsOneWidget);
-      await t.tap(find.text('Practice orders'));
-      expect(picked, [tabPractice]);
-      await t.tap(find.text('Watchlist'));
-      await t.pumpAndSettle();
-      expect(
-        find.byType(WatchlistScreen),
-        findsOneWidget,
-      ); // a page of its own, no longer a tab
-      await t.pageBack();
-      await t.pumpAndSettle();
-      await t.tap(find.text('View holdings'));
-      await t.pumpAndSettle();
-      expect(
-        find.textContaining('Holdings ('),
-        findsOneWidget,
-      ); // the Holdings page
-    });
-
     testWidgets(
-      'outside the shell the tab shortcuts are left out, the page ones stay',
+      'the analysis row on the portfolio card opens Portfolio on Analytics',
       (t) async {
-        await _open(t);
-        expect(find.text('View holdings'), findsOneWidget);
-        expect(find.text('Analytics'), findsOneWidget);
-        expect(find.text('Practice orders'), findsNothing);
+        final picked = <(int, int?)>[];
+        await _open(t, onSelect: (i, [s]) => picked.add((i, s)));
+        await t.tap(find.text('Analyse portfolio and allocation'));
+        expect(picked, [(tabPortfolio, sectionAnalytics)]);
       },
     );
 
     testWidgets(
-      'the analysis row on the portfolio card opens Holdings on Analytics',
+      'one waiting order opens its review; with more, the list in Activity',
       (t) async {
-        await _open(t);
-        await t.tap(find.text('Analyse portfolio and allocation'));
+        final picked = <(int, int?)>[];
+        await _open(
+          t,
+          onSelect: (i, [s]) => picked.add((i, s)),
+          routes: standardRoutes(
+            offers: sampleOffers(
+              open: [
+                sampleOffer(),
+                {...sampleOffer(), 'id': 'second'},
+              ],
+            ),
+          ),
+        );
+        await t.tap(find.text('2 orders are waiting for you'));
         await t.pumpAndSettle();
-        expect(
-          find.text('Performance'),
-          findsOneWidget,
-        ); // the Analytics view chips
-        expect(find.text('Allocation'), findsOneWidget);
+        expect(picked, [(tabActivity, sectionOrders)]);
       },
     );
 
@@ -337,13 +328,13 @@ void main() {
     });
 
     testWidgets(
-      'Claude recommends: Review idea goes to Ideas, and the first share can be starred',
+      'Claude recommends: Review idea goes to Intelligence, and the first share can be starred',
       (t) async {
         final picked = <int>[];
-        final r = await _open(t, onSelect: picked.add);
+        final r = await _open(t, onSelect: (i, [_]) => picked.add(i));
         expect(find.text('Claude recommends'), findsOneWidget);
         await t.tap(find.text('Review idea'));
-        expect(picked, [tabIdeas]);
+        expect(picked, [tabIntelligence]);
         final sv = r.srv;
         expect(sv, isNotNull);
         await t.tap(find.text('Add SAMPLEA to watchlist'));

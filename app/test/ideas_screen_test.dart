@@ -1,21 +1,23 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:app/data/services.dart';
 import 'package:app/ideas/ideas_screen.dart';
-import 'package:app/more/settings.dart';
 
 import 'fakes.dart';
 import 'helpers.dart';
 
-Future<AppServices> _open(WidgetTester t, Map<String, dynamic> ideas) async {
+Future<AppServices> _open(
+  WidgetTester t,
+  Map<String, dynamic> ideas, {
+  FeedPart part = FeedPart.claude,
+}) async {
   final sv = FakeServer(standardRoutes(ideas: ideas)).services();
   setScreen(t, const Size(390, 1200));
   await t.pumpWidget(
     wrap(
       ServicesScope(
         services: sv,
-        child: IdeasScreen(onOpenStock: (_) {}),
+        child: IdeasScreen(onOpenStock: (_) {}, part: part),
       ),
       overlay: true,
       size: const Size(390, 1200),
@@ -82,39 +84,59 @@ void main() {
     expect(find.text('Blocked'), findsOneWidget);
   });
 
-  testWidgets('a deal is labelled as an input, not a recommendation', (
-    t,
-  ) async {
-    await _open(t, _ideas());
-    expect(
-      find.text('Disclosed deal: an input, not a recommendation'),
-      findsWidgets,
-    );
-    expect(find.textContaining('Sample Fund One'), findsWidgets);
-  });
+  testWidgets(
+    'each part shows its own cards: deals are inputs, apart from Claude\'s calls',
+    (t) async {
+      await _open(t, _ideas());
+      expect(find.text("Claude's call"), findsOneWidget);
+      expect(find.textContaining('an input, not a recommend'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await _open(t, _ideas(), part: FeedPart.smartMoney);
+      expect(find.text("Claude's call"), findsNothing);
+      expect(
+        find.text('Disclosed deal: an input, not a recommendation'),
+        findsWidgets,
+      );
+      double y(String s) => t.getTopLeft(find.text(s)).dy;
+      expect(y('Bulk and block deals'), lessThan(y('SAMPLEA')));
+      expect(y('SAMPLEA'), lessThan(y('Insider trades')));
+      expect(y('Insider trades'), lessThan(y('SAMPLEB')));
+      expect(y('SAMPLEB'), lessThan(y('Fund moves')));
+      expect(y('Fund moves'), lessThan(y('SAMPLEC')));
+    },
+  );
 
-  testWidgets('the filter row filters and remembers the choice', (t) async {
-    final sv = await _open(t, _ideas());
-    expect(find.text("Claude's call"), findsOneWidget);
-    await t.tap(find.text('Deals'));
-    await t.pumpAndSettle();
-    expect(find.text("Claude's call"), findsNothing);
-    expect(
-      find.text('Disclosed deal: an input, not a recommendation'),
-      findsOneWidget,
-    );
-    await t.ensureVisible(find.text('Funds'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Funds'));
-    await t.pumpAndSettle();
-    expect(find.text('SAMPLEC'), findsOneWidget);
-    expect(find.text('SAMPLEB'), findsNothing);
-    // a fresh start reads the saved choice back
-    final again = AppSettings();
-    await again.load();
-    expect(again.ideasFilter, 'Funds');
-    expect(sv.settings.ideasFilter, 'Funds');
-  });
+  testWidgets(
+    'the track record and the news, and their words when there is none',
+    (t) async {
+      await _open(t, {
+        ..._ideas(),
+        'track_record': {'recommendations': 3, 'by_action': {}, 'pending': 3},
+      }, part: FeedPart.trackRecord);
+      expect(find.text('Claude\'s track record'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await _open(t, {
+        ..._ideas(),
+        'news': {
+          'items': [
+            {'symbol': 'SAMPLEA', 'title': 'Wins a large order'},
+          ],
+        },
+      }, part: FeedPart.news);
+      expect(find.text('Wins a large order'), findsOneWidget);
+      for (final (part, words) in [
+        (FeedPart.trackRecord, 'not sent a track record'),
+        (FeedPart.news, 'No news on your holdings'),
+      ]) {
+        await t.pumpWidget(const SizedBox());
+        await _open(t, _ideas(), part: part); // a server from before them
+        expect(find.textContaining(words), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+        await _open(t, {..._ideas(), 'error': 'OSError'}, part: part);
+        expect(find.textContaining('could not be read'), findsOneWidget);
+      }
+    },
+  );
 
   testWidgets('a dismissed recommendation is not shown', (t) async {
     final r = sampleRec()..['dismissed'] = true;
@@ -129,14 +151,6 @@ void main() {
       'insider': [],
       'funds': [],
     });
-    expect(find.text('Nothing here yet.'), findsOneWidget);
-  });
-
-  testWidgets('every filter chip meets the touch size', (t) async {
-    await _open(t, _ideas());
-    for (final f in ideasFilters) {
-      expect(t.getSize(find.text(f)).height, greaterThan(0));
-    }
-    expect(SharedPreferences.getInstance(), isNotNull);
+    expect(find.text('No recommendations right now.'), findsOneWidget);
   });
 }

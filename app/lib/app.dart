@@ -10,7 +10,9 @@ import 'data/secret_store.dart';
 import 'data/services.dart';
 import 'approve/pending_store.dart' show MemoryPendingStore;
 import 'demo/demo_data.dart';
+import 'approve/orders_screen.dart';
 import 'home/home_screen.dart';
+import 'home/portfolio_screen.dart';
 import 'screener/screener_screen.dart';
 import 'ideas/ideas_screen.dart';
 import 'more/app_lock.dart';
@@ -19,6 +21,7 @@ import 'more/more_screen.dart';
 import 'more/settings.dart';
 import 'more/watchlist.dart';
 import 'more/unpair.dart';
+import 'replay/replay_screen.dart';
 import 'pairing/device_key.dart';
 import 'pairing/pair_link.dart';
 import 'pairing/pairing_screen.dart';
@@ -26,11 +29,13 @@ import 'practice/practice_screen.dart';
 import 'search/dictation.dart';
 import 'search/search_screen.dart';
 import 'shell/app_shell.dart';
+import 'shell/section_page.dart';
 import 'shell/shell_nav.dart';
 import 'stock/stock_screen.dart';
 import 'stop/stop_sheet.dart';
 import 'theme/glass.dart';
 import 'theme/tokens.dart';
+import 'watchlist/watchlist_screen.dart';
 
 /// Everything the app needs from the phone, in one place so tests can swap it.
 class Platform {
@@ -79,6 +84,7 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
   bool _ready = false;
   bool _demo = false; // sample data only: no server, no secret, nothing saved
   int _tab = 0;
+  int _section = 0;
   String? _code; // this phone's code for the server
   bool _codeWaiting = false; // it was on the screen when the app was closed
   final _shellKey = GlobalKey();
@@ -124,11 +130,32 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
     MaterialPageRoute<void>(
       builder: (_) => SearchScreen(
         onOpenStock: _openStock,
-        onGoTo: (i) => setState(() => _tab = i),
+        onGoTo: (i, [section]) => setState(() {
+          _tab = i;
+          _section = section ?? 0;
+        }),
         dictation: p.dictation,
       ),
     ),
   );
+
+  void _openSettings() {
+    final sv = _sv!, c = _conn!;
+    _nav.currentState?.push(
+      MaterialPageRoute<void>(
+        // its own services: unpairing takes the app's away while this page is still sliding out
+        builder: (_) => ServicesScope(
+          services: sv,
+          child: MoreScreen(
+            deviceName: c.name,
+            serverHost: c.api.host,
+            onUnpair: _unpair,
+            phoneCode: _demo ? null : _code,
+          ),
+        ),
+      ),
+    );
+  }
 
   void _startDemo() => setState(() {
     _demo = true;
@@ -199,13 +226,15 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
         p.connection,
       ); // leaving the sample never touches a real pairing
     }
+    _nav.currentState?.popUntil((r) => r.isFirst);
     setState(() {
       _sv = null;
       _conn = null;
       _code = null;
       _codeWaiting = false;
       _demo = false;
-      _tab = tabHome; // Unpair is on More: the next pairing opens on Home
+      _tab = tabHome; // the next pairing opens on Home
+      _section = 0;
     });
   }
 
@@ -216,20 +245,52 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
       child: AppShell(
         key: _shellKey,
         initialIndex: _tab,
-        onTab: (i) => setState(() => _tab = i),
+        initialSection: _section,
+        onTab: (i, section) => setState(() {
+          _tab = i;
+          _section = section;
+        }),
         onPairAgain: _unpair,
         onSearch: _openSearch,
+        onSettings: _openSettings,
         pages: [
           HomeScreen(onOpenStock: _openStock),
-          ScreenerScreen(onOpenStock: _openStock),
-          IdeasScreen(onOpenStock: _openStock),
-          PracticeScreen(onOpenStock: _openStock),
-          MoreScreen(
-            deviceName: _conn!.name,
-            serverHost: _conn!.api.host,
-            onUnpair: _unpair,
-            onOpenStock: _openStock,
-            phoneCode: _demo ? null : _code,
+          SectionPage(
+            tab: tabMarkets,
+            sections: [
+              ('Screener', ScreenerScreen(onOpenStock: _openStock)),
+              ('Watchlist', WatchlistScreen(onOpenStock: _openStock)),
+              (
+                'Holdings news',
+                IdeasScreen(onOpenStock: _openStock, part: FeedPart.news),
+              ),
+            ],
+          ),
+          PortfolioScreen(onOpenStock: _openStock),
+          SectionPage(
+            tab: tabIntelligence,
+            sections: [
+              ('Claude', IdeasScreen(onOpenStock: _openStock)),
+              (
+                'Smart money',
+                IdeasScreen(onOpenStock: _openStock, part: FeedPart.smartMoney),
+              ),
+              (
+                'Track record',
+                IdeasScreen(
+                  onOpenStock: _openStock,
+                  part: FeedPart.trackRecord,
+                ),
+              ),
+            ],
+          ),
+          SectionPage(
+            tab: tabActivity,
+            sections: [
+              ('Orders', const OrdersScreen()),
+              ('Practice', PracticeScreen(onOpenStock: _openStock)),
+              ('Replays', const ReplayScreen()),
+            ],
           ),
         ],
       ),

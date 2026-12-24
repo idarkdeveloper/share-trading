@@ -4,7 +4,9 @@ import 'package:app/data/services.dart';
 import 'package:app/home/home_screen.dart';
 import 'package:app/ideas/ideas_screen.dart';
 import 'package:app/more/more_screen.dart';
-import 'package:app/practice/practice_screen.dart';
+import 'package:app/approve/orders_screen.dart';
+import 'package:app/home/portfolio_screen.dart';
+import 'package:app/screener/screener_screen.dart';
 import 'package:app/shell/app_shell.dart';
 import 'package:app/stock/stock_screen.dart';
 import 'package:app/stop/hold_button.dart';
@@ -418,13 +420,10 @@ void main() {
               onPairAgain: () {},
               pages: [
                 HomeScreen(onOpenStock: (_) {}),
+                ScreenerScreen(onOpenStock: (_) {}),
+                PortfolioScreen(onOpenStock: (_) {}),
                 IdeasScreen(onOpenStock: (_) {}),
-                PracticeScreen(onOpenStock: (_) {}),
-                MoreScreen(
-                  deviceName: 'p',
-                  serverHost: 'h',
-                  onUnpair: () async {},
-                ),
+                const OrdersScreen(),
               ],
             ),
           ),
@@ -436,9 +435,10 @@ void main() {
 
     for (final (name, tab) in [
       ('Home', 0),
-      ('Ideas', 1),
-      ('Practice', 2),
-      ('More', 3),
+      ('Markets', 1),
+      ('Portfolio', 2),
+      ('Intelligence', 3),
+      ('Activity', 4),
     ]) {
       testWidgets(name, (t) async {
         await shell(t, tab);
@@ -448,6 +448,25 @@ void main() {
         expect(find.text('Stop all trading'), findsOneWidget);
       });
     }
+
+    testWidgets('Settings', (t) async {
+      final sv = FakeServer(standardRoutes()).services();
+      await t.pumpWidget(
+        wrap(
+          ServicesScope(
+            services: sv,
+            child: MoreScreen(
+              deviceName: 'p',
+              serverHost: 'h',
+              onUnpair: () async {},
+            ),
+          ),
+          overlay: true,
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.bySemanticsLabel('Stop all trading'), findsOneWidget);
+    });
 
     testWidgets('Stock', (t) async {
       final sv = FakeServer(

@@ -61,7 +61,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('STOPPED'), findsOneWidget);
-      for (final w in ['Stop', 'Release', 'Resume', 'Engage']) {
+      for (final w in ['Release', 'Resume', 'Engage']) {
         expect(find.text(w), findsNothing, reason: w);
       }
       await t.pumpWidget(const SizedBox());
@@ -69,12 +69,6 @@ void main() {
       expect(find.text('Trading is not stopped.'), findsOneWidget);
     },
   );
-
-  testWidgets('orders show practice and real apart', (t) async {
-    await _open(t);
-    expect(find.textContaining('BUY SAMPLEA ×2  ·  filled'), findsOneWidget);
-    expect(find.textContaining('SELL SAMPLEB ×1  (practice)'), findsOneWidget);
-  });
 
   testWidgets('Reduce effects removes every blur in the app', (t) async {
     final sv = await _open(t);

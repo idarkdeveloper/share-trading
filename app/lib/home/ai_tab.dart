@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/json_read.dart';
 import '../data/services.dart';
+import '../shell/app_shell.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
@@ -57,7 +58,6 @@ class AiTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.paddingOf(context).bottom;
     final held = {for (final h in holdings) strAt(h, 'symbol')}..remove(null);
     final open = [
       for (final r in recs)
@@ -72,7 +72,7 @@ class AiTab extends StatelessWidget {
         if (held.contains(strAt(d, 'ticker'))) d,
     ];
     return ListView(
-      padding: EdgeInsets.fromLTRB(16, 12, 16, 24 + bottom),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, dockClearance),
       children: [
         if (ideasProblem != null)
           Padding(

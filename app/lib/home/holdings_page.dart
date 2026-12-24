@@ -4,7 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import '../data/json_read.dart';
 import '../data/services.dart';
 import '../data/view_store.dart';
-import '../stop/stop_sheet.dart';
+import '../shell/app_shell.dart';
+import '../shell/shell_nav.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
@@ -36,7 +37,6 @@ class HoldingsPage extends StatefulWidget {
     this.prices,
     this.ideasProblem,
     this.initialSort = HoldingSort.value,
-    this.initialTab = 0,
   });
   final List<Json> holdings;
 
@@ -61,20 +61,15 @@ class HoldingsPage extends StatefulWidget {
   final void Function(String symbol) onOpenStock;
   final HoldingSort initialSort;
 
-  /// 0 Holdings, 1 Analytics, 2 AI Insights.
-  final int initialTab;
-
   @override
   State<HoldingsPage> createState() => _HoldingsPageState();
 }
 
 class _HoldingsPageState extends State<HoldingsPage>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(
-    length: 3,
-    vsync: this,
-    initialIndex: widget.initialTab.clamp(0, 2),
-  );
+  late final TabController _tabs = TabController(length: 3, vsync: this)
+    ..addListener(_tabMoved);
+  ShellNavScope? _nav;
   // the server already sends them by value, largest first, so this keeps the order people saw before
   late HoldingSort _sort = widget.initialSort;
   HoldingPeriod _period = HoldingPeriod.today;
@@ -82,6 +77,23 @@ class _HoldingsPageState extends State<HoldingsPage>
   bool _grid = false;
   bool _hide = false;
   bool _summaryOpen = true;
+
+  /// The shell remembers which of the three is open, so Home and Search can ask for one and coming back finds it.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _nav = ShellNavScope.maybeOf(context);
+    final at = _nav?.sections[tabPortfolio];
+    if (at != null && at != _tabs.index) _tabs.index = at;
+  }
+
+  void _tabMoved() {
+    final nav = _nav;
+    if (nav == null || _tabs.indexIsChanging) return;
+    if (nav.sections[tabPortfolio] != _tabs.index) {
+      nav.select(tabPortfolio, _tabs.index);
+    }
+  }
 
   @override
   void dispose() {
@@ -94,22 +106,34 @@ class _HoldingsPageState extends State<HoldingsPage>
   @override
   Widget build(BuildContext context) {
     final summary = summarize(widget.holdings);
-    return AppGround(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          surfaceTintColor: Colors.transparent,
-          scrolledUnderElevation: 0,
-          title: Text(
-            'Holdings (${widget.holdings.length})',
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-              color: Tokens.text,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TabBar(
+                controller: _tabs,
+                labelColor: Tokens.text,
+                unselectedLabelColor: Tokens.muted,
+                indicatorColor: Tokens.accentText,
+                dividerColor: Tokens.edge,
+                labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                labelStyle: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+                unselectedLabelStyle: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                ),
+                tabs: [
+                  _tab('Holdings (${widget.holdings.length})'),
+                  _tab('Analytics'),
+                  _tab('AI Insights'),
+                ],
+              ),
             ),
-          ),
-          actions: [
             IconButton(
               tooltip: _hide ? 'Show amounts' : 'Hide amounts',
               onPressed: () => setState(() => _hide = !_hide),
@@ -120,72 +144,45 @@ class _HoldingsPageState extends State<HoldingsPage>
                 color: Tokens.text,
               ),
             ),
-            const StopButton(),
-            // a little room after the Stop pill so it does not touch the screen edge
-            const SizedBox(width: 8),
           ],
-          bottom: TabBar(
+        ),
+        // above the tabs, so it is there on Holdings, Analytics and AI Insights alike
+        if (widget.prices != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+            child: PricesLine(widget.prices!, ServicesScope.of(context).now()),
+          ),
+        Expanded(
+          child: TabBarView(
             controller: _tabs,
-            labelColor: Tokens.text,
-            unselectedLabelColor: Tokens.muted,
-            indicatorColor: Tokens.accentText,
-            dividerColor: Tokens.edge,
-            labelStyle: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-            ),
-            unselectedLabelStyle: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w500,
-            ),
-            tabs: const [
-              Tab(text: 'Holdings'),
-              Tab(text: 'Analytics'),
-              Tab(text: 'AI Insights'),
+            children: [
+              _holdingsTab(summary),
+              AnalyticsTab(
+                holdings: widget.holdings,
+                summary: summary,
+                hide: _hide,
+                insights: widget.insights,
+              ),
+              AiTab(
+                holdings: widget.holdings,
+                summary: summary,
+                recs: widget.recs,
+                ideasProblem: widget.ideasProblem,
+                insights: widget.insights,
+                deals: widget.deals,
+                brief: widget.brief,
+                onOpenStock: widget.onOpenStock,
+              ),
             ],
           ),
         ),
-        body: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // above the tabs, so it is there on Holdings, Analytics and AI Insights alike
-            if (widget.prices != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                child: PricesLine(
-                  widget.prices!,
-                  ServicesScope.of(context).now(),
-                ),
-              ),
-            Expanded(
-              child: TabBarView(
-                controller: _tabs,
-                children: [
-                  _holdingsTab(summary),
-                  AnalyticsTab(
-                    holdings: widget.holdings,
-                    summary: summary,
-                    hide: _hide,
-                    insights: widget.insights,
-                  ),
-                  AiTab(
-                    holdings: widget.holdings,
-                    summary: summary,
-                    recs: widget.recs,
-                    ideasProblem: widget.ideasProblem,
-                    insights: widget.insights,
-                    deals: widget.deals,
-                    brief: widget.brief,
-                    onOpenStock: widget.onOpenStock,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+      ],
     );
   }
+
+  static Widget _tab(String s) => Tab(
+    child: FittedBox(fit: BoxFit.scaleDown, child: Text(s)),
+  );
 
   Widget _holdingsTab(HoldingsSummary summary) {
     final shown = sortHoldings(
@@ -198,7 +195,6 @@ class _HoldingsPageState extends State<HoldingsPage>
       final s = strAt(h, 'symbol');
       if (s != null && !seen.add(s)) twice.add(s);
     }
-    final bottom = MediaQuery.paddingOf(context).bottom;
     final empty = widget.holdings.isEmpty
         ? (strAt(widget.prices?.data, 'error') == null
               ? 'No holdings to show.'
@@ -253,7 +249,7 @@ class _HoldingsPageState extends State<HoldingsPage>
           ),
         ),
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + bottom),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, dockClearance),
           sliver: SliverToBoxAdapter(
             child: empty != null
                 ? OnCard(
