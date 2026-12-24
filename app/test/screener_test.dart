@@ -1,8 +1,10 @@
 import 'package:app/home/feed_cards.dart';
 import 'package:app/replay/replay_screen.dart';
+import 'package:app/screener/foreign_market.dart';
 import 'package:app/screener/screener_screen.dart';
 import 'package:app/shell/app_shell.dart';
 import 'package:app/shell/floating_dock.dart';
+import 'package:app/theme/format.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -614,6 +616,135 @@ void main() {
         expect(find.text('RSI under 30'), findsOneWidget);
         expect(t.takeException(), isNull);
         await close(t);
+      },
+    );
+  });
+
+  group('foreign lists', () {
+    const us = '/v1/screener?universe=SP500_US';
+    Map<String, dynamic> list({
+      String symbol = r'$',
+      int dec = 2,
+      List<Map<String, dynamic>>? r,
+    }) => {
+      'as_of': istStamp(const Duration(minutes: 1)),
+      'total': 503,
+      'pending': 0,
+      'prices_as_of': '2026-12-11',
+      'market': {
+        'code': 'US',
+        'name': 'United States',
+        'symbol': symbol,
+        'dec': dec,
+        'open': false,
+        'local': '03:30',
+        'view_only': true,
+      },
+      'rows':
+          r ??
+          [
+            {
+              ..._row('AAPL.US', m6: 12, rsi: 61, pe: 30, above: true),
+              'name': 'Apple Inc.',
+              'price': 1234.5,
+              'chg_1d': -1.2,
+            },
+          ],
+    };
+
+    Future<(FakeServer, List<String>)> show(
+      WidgetTester t,
+      (int, Object) answer,
+    ) async {
+      final r = await open(t, (
+        200,
+        {
+          'as_of': istStamp(const Duration(minutes: 1)),
+          'total': 3,
+          'pending': 0,
+          'rows': rows,
+        },
+      ));
+      r.$1.routes[us] = answer;
+      await t.tap(find.text('Filters'));
+      await t.pumpAndSettle();
+      await t.tap(
+        find.text('I hold it'),
+      ); // Indian only: it must not follow to a foreign list and empty it
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Choose a list'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('USA · S&P 500'));
+      await t.pumpAndSettle();
+      return r;
+    }
+
+    testWidgets(
+      'are in their own money, say which market and day, and never open the rupee page',
+      (t) async {
+        final (_, opened) = await show(t, (200, list()));
+        expect(find.text(r'$1,234.50'), findsOneWidget);
+        expect(find.textContaining('₹'), findsNothing);
+        expect(
+          find.textContaining(
+            'United States · market closed, 03:30 there · view only · prices from 11 Dec',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('I hold it'), findsNothing);
+        expect(find.text('Investor bought'), findsNothing);
+        await t.tap(find.text('AAPL'));
+        await t.pumpAndSettle();
+        expect(opened, isEmpty);
+        expect(find.textContaining('For viewing only'), findsOneWidget);
+        expect(find.text('▼ −1.20%'), findsOneWidget);
+        expect(find.textContaining('₹'), findsNothing);
+        expect(find.byType(FilledButton), findsNothing);
+        expect(t.takeException(), isNull);
+        await t.tap(find.text('Close'));
+        await t.pumpAndSettle();
+        await close(t);
+      },
+    );
+
+    testWidgets(
+      'a server from before them says it needs its update, and is not asked',
+      (t) async {
+        final (server, _) = await show(t, (400, {'error': 'bad request'}));
+        expect(
+          find.textContaining('does not have the foreign lists yet'),
+          findsOneWidget,
+        );
+        expect(server.posts, isEmpty);
+        await close(t);
+      },
+    );
+
+    test('money: thousands in threes, no paise for yen, and no sign rather than a wrong one', () {
+      expect(formatForeign(1234567.891, r'$'), r'$1,234,567.89');
+      expect(formatForeign(3576, '¥', decimals: 0), '¥3,576');
+      expect(formatForeign(38.22, '£'), '£38.22');
+      expect(formatForeign(-999, r'$'), r'−$999.00');
+      expect(formatForeign(null, r'$'), notAvailable);
+      expect(const ForeignMarket({}).money(5), '5.00');
+      expect(
+        [
+          for (final c in ['AAPL.US', 'BRK-B.US', 'VOD.L', '7203.T'])
+            shortCode(c),
+        ],
+        ['AAPL', 'BRK-B', 'VOD', '7203'],
+      );
+    });
+
+    test(
+      'the market cap order and the Indian filters are left out of them only',
+      () {
+        for (final u in foreignUniverses) {
+          expect(screenUniverses, contains(u));
+          expect(sortsFor(u).any((s) => s.field == 'market_cap_cr'), isFalse);
+        }
+        expect(sortsFor('NIFTY50'), screenSorts);
+        expect(filtersFor('NIFTY50'), screenFilters.keys);
       },
     );
   });

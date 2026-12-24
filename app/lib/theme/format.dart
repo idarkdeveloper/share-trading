@@ -29,6 +29,17 @@ String formatInr(num? v) {
   return neg ? '−$out' : out;
 }
 
+/// A foreign price: [symbol] and thousands in threes ($1,234.50, ¥3,576). Never the rupee sign or Indian grouping.
+String formatForeign(num? v, String symbol, {int decimals = 2}) {
+  if (!_ok(v)) return notAvailable;
+  final parts = v!.abs().toStringAsFixed(decimals).split('.');
+  final whole = parts.first.replaceAllMapped(
+    RegExp(r'(\d)(?=(\d{3})+$)'),
+    (m) => '${m[1]},',
+  );
+  return '${v < 0 ? '−' : ''}$symbol$whole${parts.length > 1 ? '.${parts[1]}' : ''}';
+}
+
 /// A change with a sign and an arrow, never colour alone. [percent] takes a fraction (0.0068 = 0.68%).
 ({String text, Tone tone}) formatSigned(num? v, {bool percent = false}) {
   if (!_ok(v)) return (text: notAvailable, tone: Tone.none);

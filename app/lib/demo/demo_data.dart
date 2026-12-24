@@ -280,6 +280,14 @@ MockClient demoClient({DateTime Function()? now}) {
                 (u != 'DEALS' || _dealt.contains(s)))
               _screenRow(s, i),
         ];
+        final foreign = _foreign[u];
+        if (foreign != null) {
+          for (final r in rows) {
+            r['symbol'] = '${r['symbol']}${foreign.suffix}';
+            r['held'] = r['deal'] = false;
+            r['market_cap_cr'] = null;
+          }
+        }
         body = {
           'as_of': stamp,
           'age_s': 0,
@@ -289,6 +297,16 @@ MockClient demoClient({DateTime Function()? now}) {
           'loading': false,
           'error': null,
           'rows': rows,
+          'prices_as_of': stamp.substring(0, 10),
+          'market': foreign == null
+              ? null
+              : {
+                  'name': foreign.name,
+                  'symbol': foreign.symbol,
+                  'dec': foreign.dec,
+                  'open': false,
+                  'local': '18:00',
+                },
         };
       case '/v1/replays':
         body = {
@@ -311,6 +329,17 @@ MockClient demoClient({DateTime Function()? now}) {
     return http.Response(jsonEncode(body), code);
   });
 }
+
+const _foreign = {
+  'SP500_US': (name: 'United States', symbol: r'$', dec: 2, suffix: '.US'),
+  'FTSE100_UK': (
+    name: 'United Kingdom',
+    symbol: '\u00a3',
+    dec: 2,
+    suffix: '.L',
+  ),
+  'TOPIX100_JP': (name: 'Japan', symbol: '\u00a5', dec: 0, suffix: '.T'),
+};
 
 /// One invented replay that has ended.
 const Map<String, dynamic> _replay = {
