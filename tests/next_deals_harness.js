@@ -466,10 +466,10 @@ check("model: the page's states: off and the demo page are empty, a 403 on the l
 check("model: the budget lines, the pending raise, held shares and the read-only scorecard are the engine's figures", () => {
   const v = mb(AP("dry"));
   assert.deepStrictEqual(v.budget, [{label: "Budget", value: "₹1,00,000"}, {label: "At work", value: "₹2,000"}, {label: "Free", value: "₹98,000"}, {label: "One order at most", value: "₹20,000 (20% of the budget)"}, {label: "Approved today", value: "2"}]);
-  assert.strictEqual(v.budgetNote, "Change the budget and the per-order limit on the current dashboard.");
+  assert.strictEqual(v.budgetNote, "Change the budget and the per-order limit on the Settings page.");
   const r = mb(AP("dry_raise")).budget; assert.deepStrictEqual(r[r.length - 1], {label: "Raise waiting", value: "₹1,50,000 from 10:40 IST"});
   assert.deepStrictEqual(v.held, [{symbol: "SAMPLE-B", qty: "20", cost: "₹2,000"}]);
-  assert.strictEqual(v.scorecard.word, "Not green yet"); assert.strictEqual(v.scorecard.rows.length, 4); assert.strictEqual(v.scorecard.note, "Switching real orders on stays on the current dashboard.");
+  assert.strictEqual(v.scorecard.word, "Not green yet"); assert.strictEqual(v.scorecard.rows.length, 4); assert.strictEqual(v.scorecard.note, "Real orders are switched on from the Settings page.");
   assert.deepStrictEqual(v.scorecard.rows[3], {name: "friction", ok: true, text: "no forward test account to check (nothing to trip)"});
   assert.strictEqual(mb(AP("live")).scorecard, null);
   const green = AP("dry"); green.approvals.data.scorecard.green = true; green.approvals.data.scorecard.criteria.forEach((c) => { c.ok = true; }); assert.strictEqual(mb(green).scorecard.word, "Green");

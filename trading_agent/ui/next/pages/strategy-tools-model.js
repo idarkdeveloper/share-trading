@@ -34,7 +34,7 @@
     return m === "in" ? " Switching the market clears it. The market is India now." : m === "us" ? " Switching the market clears it. The market is the US now." : "";
   }
   function empty(raw, what, kind, now, clears) {
-    return SM.emptyState(raw, kind, "No " + what + " has been run since the dashboard last started. Run one from the Research tab on the current dashboard." + (clears ? market(raw) : ""), now);
+    return SM.emptyState(raw, kind, "No " + what + " has been run since the dashboard last started. Open “Run it” to start one." + (clears ? market(raw) : ""), now);
   }
 
   // ---- the signal lab ----------------------------------------------------------------------------------------------------------

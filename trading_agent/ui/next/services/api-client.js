@@ -26,6 +26,9 @@
 // code in the question route's own pattern, exactly as given) and which side (exactly true or exactly false). What is written is built here from those values. Every other sending
 // method refuses that address on either side, because it is in no list of theirs (a plain read of it is a GET, which the engine does not have: it answers "not found"). Only the
 // question service asks for it.
+// The research tools (stage 9c) have a seventh frozen list, apart from the other six: four exact addresses, each of which starts one run in the background. A run reads public prices and
+// lists and replaces that tool's last result; it places nothing. toolPost() sends them to the Live address only, and what is written is built here from checked values: each address has
+// its own exact keys and limits, and a body with a key too many, a key missing or a value outside its limits sends nothing. Only the strategy service asks for it.
 // Nothing is kept in the browser (no storage, no cookies are written here).
 (function () {
   "use strict";
@@ -96,6 +99,17 @@
   var ASK_TICKER = /^[A-Z0-9&\-][A-Z0-9&.\-]{0,19}$/;   // the question route's own check of a stock code (nse.py check_ticker): no trimming and no upper-casing is done here
   var ASK_REFUSED = "The question must be 1 to 300 characters of text, about no stock or one valid stock code, for the Live or the practice side.";
 
+  // The research tools (stage 9c): its own frozen list, apart from the other six. A run starts only at one of these four exact paths (exact match: no trimming, no case change, no
+  // decoding, no query), always on the Live side: nothing is put in front of the path.
+  var TOOL_POSTS = Object.freeze([
+    "/api/screen",
+    "/api/factor-backtest",
+    "/api/signal-lab",
+    "/api/backtest"
+  ]);
+  var TOOL_LISTS = ["NIFTY50", "NIFTY100", "NIFTY200", "NIFTY500", "NIFTYMIDCAP150", "NIFTYSMALLCAP250"];
+  var TOOL_REFUSED = "The choices for this run are not ones the dashboard may send.";
+
   function okPath(p) { return typeof p === "string" && SAFE.test(p) && !BAD.test(p); }
   function okPost(p) { return typeof p === "string" && POST_PATHS.indexOf(p) >= 0; }
   // a plain object: its prototype is Object's own or none, and it has no toJSON of its own (so what is written is what the caller holds)
@@ -125,6 +139,34 @@
     if (ticker === undefined || ticker === null) return JSON.stringify({text: t});
     if (typeof ticker !== "string" || !ASK_TICKER.test(ticker)) return null;
     return JSON.stringify({text: t, ticker: ticker});
+  }
+  function okToolPost(p) { return typeof p === "string" && TOOL_POSTS.indexOf(p) >= 0; }
+  function wholeIn(v, lo, hi) { return typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi; }
+  // "5,20,60": one to five whole numbers of days, each 1 to 250 and higher than the one before it, with no space and no leading zero
+  function okHorizons(v) {
+    if (typeof v !== "string" || !/^[1-9][0-9]{0,2}(,[1-9][0-9]{0,2}){0,4}$/.test(v)) return false;
+    return v.split(",").map(Number).every(function (n, i, all) { return n <= 250 && (i === 0 || n > all[i - 1]); });
+  }
+  // What each tool takes, in the order it is written: exactly these keys, each with its own check.
+  var TOOL_FIELDS = [
+    {universe: function (v) { return TOOL_LISTS.indexOf(v) >= 0; }, top: function (v) { return wholeIn(v, 5, 100); }, quality: function (v) { return v === true || v === false; }, value: function (v) { return v === true || v === false; }},
+    {universe: function (v) { return TOOL_LISTS.indexOf(v) >= 0; }, years: function (v) { return [2, 4, 5, 9].indexOf(v) >= 0; }, top: function (v) { return wholeIn(v, 3, 50); }},
+    {universe: function (v) { return TOOL_LISTS.indexOf(v) >= 0; }, years: function (v) { return [3, 5, 9].indexOf(v) >= 0; }, horizons: okHorizons},
+    {investor: function (v) { return typeof v === "string" && v === v.trim() && v.length >= 1 && v.length <= 80 && !/[\u0000-\u001f\u007f]/.test(v); }, days: function (v) { return wholeIn(v, 30, 1500); }, horizons: okHorizons,
+      cost_bps: function (v) { return typeof v === "number" && isFinite(v) && v >= 0 && v <= 500; }}
+  ];
+  // The JSON text of a run, written here key by key from values read once, or null when the body is not exactly what that tool takes.
+  function toolBody(path, b) {
+    if (!plainBody(b)) return null;
+    var fields = TOOL_FIELDS[TOOL_POSTS.indexOf(path)], names = Object.keys(fields), out = {};
+    if (Reflect.ownKeys(b).length !== names.length) return null;
+    for (var i = 0; i < names.length; i++) {
+      if (!Object.prototype.hasOwnProperty.call(b, names[i])) return null;
+      var v = b[names[i]];
+      if (!fields[names[i]](v)) return null;
+      out[names[i]] = v;
+    }
+    return JSON.stringify(out);
   }
   function okReplayRead(p) { return typeof p === "string" && REPLAY_READ.test(p) && !BAD.test(p); }
   // the start address exactly, or the trial prefix, then a slug, one slash and a listed action, and nothing after it
@@ -258,6 +300,14 @@
         if (practice === true) return sendChecked(PRACTICE_BASE + ASK_POSTS[0], {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: body});
         return sendChecked(ASK_POSTS[0], {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: body});
       },
+      // the start of one research run: one of the four exact paths, sent to the Live address as it is, with the body written by the function above. A refusal made here, before anything is
+      // sent, says notSent: true; no failure of a request that left carries it. (The engine answers a run it would not start with an ordinary 202 whose job says ok: false.)
+      toolPost: function (path, body) {
+        if (!okToolPost(path) || !okPath(path)) return Promise.reject({status: 0, message: REFUSED, notSent: true});
+        var text = toolBody(path, body);
+        if (text === null) return Promise.reject({status: 0, message: TOOL_REFUSED, notSent: true});
+        return sendChecked(path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text});
+      },
       // a practice read: any "/api/" path the plain read would take, read from the practice side
       practiceGet: function (path) {
         if (!okPath(path)) return Promise.reject(fail(0, REFUSED));
@@ -278,7 +328,7 @@
   }
 
   var base = create();
-  var api = Object.freeze({get: base.get, post: base.post, replayGet: base.replayGet, replayPost: base.replayPost, settingsPost: base.settingsPost, practicePost: base.practicePost, practiceGet: base.practiceGet, researchPost: base.researchPost, askPost: base.askPost, create: create, TIMEOUT_MS: TIMEOUT_MS});
+  var api = Object.freeze({get: base.get, post: base.post, replayGet: base.replayGet, replayPost: base.replayPost, settingsPost: base.settingsPost, practicePost: base.practicePost, practiceGet: base.practiceGet, researchPost: base.researchPost, askPost: base.askPost, toolPost: base.toolPost, create: create, TIMEOUT_MS: TIMEOUT_MS});
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.Api = api; }
 })();

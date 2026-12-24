@@ -1164,15 +1164,17 @@ check("chart mount: `lines` draws up to three named lines, each with its own sty
     m.destroy(); assert.ok(c.removed);
   });
 });
-check("chart mount: lines: a fourth line is dropped, markup in a label is escaped, an unknown style takes the next unused one, a line with no usable points is not drawn, update() keeps the lines", () => {
+check("chart mount: lines: a seventh line is dropped, markup in a label is escaped, an unknown style takes the next unused one, a line with no usable points is not drawn, update() keeps the lines", () => {
   const lw = fakeLW(), el = chartShell(); lw.LineStyle = {Solid: 0, Dotted: 1, Dashed: 2};
   withWindow({LightweightCharts: lw}, () => {
     const L = (label, style, pts) => ({label, style, points: pts === undefined ? pts3 : pts});
-    const m = C.mount(el, {title: "t", lines: [L(EVIL, "wavy"), L("b", "solid"), L("c", "dotted"), L("fourth", "dashed")]});
-    const c = lw.charts[0]; assert.strictEqual(c.series.length, 3); assert.ok(!el.innerHTML.includes("fourth"));
+    const m = C.mount(el, {title: "t", lines: [L(EVIL, "wavy"), L("b", "solid"), L("c", "dotted"), L("fourth"), L("fifth"), L("sixth"), L("seventh", "dashed")]});
+    const c = lw.charts[0]; assert.strictEqual(c.series.length, 6); assert.ok(el.innerHTML.includes("sixth") && !el.innerHTML.includes("seventh"));
+    assert.deepStrictEqual(c.series.map((x) => [x.o.lineStyle, x.o.lineWidth]), [[2, 2], [0, 2], [1, 2], [3, 2], [4, 2], [0, 4]], "six lines, six looks: the sixth is solid and thick");
+    assert.strictEqual(new Set(c.series.map((x) => x.o.color)).size, 6, "and six colours");
     assert.ok(!el.innerHTML.includes("<img") && el.innerHTML.includes("&lt;img") && el.box.attrs["aria-label"].includes(EVIL), "the label is escaped in the legend html; in the aria-label (set with setAttribute) it is plain text");
     assert.strictEqual(c.series[0].o.lineStyle, 2, "an unknown style takes the next unused one (solid and dotted are taken by the others, so dashed)");
-    m.update(); assert.strictEqual(lw.charts[1].series.length, 3, "update() with nothing new redraws the same lines");
+    m.update(); assert.strictEqual(lw.charts[1].series.length, 6, "update() with nothing new redraws the same lines");
     const e3 = chartShell(); const m2 = C.mount(e3, {title: "t", lines: [L("a", "solid", [{t: "x", v: NaN}]), L("b", "solid")]}); assert.strictEqual(lw.charts[2].series.length, 1, "the empty line is not drawn");
     assert.strictEqual((e3.innerHTML.match(/class="legend-item"/g) || []).length, 2, "but it stays in the legend"); m2.destroy();
   });

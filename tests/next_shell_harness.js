@@ -285,7 +285,7 @@ acheck("api client: any other POST path is refused with the plain message and se
 check("api client: the module and its clients cannot be re-configured from outside", () => {
   const Api = A_api(), c = Api.create({});
   assert.ok(Object.isFrozen(Api) && Object.isFrozen(c));
-  assert.deepStrictEqual(Object.keys(Api).sort(), ["TIMEOUT_MS", "askPost", "create", "get", "post", "practiceGet", "practicePost", "replayGet", "replayPost", "researchPost", "settingsPost"]);   // stage 8: the two replay methods; stage 9: settingsPost; stage 9b: the two practice methods; part 2: researchPost; part 3: askPost
+  assert.deepStrictEqual(Object.keys(Api).sort(), ["TIMEOUT_MS", "askPost", "create", "get", "post", "practiceGet", "practicePost", "replayGet", "replayPost", "researchPost", "settingsPost", "toolPost"]);   // stage 8: the two replay methods; stage 9: settingsPost; stage 9b: the two practice methods; part 2: researchPost; part 3: askPost
   for (const o of [Api, c]) { const before = o.post; try { o.post = () => 0; o.extra = 1; delete o.get; } catch (e) { /* frozen */ } assert.strictEqual(o.post, before); assert.ok(!("extra" in o) && typeof o.get === "function"); }
   assert.ok(!("POST_PATHS" in Api) && !("allow" in Api) && !("paths" in Api) && !("REPLAY_ACTIONS" in Api) && !("REPLAY_CREATE" in Api) && !("SETTINGS_POSTS" in Api) && !("PRACTICE_POSTS" in Api) && !("PRACTICE_BASE" in Api) && !("RESEARCH_POSTS" in Api) && !("ASK_POSTS" in Api));
 });
@@ -428,7 +428,7 @@ acheck("practice client: a refusal carries the engine's three flags, each only w
 acheck("practice client: the list and the prefix cannot be reached or changed from outside", async () => {
   const Api = A_api(), f = fakeFetch(reply(200, {})), c = Api.create({fetch: f});
   assert.ok(Object.isFrozen(Api) && Object.isFrozen(c));
-  assert.deepStrictEqual(Object.keys(c).sort(), ["askPost", "get", "post", "practiceGet", "practicePost", "replayGet", "replayPost", "researchPost", "settingsPost"]);   // (part 2: researchPost; part 3: askPost)
+  assert.deepStrictEqual(Object.keys(c).sort(), ["askPost", "get", "post", "practiceGet", "practicePost", "replayGet", "replayPost", "researchPost", "settingsPost", "toolPost"]);   // (part 2: researchPost; part 3: askPost)
   for (const o of [Api, c]) {
     for (const k of ["PRACTICE_POSTS", "PRACTICE_BASE", "practicePosts", "practiceBase", "base", "prefix", "paths"]) assert.ok(!(k in o), k);
     const before = o.practicePost, read = o.practiceGet;
@@ -529,6 +529,52 @@ acheck("research client: the list cannot be reached or changed from outside", as
   assert.deepStrictEqual(await refusalOf(c.researchPost("/api/order", {index: 0})), {status: 0, message: REFUSED_WORDS, notSent: true});
   assert.strictEqual(f.calls.length, 0);
   await c.researchPost("/api/dismiss", {index: 0}); assert.deepStrictEqual(f.calls.map((x) => x.url), ["/api/dismiss"]);   // and the address is still the Live one
+});
+// ---- the research tools' client (stage 9c): the seventh frozen list, with a body the client writes from checked values --------------------------------------------------------------
+const TOOL_WORDS = "The choices for this run are not ones the dashboard may send.";
+const TOOL_GOOD = {
+  "/api/screen": {universe: "NIFTY200", top: 20, quality: false, value: true},
+  "/api/factor-backtest": {universe: "NIFTY500", years: 5, top: 20},
+  "/api/signal-lab": {universe: "NIFTY50", years: 9, horizons: "5,20,60"},
+  "/api/backtest": {investor: "Sample Investor One", days: 365, horizons: "5,20,60", cost_bps: 50.5}
+};
+acheck("tool client: each of the four goes out once, to the Live address as it is, with its own body in the client's order", async () => {
+  const Api = A_api();
+  for (const [p, body] of Object.entries(TOOL_GOOD)) {
+    const f = fakeFetch(reply(202, {id: 1, kind: "x"})), turned = Object.fromEntries(Object.entries(body).reverse());
+    assert.deepStrictEqual(await Api.create({fetch: f}).toolPost(p, turned), {id: 1, kind: "x"});
+    assert.deepStrictEqual(f.calls.map((c) => c.url), [p]); const init = f.calls[0].init;
+    assert.strictEqual(init.method, "POST"); assert.strictEqual(init.body, JSON.stringify(body)); assert.strictEqual(init.credentials, "same-origin"); assert.strictEqual(init.redirect, "error");
+  }
+});
+acheck("tool client: every near miss of an address is refused with notSent and no request, and the other sends refuse the four", async () => {
+  const Api = A_api(), f = fakeFetch(reply(202, {})), c = Api.create({fetch: f}), body = TOOL_GOOD["/api/screen"];
+  for (const p of ["/api/screen/", "/api/screen?x=1", " /api/screen", "/api/Screen", "/api/screener", "/api/%73creen", "/demo/api/screen", "http://x/api/screen", "/api/screen#a", "", null, undefined, 3, ["/api/screen"], "/api/order", "/api/settings",
+    "/api/reset", "/api/kill-switch", "/api/approvals/approve", "/api/dismiss", "/api/ask", "/api/jobs", "/replay/api/trials"]) {
+    assert.deepStrictEqual(await refusalOf(c.toolPost(p, body)), {status: 0, message: REFUSED_WORDS, notSent: true}, String(p));
+  }
+  for (const [p, b] of Object.entries(TOOL_GOOD)) for (const send of ["post", "replayPost", "settingsPost", "practicePost", "researchPost"]) assert.strictEqual((await refusalOf(c[send](p, b))).message, REFUSED_WORDS, send + p);
+  assert.strictEqual(f.calls.length, 0);
+});
+acheck("tool client: a body that is not exactly what its tool takes is refused with notSent and no request", async () => {
+  const Api = A_api(), f = fakeFetch(reply(202, {})), c = Api.create({fetch: f});
+  const bad = async (p, change, why) => assert.deepStrictEqual(await refusalOf(c.toolPost(p, change)), {status: 0, message: TOOL_WORDS, notSent: true}, p + " " + why);
+  for (const [p, good] of Object.entries(TOOL_GOOD)) {
+    for (const b of [null, undefined, "x", [], {}, Object.assign({}, good, {extra: 1}), Object.assign({}, good, {toJSON() { return {}; }}), Object.create(good), Object.assign({}, good, {[Symbol("x")]: 1})]) await bad(p, b, "shape");
+    for (const k of Object.keys(good)) { const less = Object.assign({}, good); delete less[k]; await bad(p, less, "without " + k); for (const v of [null, undefined, "", " ", NaN, Infinity, [], {}, () => 1]) await bad(p, Object.assign({}, good, {[k]: v}), k + "=" + String(v)); }
+  }
+  const lots = {"/api/screen": {universe: ["nifty50", "NIFTY 50", "HOLDINGS"], top: [4, 101, 20.5, "20"], quality: ["on", 1, "true"], value: [0]}, "/api/factor-backtest": {years: [1, 3, 10, "5"], top: [2, 51]}, "/api/signal-lab": {years: [2, 4, 10], horizons: ["5, 20", "0", "251", "20,5", "5,5", "05", "5,", "1,2,3,4,5,6", 5]},
+    "/api/backtest": {investor: [" x", "x ", "a".repeat(81), "a\nb", ["x"]], days: [29, 1501, 40.5, "365"], horizons: ["5;20", "300"], cost_bps: [-1, 500.1, "50"]}};
+  for (const [p, fields] of Object.entries(lots)) for (const [k, vs] of Object.entries(fields)) for (const v of vs) await bad(p, Object.assign({}, TOOL_GOOD[p], {[k]: v}), k + "=" + String(v).slice(0, 20));
+  assert.strictEqual(f.calls.length, 0);
+});
+acheck("tool client: a value is read once, a failure of a request that left never says notSent, and the list is out of reach", async () => {
+  const Api = A_api(), f = fakeFetch(reply(202, {})); let reads = 0; const shifty = Object.assign({}, TOOL_GOOD["/api/screen"]); Object.defineProperty(shifty, "top", {enumerable: true, configurable: true, get() { reads++; return reads === 1 ? 20 : 9999; }});
+  await Api.create({fetch: f}).toolPost("/api/screen", shifty); assert.strictEqual(reads, 1); assert.strictEqual(JSON.parse(f.calls[0].init.body).top, 20);
+  const fails = async (ff, o) => refusalOf(Api.create(Object.assign({fetch: ff}, o)).toolPost("/api/screen", TOOL_GOOD["/api/screen"]));
+  assert.deepStrictEqual(await fails(() => reply(400, {error: "top must be 1 to 100"})), {status: 400, message: "top must be 1 to 100"});
+  assert.deepStrictEqual(await fails(() => new Promise(() => {}), {timeoutMs: 20}), {status: 0, message: "The engine did not answer in time."});
+  for (const o of [Api, Api.create({fetch: f})]) { for (const k of ["TOOL_POSTS", "TOOL_FIELDS", "TOOL_LISTS", "toolBody", "okToolPost"]) assert.ok(!(k in o), k); const was = o.toolPost; try { o.toolPost = () => 0; } catch (e) { /* frozen */ } assert.strictEqual(o.toolPost, was); }
 });
 // ---- the question client (stage 9b, part 3): the sixth frozen list; a method that takes no address, builds its own body, and picks the side from exactly true or exactly false ----------------------
 const ASK_WORDS = "The question must be 1 to 300 characters of text, about no stock or one valid stock code, for the Live or the practice side.";
@@ -984,13 +1030,19 @@ const RESEARCH_FILES = ["services/api-client.js", RESEARCH_SERVICE];
 const ASK_PATHS = ["/api/ask"];
 const ASK_SERVICE = "services/ask-service.js";
 const ASK_FILES = ["services/api-client.js"];
+// The research tools (stage 9c), the same rules as tests/test_next_shell.py: the four sending addresses of the seventh frozen list. Two files may write them: the Api client (once each, in the
+// list) and services/strategy-service.js (only as Api.toolPost("<one of the four>", choices)).
+const TOOL_PATHS = ["/api/screen", "/api/factor-backtest", "/api/signal-lab", "/api/backtest"];
+const TOOL_SERVICE = "services/strategy-service.js";
+const TOOL_FILES = ["services/api-client.js", TOOL_SERVICE];
 const bannedIn = (text, rel) => {
   const practice = PRACTICE_FILES.includes(rel);   // (what those two files may hold of the nine is checked by the Practice section, on the text left once the list or the exact calls are taken out)
   return BANNED.filter((b) => text.includes(b) && !(SETTINGS_FILES.includes(rel) && SETTINGS_PATHS.includes(b)) && !(practice && PRACTICE_BANNED.includes(b))
     && !(RESEARCH_FILES.includes(rel) && RESEARCH_PATHS.includes(b))   // (what those two files may hold of the two is checked by the Research section)
+    && !(TOOL_FILES.includes(rel) && TOOL_PATHS.includes(b))           // (what those two files may hold of the four is checked by the Tools section)
     && !(ASK_FILES.includes(rel) && ASK_PATHS.includes(b)))             // (what the client may hold of the one is checked by the Ask section)
     .concat([["/api/order", BANNED_ORDER], ["/api/close", BANNED_CLOSE], ["/api/stop", BANNED_STOP]].filter((r) => !practice && r[1].test(text)).map((r) => r[0]),
-      BANNED_SCREEN.test(text) ? ["/api/screen"] : [],
+      !TOOL_FILES.includes(rel) && BANNED_SCREEN.test(text) ? ["/api/screen"] : [],
       text.split("\n").some((l) => !l.trim().startsWith("//") && BANNED_JOIN.test(l)) ? ["a route built from pieces"] : []);
 };
 // The one place the six POST paths may be written in services/api-client.js: a single frozen list, each path once, nothing else in it.
@@ -1008,7 +1060,7 @@ function apiListProblems(text) {
   if (lits === null) problems.push(API_CLIENT + ": the POST_PATHS list holds something other than plain string literals");
   else if (lits.slice().sort().join("|") !== POST_PATHS.slice().sort().join("|")) problems.push(API_CLIENT + ": the POST_PATHS list is not exactly the six allowed paths: " + lits.join(", "));
   for (const lit of POST_PATHS) if (rest.includes(lit)) problems.push(API_CLIENT + ": names " + lit + " outside the POST_PATHS list");
-  return {problems: problems.concat(settingsListProblems(text), practiceListProblems(text), researchListProblems(text), askListProblems(text)), rest: rest.replace(SETTINGS_LIST, "").replace(PRACTICE_LIST, "").replace(RESEARCH_LIST, "").replace(ASK_LIST, "")};
+  return {problems: problems.concat(settingsListProblems(text), practiceListProblems(text), researchListProblems(text), askListProblems(text), toolListProblems(text)), rest: rest.replace(SETTINGS_LIST, "").replace(PRACTICE_LIST, "").replace(RESEARCH_LIST, "").replace(ASK_LIST, "").replace(TOOL_LIST, "")};
 }
 // the third list: one frozen SETTINGS_POSTS of exactly the seven paths, written once, used only as .indexOf(, and the seven written nowhere else in the file
 const SETTINGS_LIST = /var SETTINGS_POSTS = Object\.freeze\(\[([^\]]*)\]\);/g;
@@ -1018,7 +1070,7 @@ function settingsListProblems(api) {
   const problems = [], body = found[0][1], lits = LIST_BODY.test(body) ? Array.from(body.matchAll(/"([^"]+)"/g)).map((m) => m[1]) : null;
   if (lits === null) problems.push(API_CLIENT + ": the SETTINGS_POSTS list holds something other than plain string literals");
   else if (lits.length !== 7 || lits.slice().sort().join("|") !== SETTINGS_PATHS.slice().sort().join("|")) problems.push(API_CLIENT + ": the SETTINGS_POSTS list is not exactly the seven allowed paths: " + body.trim());
-  const rest = api.replace(POST_LIST, "").replace(SETTINGS_LIST, "").replace(PRACTICE_LIST, "").replace(RESEARCH_LIST, "").replace(ASK_LIST, "");   // (the reset address is in the practice list too: the two lists share that one path)
+  const rest = api.replace(POST_LIST, "").replace(SETTINGS_LIST, "").replace(PRACTICE_LIST, "").replace(RESEARCH_LIST, "").replace(ASK_LIST, "").replace(TOOL_LIST, "");   // (the reset address is in the practice list too: the two lists share that one path)
   for (const line of rest.split("\n")) {
     if (line.trim().startsWith("//")) continue;
     const re = /SETTINGS_POSTS/g; let m;
@@ -1047,7 +1099,7 @@ function practiceListProblems(api) {
   const problems = [], body = found[0][1], lits = LIST_BODY.test(body) ? Array.from(body.matchAll(/"([^"]+)"/g)).map((m) => m[1]) : null;
   if (lits === null) problems.push(API_CLIENT + ": the PRACTICE_POSTS list holds something other than plain string literals");
   else if (lits.length !== 9 || lits.slice().sort().join("|") !== PRACTICE_PATHS.slice().sort().join("|")) problems.push(API_CLIENT + ": the PRACTICE_POSTS list is not exactly the nine allowed paths: " + body.trim());
-  const rest = api.replace(POST_LIST, "").replace(SETTINGS_LIST, "").replace(PRACTICE_LIST, "").replace(RESEARCH_LIST, "").replace(ASK_LIST, ""), code = [];
+  const rest = api.replace(POST_LIST, "").replace(SETTINGS_LIST, "").replace(PRACTICE_LIST, "").replace(RESEARCH_LIST, "").replace(ASK_LIST, "").replace(TOOL_LIST, ""), code = [];
   rest.split("\n").forEach((line, i) => {
     if (line.trim().startsWith("//")) return;
     code.push(line);
@@ -1089,7 +1141,7 @@ function researchListProblems(api) {
   const problems = [], body = found[0][1], lits = LIST_BODY.test(body) ? Array.from(body.matchAll(/"([^"]+)"/g)).map((m) => m[1]) : null;
   if (lits === null) problems.push(API_CLIENT + ": the RESEARCH_POSTS list holds something other than plain string literals");
   else if (lits.join("|") !== RESEARCH_PATHS.join("|")) problems.push(API_CLIENT + ": the RESEARCH_POSTS list is not exactly the two allowed paths: " + body.trim());
-  const rest = api.replace(POST_LIST, "").replace(SETTINGS_LIST, "").replace(PRACTICE_LIST, "").replace(RESEARCH_LIST, "").replace(ASK_LIST, ""), code = [];
+  const rest = api.replace(POST_LIST, "").replace(SETTINGS_LIST, "").replace(PRACTICE_LIST, "").replace(RESEARCH_LIST, "").replace(ASK_LIST, "").replace(TOOL_LIST, ""), code = [];
   rest.split("\n").forEach((line, i) => {
     if (line.trim().startsWith("//")) return;
     code.push(line);
@@ -1126,7 +1178,7 @@ function askListProblems(api) {
   const problems = [], body = found[0][1], lits = LIST_BODY.test(body) ? Array.from(body.matchAll(/"([^"]+)"/g)).map((m) => m[1]) : null;
   if (lits === null) problems.push(API_CLIENT + ": the ASK_POSTS list holds something other than plain string literals");
   else if (lits.join("|") !== ASK_PATHS.join("|")) problems.push(API_CLIENT + ": the ASK_POSTS list is not exactly the one allowed path: " + body.trim());
-  const rest = api.replace(POST_LIST, "").replace(SETTINGS_LIST, "").replace(PRACTICE_LIST, "").replace(RESEARCH_LIST, "").replace(ASK_LIST, ""), code = [];
+  const rest = api.replace(POST_LIST, "").replace(SETTINGS_LIST, "").replace(PRACTICE_LIST, "").replace(RESEARCH_LIST, "").replace(ASK_LIST, "").replace(TOOL_LIST, ""), code = [];
   rest.split("\n").forEach((line, i) => {
     if (line.trim().startsWith("//")) return;
     code.push(line);
@@ -1146,11 +1198,33 @@ function askListProblems(api) {
     problems.push(API_CLIENT + ": askPost must build its own body, take exactly true or false for the side and send to the one address, exactly as written");
   return problems;
 }
+// the seventh list: one frozen TOOL_POSTS of exactly the four paths, written once, used only as .indexOf(, and the four written nowhere else in the file; the method defined once and exported
+// once, and its path check and its body check on the lines before it sends (the exact texts of the limits are pinned by tests/test_next_shell.py; the behaviour checks above run them)
+const TOOL_LIST = /var TOOL_POSTS = Object\.freeze\(\[([^\]]*)\]\);/g;
+const TOOL_POST_DEF = "toolPost: function (path, body) {", TOOL_POST_EXPORT = "toolPost: base.toolPost";
+const TOOL_GUARD = 'toolPost: function (path, body) {\n        if (!okToolPost(path) || !okPath(path)) return Promise.reject({status: 0, message: REFUSED, notSent: true});\n'
+  + '        var text = toolBody(path, body);\n        if (text === null) return Promise.reject({status: 0, message: TOOL_REFUSED, notSent: true});\n'
+  + '        return sendChecked(path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text});\n      },';
+const namesTool = (text, lit) => new RegExp(lit + "(?![A-Za-z0-9_\\-])").test(text);
+function toolListProblems(api) {
+  const found = Array.from(api.matchAll(TOOL_LIST));
+  if (found.length !== 1 || countOf(api, "var TOOL_POSTS") !== 1) return [API_CLIENT + ": needs exactly one `var TOOL_POSTS = Object.freeze([...]);` (found " + found.length + ")"];
+  const problems = [], body = found[0][1], lits = LIST_BODY.test(body) ? Array.from(body.matchAll(/"([^"]+)"/g)).map((m) => m[1]) : null;
+  if (lits === null) problems.push(API_CLIENT + ": the TOOL_POSTS list holds something other than plain string literals");
+  else if (lits.join("|") !== TOOL_PATHS.join("|")) problems.push(API_CLIENT + ": the TOOL_POSTS list is not exactly the four allowed paths: " + body.trim());
+  const rest = api.replace(POST_LIST, "").replace(SETTINGS_LIST, "").replace(PRACTICE_LIST, "").replace(RESEARCH_LIST, "").replace(ASK_LIST, "").replace(TOOL_LIST, "");
+  const code = rest.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n");
+  if (countOf(code, "TOOL_POSTS") !== 2 || countOf(code, "TOOL_POSTS.indexOf(") !== 2) problems.push(API_CLIENT + ": TOOL_POSTS used other than as .indexOf(");
+  for (const lit of TOOL_PATHS) if (namesTool(rest, lit)) problems.push(API_CLIENT + ": names " + lit + " outside the TOOL_POSTS list");   // (comments included)
+  if (countOf(code, "toolPost") !== 3 || countOf(code, TOOL_POST_DEF) !== 1 || countOf(code, TOOL_POST_EXPORT) !== 1 || countOf(code, TOOL_GUARD) !== 1)
+    problems.push(API_CLIENT + ": toolPost must be defined once, exported once, and check its path and its body before it sends, exactly as written");
+  return problems;
+}
 // the text the generic rules read for a file: api-client.js without its four path lists, the settings service without its seven calls, the practice service without its exact calls, the
 // research service without its two
 const scanText = (rel, text) => (rel === SETTINGS_SERVICE ? text.replace(SETTINGS_CALL_G, "") : rel === PRACTICE_SERVICE ? text.replace(PRACTICE_CALL_G, "")
   : rel === RESEARCH_SERVICE ? text.replace(RESEARCH_CALL_G, "")
-  : rel === API_CLIENT ? text.replace(POST_LIST, "").replace(SETTINGS_LIST, "").replace(PRACTICE_LIST, "").replace(RESEARCH_LIST, "").replace(ASK_LIST, "") : text);
+  : rel === API_CLIENT ? text.replace(POST_LIST, "").replace(SETTINGS_LIST, "").replace(PRACTICE_LIST, "").replace(RESEARCH_LIST, "").replace(ASK_LIST, "").replace(TOOL_LIST, "") : text);
 const APPROVALS_ROOT = "/api/approvals/";
 const ALLOWED_CALL = new RegExp('post\\("(' + APPROVAL_LITERALS.map((x) => x.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|") + ')"\\s*[,)]', "g");
 const WRAPPER_KEY = "post: function (path, body)";
@@ -1519,7 +1593,7 @@ const ASK_CALL = "Api.askPost(text, ticker, practice)";
 const ASK_CALL_LINE = "ask: function (text, ticker, practice) { return Api.askPost(text, ticker, practice); },";
 const ASK_CLIENT_LINE = "var Api = own ? client.create({timeoutMs: ASK_TIMEOUT_MS}) : client;";
 const ASK_CLIENT_NAMES = ["ASK_POSTS", "askBody"];
-const ASK_OTHER_SENDS = /\b(?:post|settingsPost|practicePost|practiceGet|replayPost|replayGet|researchPost)\b/;
+const ASK_OTHER_SENDS = /\b(?:post|toolPost|settingsPost|practicePost|practiceGet|replayPost|replayGet|researchPost)\b/;
 const NEWS_TODAY = "/api/news/today";
 const ASK_CASES = JSON.parse(require("fs").readFileSync(path.join(__dirname, "ask_scan_cases.json"), "utf8"));   // [name, target, one line added, the rule it must fail on (null: it must pass)]
 function askProblems(files) {
@@ -1541,6 +1615,26 @@ function askProblems(files) {
   });
   if (countOf(svc, "askPost") !== 1 || countOf(svc, ASK_CALL_LINE) !== 1 || countOf(svc, ASK_CLIENT_LINE) !== 1)
     problems.push(ASK_SERVICE + ": needs exactly one Api.askPost(text, ticker, practice), in its one line, on the shell's own client");
+  return problems;
+}
+// The research tools (stage 9c), the same rules as tests/test_next_shell.py: the client's own names of the list in no file but the client; toolPost in no file but the client and
+// services/strategy-service.js, there only as Api.toolPost("<one of the four>", choices), each once; the four service calls that start a run named by pages/strategy-run.js alone.
+const TOOL_CALL = /Api\.toolPost\("(\/api\/(?:screen|factor-backtest|signal-lab|backtest))", choices\)/g;
+const TOOL_CLIENT_NAMES = ["TOOL_POSTS", "TOOL_FIELDS", "TOOL_LISTS", "okToolPost", "toolBody"], TOOL_STARTS = ["runScreen", "runFactorBacktest", "runSignalLab", "runDeals"], TOOL_PAGE = "pages/strategy-run.js";
+function toolProblems(files) {
+  const problems = [];
+  for (const rel of Object.keys(files).sort()) {
+    if (rel !== API_CLIENT) for (const name of TOOL_CLIENT_NAMES) if (files[rel].includes(name)) problems.push(rel + ": names " + name);
+    if (!TOOL_FILES.includes(rel) && files[rel].includes("toolPost")) problems.push(rel + ": names toolPost");
+    if (rel !== TOOL_SERVICE && rel !== TOOL_PAGE) for (const name of TOOL_STARTS) if (files[rel].includes(name)) problems.push(rel + ": names " + name);
+  }
+  const svc = files[TOOL_SERVICE];
+  if (svc === undefined) return problems.concat([TOOL_SERVICE + ": missing"]);
+  const left = svc.replace(TOOL_CALL, "");
+  if (HARD_ANY.test(svc)) problems.push(TOOL_SERVICE + ": a backtick or an escaped letter");
+  if (Array.from(svc.matchAll(TOOL_CALL)).map((m) => m[1]).join("|") !== TOOL_PATHS.join("|") || left.includes("toolPost")) problems.push(TOOL_SERVICE + ": toolPost is not exactly the four allowed calls");
+  if (/\b(?:post|settingsPost|practicePost|practiceGet|replayPost|replayGet|researchPost|askPost)\b/.test(svc)) problems.push(TOOL_SERVICE + ": the strategy service uses another sending method of the client");
+  for (const lit of TOOL_PATHS) if (namesTool(left, lit)) problems.push(TOOL_SERVICE + ": names " + lit + " other than as one of the four calls");
   return problems;
 }
 // Sound (stage 9b, part 3, calls P9 and P10), the same rules as tests/test_next_shell.py: in EVERY file under next/ (comments included, any letter case) no name of the browser's recording,
@@ -1626,7 +1720,7 @@ function postProblems(files) {
       }
     });
   }
-  return problems.concat(replayProblems(files), screenerProblems(files), healthProblems(files), settingsProblems(files), practiceProblems(files), researchProblems(files), askProblems(files), soundProblems(files), hardProblems(files));
+  return problems.concat(replayProblems(files), screenerProblems(files), healthProblems(files), settingsProblems(files), practiceProblems(files), researchProblems(files), askProblems(files), toolProblems(files), soundProblems(files), hardProblems(files));
 }
 function postLiterals(text) {
   const out = new Set(), re = /\bpost\("([^"\\]+)"/g; let m;
@@ -1895,7 +1989,7 @@ check("source scan: the screener route is named in the screener service alone, a
   assert.strictEqual(code.split(SCREENER_ROUTE).length - 1, 1); assert.strictEqual(code.match(new RegExp(SCREENER_CALL.source, "g")).length, 1);
   const api = files[API_CLIENT];
   assert.deepStrictEqual(apiListProblems(api).problems, []); assert.deepStrictEqual(POST_PATHS.map((l) => countOf(api, '"' + l + '"')), [1, 1, 1, 1, 1, 1]);
-  assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS"]);   // five frozen lists (the third is Settings', stage 9; the fourth is the practice account's, stage 9b; the fifth is the recommendations list's, stage 9b part 2), no sixth
+  assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS", "TOOL_POSTS"]);   // five frozen lists (the third is Settings', stage 9; the fourth is the practice account's, stage 9b; the fifth is the recommendations list's, stage 9b part 2), no sixth
   assert.ok(!/screener/i.test(api), "the Api client names no screener address");
 });
 // Round 2: every way the review found to send from the Screener with the page's own words in pieces (the same list as _BYPASS_PAGE and _BYPASS_SERVICE in tests/test_next_shell.py).
@@ -2131,7 +2225,7 @@ check("source scan: the health service is four gets and nothing else, and no hea
   assert.deepStrictEqual((code.match(new RegExp(HEALTH_CALL.source, "g")) || []).map((s) => HEALTH_CALL.exec(s)[1]).sort(), HEALTH_PATHS.slice().sort());
   assert.strictEqual((code.match(/\bApi\s*\./g) || []).length, 4); assert.deepStrictEqual(code.match(/"(\/api\/[^"]*)"/g).map((s) => s.slice(1, -1)), HEALTH_PATHS);
   const api = files[API_CLIENT];
-  assert.deepStrictEqual(apiListProblems(api).problems, []); assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS"]);
+  assert.deepStrictEqual(apiListProblems(api).problems, []); assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS", "TOOL_POSTS"]);
   assert.ok(!/health/i.test(api.replace(/\/\/ /g, "")), "the Api client names no health address");
   assert.deepStrictEqual(Object.keys(files).filter((k) => HEALTH_PAGE.test(k) && files[k].includes("/api/")), []);
 });
@@ -2190,7 +2284,7 @@ check("shell: the brand reads Trading / Workstation, the tab title says Trading,
 });
 check("shell: every destination has an inline icon that is hidden from assistive tech, and the label and current page stay", () => {
   const h = A.navHtml("deals", {});
-  for (const d of A.DESTINATIONS) assert.ok(new RegExp('href="#' + d.id + '"[^>]*>(<svg class="icon"[^>]*aria-hidden="true"[^>]*>.*?</svg>)<span class="nav-label">' + d.label + "</span>").test(h), d.id);
+  for (const d of A.DESTINATIONS) assert.ok(new RegExp('href="#' + d.id + '"[^>]*>(<svg class="icon"[^>]*aria-hidden="true"[^>]*>.*?</svg>)<span class="nav-label">' + (d.bar || d.label) + "</span>").test(h), d.id);
   assert.ok(/aria-current="page"[^>]*><svg/.test(h)); assert.strictEqual((h.match(/<svg/g) || []).length, 8); assert.ok(!/<img|<i |font-face|src=|url\(/i.test(h));
 });
 check("shell: the header says NSE open or closed only when the engine says so, with a dot and the word, and the IST day", () => {
@@ -2485,8 +2579,8 @@ check("source scan: the practice sends are exactly the nine, and only the Api cl
   assert.deepStrictEqual(apiListProblems(api).problems, []); assert.deepStrictEqual(POST_PATHS.map((l) => countOf(api, '"' + l + '"')), [1, 1, 1, 1, 1, 1]);   // the six-path list is as it was
   assert.deepStrictEqual(quoted(Array.from(api.matchAll(SETTINGS_LIST))[0][1]), SETTINGS_PATHS); assert.deepStrictEqual(quoted(Array.from(api.matchAll(REPLAY_DEF))[0][1]), REPLAY_WORDS);   // and so are the other two
   // the complete set of sending lists of the client, and of what each may hold
-  assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS"]);
-  const every = Array.from(new Set(POST_PATHS.concat(SETTINGS_PATHS, PRACTICE_PATHS, RESEARCH_PATHS, ASK_PATHS))).sort(); assert.strictEqual(every.length, 24);   // (21 until part 2 added the two of the recommendations list; 23 until part 3 added the question route)
+  assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS", "TOOL_POSTS"]);
+  const every = Array.from(new Set(POST_PATHS.concat(SETTINGS_PATHS, PRACTICE_PATHS, RESEARCH_PATHS, ASK_PATHS, TOOL_PATHS))).sort(); assert.strictEqual(every.length, 28);   // (21 until part 2 added the two of the recommendations list; 23 until part 3 added the question route)
   const apiCode = api.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");   // (the comments explain the "/api/" rule in words)
   assert.deepStrictEqual(Array.from(new Set((apiCode.match(/"(\/api\/[^"]*)"/g) || []).map((x) => x.slice(1, -1)))).sort(), every);
   // the prefix: one constant, written once, used on two lines; the text /demo in no other file
@@ -2672,7 +2766,7 @@ check("source scan: the ask send under next/ is exactly the one, only the Api cl
   assert.deepStrictEqual(quoted(found[0][1]), ASK_PATHS); assert.deepStrictEqual(ASK_PATHS, ["/api/ask"]); assert.strictEqual(ASK_URLS[0], ASK_PATHS[0]);   // the list the scan pins is the address the behaviour checks see
   assert.strictEqual(countOf(api, '"/api/ask"'), 1); assert.strictEqual(countOf(api, "/api/ask"), 1, "the path once, in the list, and nowhere else (comments included)");
   assert.ok(!ASK_PATHS.some((p) => POST_PATHS.concat(SETTINGS_PATHS, PRACTICE_PATHS, RESEARCH_PATHS).includes(p)), "no path is shared with another list");
-  assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS"], "six frozen lists, in order");
+  assert.deepStrictEqual(Array.from(api.matchAll(/var ([A-Z_]+) = Object\.freeze\(\[/g)).map((m) => m[1]), ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS", "TOOL_POSTS"], "seven frozen lists, in order");
   assert.strictEqual(countOf(api, ASK_POST_DEF), 1); assert.strictEqual(countOf(api, ASK_POST_EXPORT), 1); assert.deepStrictEqual(ASK_GUARDS.map((g) => countOf(api, g)), [1, 1, 1, 1]);
   assert.ok(!ASK_GUARDS[3].includes("path") && !ASK_GUARDS[2].includes("path"), "neither the method nor its body builder takes or names an address");
   assert.strictEqual(countOf(api, "ASK_POSTS[0]"), 2); assert.strictEqual(countOf(api, "ASK_POSTS"), 3);

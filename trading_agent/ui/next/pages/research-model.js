@@ -26,7 +26,7 @@
   var Perm = isNode ? require("./permission.js") : window.IDEV.Permission;
 
   var NA = F.NA, ERROR_TEXT = "Could not load this. Try again.";
-  var DISMISSED_NOTE = "Dismiss and restore stay on the current dashboard for now.";
+  var DISMISSED_NOTE = "Dismiss and restore could not be loaded on this page.";
   var DEALS_NOTE = "Inputs to research, not recommendations.";
   var MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var MAX_DEALS = 8, LONG_WHY = 600;

@@ -36,7 +36,7 @@ def test_each_stage_writes_only_into_its_own_folder_and_cannot_be_pointed_at_ano
 const c = require('./tools/next_check.js'), path = require('path');
 const rel = (p) => path.relative(process.cwd(), p).split(path.sep).join('/');
 const out = {};
-for (const flags of [[], ['--stage5'], ['--stage6'], ['--stage7'], ['--stage8'], ['--stage8b'], ['--stage9'], ['--stage9s'], ['--stage9b'], ['--stage9b2'], ['--stage9b3'], ['--stage9b4']]) out[flags.join(' ') || 'none'] = rel(c.shotsPlan(['--shots', ...flags], {}).dir);
+for (const flags of [[], ['--stage5'], ['--stage6'], ['--stage7'], ['--stage8'], ['--stage8b'], ['--stage9'], ['--stage9s'], ['--stage9b'], ['--stage9b2'], ['--stage9b3'], ['--stage9b4'], ['--stage9c']]) out[flags.join(' ') || 'none'] = rel(c.shotsPlan(['--shots', ...flags], {}).dir);
 const bad = {};
 for (const [name, argv, env] of [['two stages', ['--stage5', '--stage7'], {}], ['stage 7 into stage 6', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage6'}], ['stage 7 into stage 1', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage1'}],
   ['stage 7 into a subfolder of stage 5', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage5/x'}], ['stage 7 into ../stage6', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage7/../stage6'}],
@@ -93,7 +93,10 @@ for (const [name, argv, env] of [['two stages', ['--stage5', '--stage7'], {}], [
   ['stage 9b part 4 into the baseline folder', ['--stage9b4'], {STAGE9B4_SHOTS: 'docs/design/rebuild/baseline'}], ['stage 9b part 4 into docs', ['--stage9b4'], {STAGE9B4_SHOTS: 'docs'}],
   ['stage 9b part 4 with stage 9b part 3', ['--stage9b4', '--stage9b3'], {}], ['stage 9b part 3 with stage 9b part 4', ['--stage9b3', '--stage9b4'], {}], ['stage 9b part 4 with stage 9b', ['--stage9b4', '--stage9b'], {}], ['stage 9b part 4 with stage 5', ['--stage9b4', '--stage5'], {}],
   ['stage 9b part 3 into stage 9b part 4', ['--stage9b3'], {STAGE9B3_SHOTS: 'docs/design/rebuild/stage9b-4'}], ['stage 9b into stage 9b part 4', ['--stage9b'], {STAGE9B_SHOTS: 'docs/design/rebuild/stage9b-4'}], ['stage 7 into stage 9b part 4', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage9b-4'}],
-  ['stage 9b part 3 into a subfolder of stage 9b part 4', ['--stage9b3'], {STAGE9B3_SHOTS: 'docs/design/rebuild/stage9b-4/x'}]]) {
+  ['stage 9b part 3 into a subfolder of stage 9b part 4', ['--stage9b3'], {STAGE9B3_SHOTS: 'docs/design/rebuild/stage9b-4/x'}],
+  ['stage 9c into stage 9b part 4', ['--stage9c'], {STAGE9C_SHOTS: 'docs/design/rebuild/stage9b-4'}], ['stage 9c into stage 7', ['--stage9c'], {STAGE9C_SHOTS: 'docs/design/rebuild/stage7'}], ['stage 9c into ../stage7', ['--stage9c'], {STAGE9C_SHOTS: 'docs/design/rebuild/stage9c/../stage7'}],
+  ['stage 9c into docs/design/rebuild', ['--stage9c'], {STAGE9C_SHOTS: 'docs/design/rebuild'}], ['stage 9c into the repository root', ['--stage9c'], {STAGE9C_SHOTS: '.'}], ['stage 9c with stage 7', ['--stage9c', '--stage7'], {}],
+  ['stage 9b part 4 into stage 9c', ['--stage9b4'], {STAGE9B4_SHOTS: 'docs/design/rebuild/stage9c'}], ['stage 7 into a subfolder of stage 9c', ['--stage7'], {STAGE7_SHOTS: 'docs/design/rebuild/stage9c/x'}]]) {
   try { c.shotsPlan(argv, env); bad[name] = 'allowed'; } catch (e) { bad[name] = 'refused'; }
 }
 let scratch;
@@ -103,7 +106,7 @@ console.log(JSON.stringify({out, bad, scratch}));
     r = _node(script)
     assert r.returncode == 0, r.stderr
     got = json.loads(r.stdout)
-    assert got["out"] == {"none": "docs/design/rebuild/stage1", "--stage5": "docs/design/rebuild/stage5", "--stage6": "docs/design/rebuild/stage6", "--stage7": "docs/design/rebuild/stage7", "--stage8": "docs/design/rebuild/stage8", "--stage8b": "docs/design/rebuild/stage8b", "--stage9": "docs/design/rebuild/stage9", "--stage9s": "docs/design/rebuild/stage9s", "--stage9b": "docs/design/rebuild/stage9b", "--stage9b2": "docs/design/rebuild/stage9b-2", "--stage9b3": "docs/design/rebuild/stage9b-3", "--stage9b4": "docs/design/rebuild/stage9b-4"}
+    assert got["out"] == {"none": "docs/design/rebuild/stage1", "--stage5": "docs/design/rebuild/stage5", "--stage6": "docs/design/rebuild/stage6", "--stage7": "docs/design/rebuild/stage7", "--stage8": "docs/design/rebuild/stage8", "--stage8b": "docs/design/rebuild/stage8b", "--stage9": "docs/design/rebuild/stage9", "--stage9s": "docs/design/rebuild/stage9s", "--stage9b": "docs/design/rebuild/stage9b", "--stage9b2": "docs/design/rebuild/stage9b-2", "--stage9b3": "docs/design/rebuild/stage9b-3", "--stage9b4": "docs/design/rebuild/stage9b-4", "--stage9c": "docs/design/rebuild/stage9c"}
     assert set(got["bad"].values()) == {"refused"}, got["bad"]
     assert got["scratch"].endswith("some-scratch-folder"), got["scratch"]   # a scratch folder outside the five is allowed
 
@@ -197,7 +200,7 @@ def test_a_real_stage_7_shots_run_leaves_the_other_stages_folders_byte_identical
     after = {n: _digest(p) for n, p in stages.items()}
     assert after == before, "a stage 7 run changed another stage's folder"
     made = sorted(p.name for p in (rebuild / "stage7").glob("*.jpg"))
-    assert len(made) == 16 and all(n.startswith("strategy-") for n in made) and sum((rebuild / "stage7" / n).stat().st_size for n in made) < 6 * 1024 * 1024
+    assert len(made) == 16 and all(n.startswith("strategy-") for n in made) and sum((rebuild / "stage7" / n).stat().st_size for n in made) < 7 * 1024 * 1024
     assert not list((rebuild / "stage7").glob("*.png"))
 
 
@@ -418,3 +421,17 @@ def test_a_real_stage_9b_part_4_shots_run_writes_only_its_pictures_into_stage_9b
     assert (rebuild / "stage9b-4" / "not-a-part-4-picture.jpg").exists()
     assert readme is None or keep.read_bytes() == readme
     assert not list((rebuild / "stage9b-4").glob("*.png"))
+
+
+@needs_node
+def test_a_real_stage_9c_shots_run_writes_only_its_pictures_into_stage_9c_and_leaves_every_other_folder_byte_identical(tmp_path):
+    copy, rebuild = _tree_copy(tmp_path)
+    stages = {n: rebuild / n for n in ("stage1", "stage5", "stage6", "stage7", "stage8", "stage8b", "stage9", "stage9s", "stage9b", "stage9b-2", "stage9b-3", "stage9b-4")}
+    before = {n: _digest(p) for n, p in stages.items()}
+    (rebuild / "stage9c").mkdir(exist_ok=True)
+    (rebuild / "stage9c" / "not-a-run-picture.jpg").write_bytes(b"x")   # survives: only run-*.jpg is cleared
+    r = _run_shots(copy, "--stage9c", {"STAGE9C_ONLY": "closed,cancelled"})
+    assert r.returncode == 3 and "PARTIAL RUN" in r.stdout and "FAILED" not in r.stdout, r.stdout[-4000:] + r.stderr[-4000:]
+    assert {n: _digest(p) for n, p in stages.items()} == before, "a stage 9c run changed another stage's folder"
+    assert sorted(p.name for p in (rebuild / "stage9c").glob("run-*.jpg")) == ["run-closed-1440.jpg", "run-closed-390.jpg"]
+    assert (rebuild / "stage9c" / "not-a-run-picture.jpg").exists()

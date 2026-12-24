@@ -856,14 +856,14 @@ check("portfolio model: the stop column is the engine's own protection field, th
 });
 check("portfolio model: the stop-losses setting is read-only and says where to change it", () => {
   const line = (f) => { const r = pfLive(); f(r.state.data); return pfm(r).stopSetting; };
-  const on = line(() => {}); assert.strictEqual(on.on, true); assert.ok(on.line.endsWith("Change this in Settings on the current dashboard."), on.line); assert.ok(/are on/.test(on.line));
-  const idle = line((s) => { s.connections.groww_gtt_active = false; }); assert.strictEqual(idle.on, true); assert.ok(/switched on but not active/.test(idle.line)); assert.ok(idle.line.endsWith("Change this in Settings on the current dashboard."));
+  const on = line(() => {}); assert.strictEqual(on.on, true); assert.ok(on.line.endsWith("Change this on the Settings page."), on.line); assert.ok(/are on/.test(on.line));
+  const idle = line((s) => { s.connections.groww_gtt_active = false; }); assert.strictEqual(idle.on, true); assert.ok(/switched on but not active/.test(idle.line)); assert.ok(idle.line.endsWith("Change this on the Settings page."));
   const off = line((s) => { s.settings.groww_gtt_stops = false; }); assert.strictEqual(off.on, false); assert.ok(/are off/.test(off.line));
-  for (const bad of [undefined, null, "true", 1]) { const x = line((s) => { s.settings.groww_gtt_stops = bad; }); assert.strictEqual(x.on, null, String(bad)); assert.ok(/could not be read/.test(x.line)); assert.ok(x.line.endsWith("Change this in Settings on the current dashboard.")); }
-  const miss = pfLive(); miss.state = {ok: false, status: 500, message: "x"}; assert.strictEqual(pfm(miss).stopSetting.on, null); assert.ok(pfm(miss).stopSetting.line.endsWith("Change this in Settings on the current dashboard."));
+  for (const bad of [undefined, null, "true", 1]) { const x = line((s) => { s.settings.groww_gtt_stops = bad; }); assert.strictEqual(x.on, null, String(bad)); assert.ok(/could not be read/.test(x.line)); assert.ok(x.line.endsWith("Change this on the Settings page.")); }
+  const miss = pfLive(); miss.state = {ok: false, status: 500, message: "x"}; assert.strictEqual(pfm(miss).stopSetting.on, null); assert.ok(pfm(miss).stopSetting.line.endsWith("Change this on the Settings page."));
 });
 check("portfolio model: the stop-losses card never says a stop is kept when holdings are not linked or could not be read", () => {
-  const SW = "Change this in Settings on the current dashboard.";
+  const SW = "Change this on the Settings page.";
   const kept = /is kept for each live holding/;
   const nl = pfLive(); nl.holdings.data = {linked: false}; const a = pfm(nl).stopSetting;
   assert.strictEqual(a.on, true); assert.strictEqual(a.line, "Stop-losses at Groww are switched on, but Groww is not linked, so none can be kept there. " + SW); assert.ok(!kept.test(a.line));
@@ -1041,7 +1041,7 @@ check("portfolio page: first paint is loading, then every section settles with t
 });
 check("portfolio page: the stop-losses card counts the engine's own field, reads the setting and offers no control to change it", async () => {
   const r = pfRig(); await r.page.render(r.root); await settle(); const h = r.root.html("pf-stops");
-  assert.ok(h.includes("3 protected · 2 without a stop-loss") && h.includes("Change this in Settings on the current dashboard.") && !/<button|<input|<select|<form/.test(h), h);
+  assert.ok(h.includes("3 protected · 2 without a stop-loss") && h.includes("Change this on the Settings page.") && !/<button|<input|<select|<form/.test(h), h);
   r.page.leave();
   const s = pfRig("portfolio-saved"); await s.page.render(s.root); await settle(); const sh = s.root.html("pf-stops");
   assert.ok(!/\d+ protected/.test(sh) && /not known for saved figures/.test(sh)); assert.ok(!/Protected/.test(s.root.html("pf-holdings")) && !/₹0\b/.test(s.root.html("pf-tiles")));

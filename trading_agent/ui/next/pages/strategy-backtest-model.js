@@ -17,7 +17,7 @@
   var SM = isNode ? require("./strategy-model.js") : window.IDEV.StrategyModel;
 
   var NA = F.NA, ERROR_TEXT = "Could not load this. Try again.";
-  var EMPTY = "No portfolio backtest has been run since the dashboard last started. Run one from the Research tab on the current dashboard.";
+  var EMPTY = "No portfolio backtest has been run since the dashboard last started. Open “Run it” to start one.";
   var EMPTY_LUCK = "No portfolio backtest has been run since the dashboard last started, so there are no luck checks to show.";
   var NOT_SERVED = "The leakage test, the sealed holdout and the overfitting check run from the server's command line. Their results are not sent to the dashboard.";
   var NO_RUN = "The luck checks did not run for this result.";
@@ -63,6 +63,14 @@
     var label = useFund ? (fund || "The index fund") + " index fund" : /^NIFTYBEES/.test(bench) ? bench + " (NIFTY 50 with dividends)" : bench;
     var pts = points(f.dates, f.strategy);
     var chart = pts.length ? {title: "Factor portfolio, after charges: value in rupees", points: pts, compare: points(f.dates, cmp), compareLabel: label} : null;
+    // every portfolio of the table the engine stores month by month is a line; one with only its totals is named under the chart
+    var lines = [], without = [];
+    [["Factor portfolio, after charges", "strategy"], [/^NIFTYBEES/.test(bench) ? "NIFTY 50 with dividends (" + bench + ")" : bench, "benchmark"], ["Equal weight of the members, no charges", "equal_weight"],
+      ["Index fund for this universe (" + (fund || NA) + ")", "index_fund"], ["NIFTY 50 price index, no dividends (" + (px || NA) + ")", "price_index"]].forEach(function (l) {
+      var p = Array.isArray(f[l[1]]) ? points(f.dates, f[l[1]]) : [];
+      if (p.length) lines.push({label: l[0], points: p}); else if (isObj(stats[l[1]])) without.push(l[0]);
+    });
+    if (chart && lines.length > 1) { chart.title = "The portfolios of the table: value in rupees"; chart.lines = lines; chart.without = without; }
     var facts = [
       {label: "Starting money", value: F.inr(f.capital)}, {label: "Charges paid", value: F.inr(f.costs_paid)}, {label: "Trades", value: count(f.trades)},
       {label: "Names held on average", value: isNum(f.avg_names_held) ? F.number(f.avg_names_held) : NA}, {label: "Months fully in cash", value: count(f.months_all_cash)},

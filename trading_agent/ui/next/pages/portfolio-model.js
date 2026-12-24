@@ -13,7 +13,7 @@
   var RP = isNode ? require("./range-pick.js") : window.IDEV.RangePick;
 
   var NA = F.NA, ERROR_TEXT = "Could not load this. Try again.";
-  var CHANGE_AT = " Change this in Settings on the current dashboard.";
+  var CHANGE_AT = " Change this on the Settings page.";
   var has = Object.prototype.hasOwnProperty;
 
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }

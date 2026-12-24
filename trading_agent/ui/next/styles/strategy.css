@@ -82,3 +82,25 @@ tr[data-row]:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 [data-section="sg-screen"] .sg-table th, [data-section="sg-screen"] .sg-table td { padding-left: 6px; padding-right: 6px; }
 [data-section="sg-screen"] .sg-table th[data-align="right"] { min-width: 56px; }
 [data-list="chosen-gaps"] { max-width: 460px; }
+/* the Run block of a tool (stage 9c): a closed fold under the section's heading, the choices in columns, and one line that says what happened to a run */
+.sg-run { margin: 0 0 8px; }
+.sg-run .sg-fold { margin: 0; border-top: 0; border-bottom: 1px solid var(--edge); }
+.sg-run .sg-fold[open] { padding-bottom: 12px; }
+.sg-run .sg-fold > summary { font-size: 12px; color: var(--accent); }
+.sg-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 10px 16px; align-items: start; }
+.sg-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sg-field[hidden] { display: none; }
+.sg-field label { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.sg-field select, .sg-field input[type="text"] { width: 100%; min-height: 44px; min-width: 0; box-sizing: border-box; padding: 0 10px; font: inherit; font-size: 14px; color: var(--text); background: var(--panel-2); border: 1px solid var(--edge-strong);
+  border-radius: var(--radius-sm); color-scheme: dark; }
+.sg-field select:focus-visible, .sg-field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sg-field[data-bad] select, .sg-field[data-bad] input { border-color: var(--loss); }
+.sg-field-note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.sg-field-note:empty { display: none; }
+.sg-field[data-bad] .sg-field-note { color: var(--loss); }
+.sg-field-tick label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; color: var(--text); cursor: pointer; }
+.sg-field-tick input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent); }
+.sg-run-note { margin: 8px 0 0; padding: 8px 10px; font-size: 13px; line-height: 1.4; border: 1px solid var(--tone, var(--edge)); border-radius: var(--radius); color: var(--tone, var(--text)); overflow-wrap: anywhere; }
+.sg-run-note[hidden] { display: none; }
+@media (min-width: 700px) { .sg-field-tick { padding-top: 20px; } }   /* in line with the boxes beside it, which have a label above */
+[data-all-mount] { margin-top: 12px; }

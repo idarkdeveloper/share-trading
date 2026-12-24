@@ -192,7 +192,7 @@ def test_the_shell_loads_the_api_client_and_the_gallery_in_order(shell_server):
     body = _get(shell_server, "/next")[2]
     order = ["components/format.js", "components/toast.js", "components/chart-panel.js", "services/service-util.js", "services/api-client.js", "services/portfolio-service.js",
              "services/market-service.js", "services/approvals-service.js", "services/deals-service.js", "services/research-service.js", "services/strategy-service.js", "services/replay-service.js", "services/screener-service.js", "services/health-service.js", "services/settings-service.js", "services/practice-service.js", "services/ask-service.js",
-             "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/practice-model.js", "pages/tools-model.js", "pages/ask-model.js", "pages/voice.js", "pages/ask-panel.js", "pages/palette.js", "pages/practice.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research-tools.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"]
+             "state/loader.js", "state/last-visit.js", "state/address.js", "app.js", "pages/permission.js", "pages/overview-model.js", "pages/overview.js", "pages/approvals-model.js", "pages/practice-model.js", "pages/tools-model.js", "pages/ask-model.js", "pages/voice.js", "pages/ask-panel.js", "pages/palette.js", "pages/practice.js", "pages/deals.js", "pages/research-model.js", "pages/stock-model.js", "pages/research-stock.js", "pages/research-tools.js", "pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy-run-model.js", "pages/strategy-run.js", "pages/strategy.js", "pages/replay-jobs.js", "pages/replay-model.js", "pages/replay-trial-model.js", "pages/replay-trial.js", "pages/replay.js", "pages/screener-model.js", "pages/screener-table.js", "pages/screener-drawer.js", "pages/screener.js", "pages/health-model.js", "pages/health-view.js", "pages/health.js", "pages/gallery.js"]
     pos = [body.index("/next/static/" + n) for n in order]
     assert pos == sorted(pos)
     for n in ("services/api-client.js", "pages/gallery.js"):
@@ -237,6 +237,11 @@ RESEARCH_FILES = ("services/api-client.js", RESEARCH_SERVICE)
 ASK_PATHS = ["/api/ask"]
 ASK_SERVICE = "services/ask-service.js"
 ASK_FILES = ("services/api-client.js",)
+# The research tools (stage 9c): the four sending addresses of the seventh frozen list, each the start of one research run. They stay banned; two files may write them: the Api client (once
+# each, in the list) and services/strategy-service.js (only as `Api.toolPost("<one of the four>", choices)`). Every rule about where and how is in the Tools section below.
+TOOL_PATHS = ["/api/screen", "/api/factor-backtest", "/api/signal-lab", "/api/backtest"]
+TOOL_SERVICE = "services/strategy-service.js"
+TOOL_FILES = ("services/api-client.js", TOOL_SERVICE)
 # Stage 7 (the Strategy lab is read-only): the four research POSTs, the jobs list and the integration run (last five in BANNED) are named nowhere either. "/api/screen" counts whatever
 # follows it unless that is a letter, digit, "_" or "-" (so "/api/screener" and "/api/screen-x" are other names). The paper accounts read
 # ("/api/paper-accounts") is allowed in strategy-service.js and is the only new route.
@@ -251,9 +256,10 @@ def _banned_in(text, rel=""):
     practice = rel in PRACTICE_FILES   # (what those two files may hold of the nine is checked by the Practice section, on the text left once the list or the exact calls are taken out)
     out = [b for b in BANNED if b in text and not (rel in SETTINGS_FILES and b in SETTINGS_PATHS) and not (practice and b in PRACTICE_BANNED)
            and not (rel in RESEARCH_FILES and b in RESEARCH_PATHS)   # (what those two files may hold of the two is checked by the Research section)
+           and not (rel in TOOL_FILES and b in TOOL_PATHS)           # (what those two files may hold of the four is checked by the Tools section)
            and not (rel in ASK_FILES and b in ASK_PATHS)]            # (what the client may hold of the one is checked by the Ask section)
     out += [name for name, rule in (("/api/order", BANNED_ORDER), ("/api/close", BANNED_CLOSE), ("/api/stop", BANNED_STOP)) if not practice and rule.search(text)]
-    out += ["/api/screen"] if BANNED_SCREEN.search(text) else []
+    out += ["/api/screen"] if rel not in TOOL_FILES and BANNED_SCREEN.search(text) else []
     if any(BANNED_JOIN.search(line) for line in text.split("\n") if not line.strip().startswith("//")):
         out.append("a route built from pieces")
     return out
@@ -279,6 +285,20 @@ PRACTICE_GUARDS = ['function okPracticePost(p) { return typeof p === "string" &&
 PRACTICE_SENDS = ['return sendChecked(PRACTICE_BASE + path, {method: "POST", ', 'return sendChecked(PRACTICE_BASE + path, {method: "GET", ']   # the two lines that may use the prefix
 RESEARCH_LIST = re.compile(r"var RESEARCH_POSTS = Object\.freeze\(\[([^\]]*)\]\);")
 ASK_LIST = re.compile(r"var ASK_POSTS = Object\.freeze\(\[([^\]]*)\]\);")
+TOOL_LIST = re.compile(r"var TOOL_POSTS = Object\.freeze\(\[([^\]]*)\]\);")
+TOOL_POST_DEF, TOOL_POST_EXPORT = "toolPost: function (path, body) {", "toolPost: base.toolPost"
+# the list check, the four tools' fields with their limits, the body builder and the method's whole body: each written once, exactly so
+TOOL_GUARDS = ['function okToolPost(p) { return typeof p === "string" && TOOL_POSTS.indexOf(p) >= 0; }',
+               'function wholeIn(v, lo, hi) { return typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi; }',
+               'var TOOL_LISTS = ["NIFTY50", "NIFTY100", "NIFTY200", "NIFTY500", "NIFTYMIDCAP150", "NIFTYSMALLCAP250"];',
+               'top: function (v) { return wholeIn(v, 5, 100); }', 'top: function (v) { return wholeIn(v, 3, 50); }', 'days: function (v) { return wholeIn(v, 30, 1500); }',
+               'return [2, 4, 5, 9].indexOf(v) >= 0;', 'return [3, 5, 9].indexOf(v) >= 0;', 'return typeof v === "number" && isFinite(v) && v >= 0 && v <= 500;',
+               'function toolBody(path, b) {\n    if (!plainBody(b)) return null;\n    var fields = TOOL_FIELDS[TOOL_POSTS.indexOf(path)], names = Object.keys(fields), out = {};\n'
+               '    if (Reflect.ownKeys(b).length !== names.length) return null;\n    for (var i = 0; i < names.length; i++) {\n      if (!Object.prototype.hasOwnProperty.call(b, names[i])) return null;\n'
+               '      var v = b[names[i]];\n      if (!fields[names[i]](v)) return null;\n      out[names[i]] = v;\n    }\n    return JSON.stringify(out);\n  }',
+               'toolPost: function (path, body) {\n        if (!okToolPost(path) || !okPath(path)) return Promise.reject({status: 0, message: REFUSED, notSent: true});\n'
+               '        var text = toolBody(path, body);\n        if (text === null) return Promise.reject({status: 0, message: TOOL_REFUSED, notSent: true});\n'
+               '        return sendChecked(path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: text});\n      },']
 ASK_POST_DEF, ASK_POST_EXPORT = "askPost: function (text, ticker, practice) {", "askPost: base.askPost"
 # the third and last line that may use the practice prefix (the other two are PRACTICE_SENDS), and the Live one beside it: the only two uses of the Ask list
 ASK_PRACTICE_SEND = 'if (practice === true) return sendChecked(PRACTICE_BASE + ASK_POSTS[0], {method: "POST", '
@@ -304,6 +324,11 @@ RESEARCH_GUARDS = ['function okResearchPost(p) { return typeof p === "string" &&
                    '        return sendChecked(path, {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({index: index})});\n      },']
 
 
+def _no_ask_or_tools(text):
+    """The client's text without the sixth and the seventh list (the other lists are taken out by the caller)."""
+    return TOOL_LIST.sub("", ASK_LIST.sub("", text))
+
+
 def _api_list_problems(text):
     """Returns (problems, rest): rest is the file text with the six-path list and the settings list taken out, which is what the other rules then read."""
     found = POST_LIST.findall(text)
@@ -315,7 +340,7 @@ def _api_list_problems(text):
     elif sorted(re.findall(r'"([^"]+)"', body)) != sorted(POST_PATHS):
         problems.append(f"{API_CLIENT}: the POST_PATHS list is not exactly the six allowed paths: {body.strip()}")
     problems += [f"{API_CLIENT}: names {lit} outside the POST_PATHS list" for lit in POST_PATHS if lit in rest]
-    return problems + _settings_list_problems(text) + _practice_list_problems(text) + _research_list_problems(text) + _ask_list_problems(text), ASK_LIST.sub("", RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", rest))))
+    return problems + _settings_list_problems(text) + _practice_list_problems(text) + _research_list_problems(text) + _ask_list_problems(text) + _tool_list_problems(text), _no_ask_or_tools(RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", rest))))
 
 
 def _settings_list_problems(api):
@@ -328,7 +353,7 @@ def _settings_list_problems(api):
         problems.append(f"{API_CLIENT}: the SETTINGS_POSTS list holds something other than plain string literals")
     elif sorted(re.findall(r'"([^"]+)"', found[0])) != sorted(SETTINGS_PATHS) or len(re.findall(r'"([^"]+)"', found[0])) != 7:
         problems.append(f"{API_CLIENT}: the SETTINGS_POSTS list is not exactly the seven allowed paths: {found[0].strip()}")
-    rest = ASK_LIST.sub("", RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api)))))   # (the reset address is in the practice list too: the two lists share that one path)
+    rest = _no_ask_or_tools(RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api)))))   # (the reset address is in the practice list too: the two lists share that one path)
     for line in rest.split("\n"):
         if line.strip().startswith("//"):
             continue
@@ -353,7 +378,7 @@ def _practice_list_problems(api):
         problems.append(f"{API_CLIENT}: the PRACTICE_POSTS list holds something other than plain string literals")
     elif sorted(re.findall(r'"([^"]+)"', found[0])) != sorted(PRACTICE_PATHS) or len(re.findall(r'"([^"]+)"', found[0])) != 9:
         problems.append(f"{API_CLIENT}: the PRACTICE_POSTS list is not exactly the nine allowed paths: {found[0].strip()}")
-    rest = ASK_LIST.sub("", RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api)))))
+    rest = _no_ask_or_tools(RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api)))))
     code = [(n, line) for n, line in enumerate(rest.split("\n"), 1) if not line.strip().startswith("//")]
     for n, line in code:
         problems += [f"{API_CLIENT}: PRACTICE_POSTS used other than as .indexOf(" for m in re.finditer("PRACTICE_POSTS", line) if not line[m.end():].startswith(".indexOf(")]
@@ -392,7 +417,7 @@ def _research_list_problems(api):
         problems.append(f"{API_CLIENT}: the RESEARCH_POSTS list holds something other than plain string literals")
     elif re.findall(r'"([^"]+)"', found[0]) != RESEARCH_PATHS:
         problems.append(f"{API_CLIENT}: the RESEARCH_POSTS list is not exactly the two allowed paths: {found[0].strip()}")
-    rest = ASK_LIST.sub("", RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api)))))
+    rest = _no_ask_or_tools(RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api)))))
     code = [(n, line) for n, line in enumerate(rest.split("\n"), 1) if not line.strip().startswith("//")]
     for n, line in code:
         problems += [f"{API_CLIENT}: RESEARCH_POSTS used other than as .indexOf(" for m in re.finditer("RESEARCH_POSTS", line) if not line[m.end():].startswith(".indexOf(")]
@@ -419,7 +444,7 @@ def _ask_list_problems(api):
         problems.append(f"{API_CLIENT}: the ASK_POSTS list holds something other than plain string literals")
     elif re.findall(r'"([^"]+)"', found[0]) != ASK_PATHS:
         problems.append(f"{API_CLIENT}: the ASK_POSTS list is not exactly the one allowed path: {found[0].strip()}")
-    rest = ASK_LIST.sub("", RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api)))))
+    rest = _no_ask_or_tools(RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api)))))
     code = [(n, line) for n, line in enumerate(rest.split("\n"), 1) if not line.strip().startswith("//")]
     for n, line in code:
         problems += [f"{API_CLIENT}: ASK_POSTS used other than as its first entry on a sending line of askPost" for m in re.finditer("ASK_POSTS", line)
@@ -436,6 +461,32 @@ def _ask_list_problems(api):
     return problems
 
 
+def _tool_list_problems(api):
+    """The seventh list: one frozen `TOOL_POSTS` of exactly the four paths, written once, used only as `.indexOf(`, and the four written nowhere else in the file; the method defined once and
+    exported once; the limits, the body builder and the method's whole body each written once, exactly as in TOOL_GUARDS (so it sends the path as it is, with a body it wrote itself)."""
+    found = TOOL_LIST.findall(api)
+    if len(found) != 1 or api.count("var TOOL_POSTS") != 1:
+        return [f"{API_CLIENT}: needs exactly one `var TOOL_POSTS = Object.freeze([...]);` (found {len(found)})"]
+    problems = []
+    if not LIST_BODY.fullmatch(found[0]):
+        problems.append(f"{API_CLIENT}: the TOOL_POSTS list holds something other than plain string literals")
+    elif re.findall(r'"([^"]+)"', found[0]) != TOOL_PATHS:
+        problems.append(f"{API_CLIENT}: the TOOL_POSTS list is not exactly the four allowed paths: {found[0].strip()}")
+    rest = _no_ask_or_tools(RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", api)))))
+    code = [(n, line) for n, line in enumerate(rest.split("\n"), 1) if not line.strip().startswith("//")]
+    for n, line in code:
+        problems += [f"{API_CLIENT}: TOOL_POSTS used other than as .indexOf(" for m in re.finditer("TOOL_POSTS", line) if not line[m.end():].startswith(".indexOf(")]
+        if "toolPost" in line.replace(TOOL_POST_DEF, "").replace(TOOL_POST_EXPORT, ""):   # the method is defined once and exported once, and held in no variable
+            problems.append(f"{API_CLIENT}:{n}: toolPost is used other than as its definition and its export")
+    problems += [f"{API_CLIENT}: names {lit} outside the TOOL_POSTS list" for lit in TOOL_PATHS if re.search(re.escape(lit) + r"(?![A-Za-z0-9_\-])", rest)]   # (comments included)
+    text = "\n".join(line for _, line in code)
+    if text.count(TOOL_POST_DEF) != 1 or text.count(TOOL_POST_EXPORT) != 1:
+        problems.append(f"{API_CLIENT}: toolPost must be defined once and exported once")
+    if [text.count(guard) for guard in TOOL_GUARDS] != [1] * len(TOOL_GUARDS) or text.count("TOOL_POSTS") != 2 or text.count("okToolPost") != 2 or text.count("toolBody") != 2 or text.count("TOOL_FIELDS") != 2:
+        problems.append(f"{API_CLIENT}: toolPost must check its path against the list and write its own body from checked values before it sends, exactly as written")
+    return problems
+
+
 def _scan_text(rel, text):
     """The text the generic rules read for a file: api-client.js without its four path lists, the settings service without its seven calls, the practice service without its exact calls,
     the research service without its two."""
@@ -445,7 +496,7 @@ def _scan_text(rel, text):
         return PRACTICE_CALL.sub("", text)
     if rel == RESEARCH_SERVICE:
         return RESEARCH_CALL.sub("", text)
-    return ASK_LIST.sub("", RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", text))))) if rel == API_CLIENT else text
+    return _no_ask_or_tools(RESEARCH_LIST.sub("", PRACTICE_LIST.sub("", SETTINGS_LIST.sub("", POST_LIST.sub("", text))))) if rel == API_CLIENT else text
 APPROVALS_ROOT = "/api/approvals/"
 ALLOWED_CALL = re.compile(r'post\("(' + "|".join(re.escape(x) for x in sorted(APPROVAL_LITERALS)) + r')"\s*[,)]')
 WRAPPER_KEY = "post: function (path, body)"
@@ -890,7 +941,7 @@ ASK_CALL = "Api.askPost(text, ticker, practice)"
 ASK_CALL_LINE = "ask: function (text, ticker, practice) { return Api.askPost(text, ticker, practice); },"
 ASK_CLIENT_LINE = "var Api = own ? client.create({timeoutMs: ASK_TIMEOUT_MS}) : client;"
 ASK_CLIENT_NAMES = ("ASK_POSTS", "askBody")
-ASK_OTHER_SENDS = re.compile(r"\b(?:post|settingsPost|practicePost|practiceGet|replayPost|replayGet|researchPost)\b")
+ASK_OTHER_SENDS = re.compile(r"\b(?:post|toolPost|settingsPost|practicePost|practiceGet|replayPost|replayGet|researchPost)\b")
 NEWS_TODAY = "/api/news/today"
 ASK_CASES = json.loads((Path(__file__).parent / "ask_scan_cases.json").read_text(encoding="utf-8"))   # [name, target, one line added, the rule it must fail on (null: it must pass)]; the Node harness reads the same file
 
@@ -919,6 +970,51 @@ def _ask_problems(files):
             problems.append(f"{ASK_SERVICE}:{n}: Api is set other than on its one line")
     if svc.count("askPost") != 1 or svc.count(ASK_CALL_LINE) != 1 or svc.count(ASK_CLIENT_LINE) != 1:
         problems.append(f"{ASK_SERVICE}: needs exactly one Api.askPost(text, ticker, practice), in its one line, on the shell's own client")
+    return problems
+
+
+# The research tools (stage 9c): the seventh frozen list of sending addresses. The Api client holds `var TOOL_POSTS = Object.freeze([...]);` with exactly the four paths of TOOL_PATHS (rules:
+# _tool_list_problems above). Under next/, comments included:
+#  - the client's own names of it are written in no file but the Api client; `toolPost` in no file but the client and services/strategy-service.js;
+#  - the four paths are written in no file but those two (rule: _banned_in), and in the service only as `Api.toolPost("<one of the four>", choices)`, each exactly once, and the service
+#    uses no other sending method; no line of it holds a backtick or an escaped letter;
+#  - the four service calls that start a run are named by pages/strategy-run.js alone.
+# The other six lists are untouched, and no path is shared with any of them.
+TOOL_CALL = re.compile(r'Api\.toolPost\("(' + "|".join(re.escape(x) for x in TOOL_PATHS) + r')", choices\)')
+TOOL_CLIENT_NAMES = ("TOOL_POSTS", "TOOL_FIELDS", "TOOL_LISTS", "okToolPost", "toolBody")
+TOOL_STARTS = ("runScreen", "runFactorBacktest", "runSignalLab", "runDeals")
+TOOL_PAGE = "pages/strategy-run.js"
+TOOL_OTHER_SENDS = re.compile(r"\b(?:post|settingsPost|practicePost|practiceGet|replayPost|replayGet|researchPost|askPost)\b")
+
+
+def _tool_problems(files):
+    problems = []
+    for rel in sorted(files):
+        text = files[rel]
+        if rel != API_CLIENT:
+            problems += [f"{rel}: names {name}" for name in TOOL_CLIENT_NAMES if name in text]
+        if rel not in TOOL_FILES:
+            problems += [f"{rel}: names toolPost"] if "toolPost" in text else []
+        if rel not in (TOOL_SERVICE, TOOL_PAGE):
+            problems += [f"{rel}: names {name}" for name in TOOL_STARTS if name in text]
+    svc = files.get(TOOL_SERVICE)
+    if svc is None:
+        return problems + [f"{TOOL_SERVICE}: missing"]
+    seen = []
+    for n, line in enumerate(svc.split("\n"), 1):   # (every line, comment lines included)
+        problems += [f"{TOOL_SERVICE}:{n}: a backtick or an escaped letter"] if HARD_ANY.search(line) else []
+        for m in re.finditer("toolPost", line):
+            call = TOOL_CALL.match(line, m.start() - 4) if line[max(m.start() - 4, 0):m.start()] == "Api." else None
+            if call is None:
+                problems.append(f"{TOOL_SERVICE}:{n}: toolPost is not one of the four allowed calls")
+            else:
+                seen.append(call.group(1))
+        if TOOL_OTHER_SENDS.search(line):
+            problems.append(f"{TOOL_SERVICE}:{n}: the strategy service uses another sending method of the client")
+        left = TOOL_CALL.sub("", line)
+        problems += [f"{TOOL_SERVICE}:{n}: names {lit} other than as one of the four calls" for lit in TOOL_PATHS if re.search(re.escape(lit) + r"(?![A-Za-z0-9_\-])", left)]
+    if seen != TOOL_PATHS:
+        problems.append(f"{TOOL_SERVICE}: needs exactly one Api.toolPost of each of the four paths (found {seen})")
     return problems
 
 
@@ -1034,7 +1130,7 @@ def _post_problems(files):
                 if (lit and lit.group(1) in allowed) or (rel == "app.js" and rest.startswith(WRAPPER_KEY)):
                     continue
                 problems.append(f"{rel}:{n}: `post` is not a call with an allowed literal path")
-    return problems + _replay_problems(files) + _screener_problems(files) + _health_problems(files) + _settings_problems(files) + _practice_problems(files) + _research_problems(files) + _ask_problems(files) + _sound_problems(files) + _hard_problems(files)
+    return problems + _replay_problems(files) + _screener_problems(files) + _health_problems(files) + _settings_problems(files) + _practice_problems(files) + _research_problems(files) + _ask_problems(files) + _tool_problems(files) + _sound_problems(files) + _hard_problems(files)
 
 
 def _post_literals(text):
@@ -1486,7 +1582,7 @@ def test_the_screener_route_is_named_in_the_screener_service_alone():
     api = texts[API_CLIENT]
     assert _api_list_problems(api)[0] == [] and [api.count(f'"{lit}"') for lit in POST_PATHS] == [1] * 6
     assert re.findall(r'"([^"]+)"', REPLAY_DEF.findall(api)[0]) == REPLAY_WORDS and api.count("var REPLAY_ACTIONS") == 1
-    assert [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS"]   # six frozen lists (the third is Settings', stage 9; the fourth is the practice account's, stage 9b; the fifth is the recommendations list's, stage 9b part 2; the sixth is the question box's, part 3), no seventh
+    assert [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS", "TOOL_POSTS"]   # six frozen lists (the third is Settings', stage 9; the fourth is the practice account's, stage 9b; the fifth is the recommendations list's, stage 9b part 2; the sixth is the question box's, part 3), no seventh
     assert "screener" not in api.lower().replace("// ", ""), "the Api client names no screener address in code"
 
 
@@ -1756,7 +1852,7 @@ def test_the_health_service_is_four_gets_and_nothing_else():
     assert not [k for k, t in texts.items() if k.endswith(".js") and HEALTH_PAGE.match(k) and _health_problems({**texts, k: t}) != []]
     # no new sending list and no sending call in the service: the Api client is as it was
     api = texts[API_CLIENT]
-    assert _api_list_problems(api)[0] == [] and [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS"]
+    assert _api_list_problems(api)[0] == [] and [m for m in re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api)] == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS", "TOOL_POSTS"]
     assert "health" not in api.lower().replace("// ", ""), "the Api client names no health address in code"
     # the four routes are read by the Overview's market service too; no health page file names any of them
     assert [k for k, t in texts.items() if HEALTH_PAGE.match(k) and "/api/" in t] == []
@@ -1974,9 +2070,9 @@ def test_the_practice_sends_under_next_are_exactly_the_nine_and_only_the_api_cli
     assert re.findall(r'"([^"]+)"', SETTINGS_LIST.findall(api)[0]) == SETTINGS_PATHS                         # and so is the settings list
     assert re.findall(r'"([^"]+)"', REPLAY_DEF.findall(api)[0]) == REPLAY_WORDS and api.count("var REPLAY_ACTIONS") == 1   # and the replay list
     # the complete set of sending lists of the client, and of what each may hold
-    assert re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api) == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS"]
+    assert re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api) == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS", "TOOL_POSTS"]
     code = "\n".join(line for line in api.split("\n") if not line.strip().startswith("//"))   # (the comments explain the "/api/" rule in words)
-    assert sorted(set(re.findall(r'"(/api/[^"]*)"', code))) == sorted(set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS + RESEARCH_PATHS + ASK_PATHS)) and len(set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS + RESEARCH_PATHS + ASK_PATHS)) == 24   # (21 until part 2 added the two of the recommendations list; 23 until part 3 added the question route)
+    assert sorted(set(re.findall(r'"(/api/[^"]*)"', code))) == sorted(set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS + RESEARCH_PATHS + ASK_PATHS + TOOL_PATHS)) and len(set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS + RESEARCH_PATHS + ASK_PATHS + TOOL_PATHS)) == 28   # (21 until part 2 added the two of the recommendations list; 23 until part 3 added the question route; 24 until stage 9c added the four research runs)
     # the prefix: one constant, written once, used on two lines; the text /demo in no other file
     assert api.count(PRACTICE_BASE_DEF) == 1 and api.count("/demo") == 1 and api.count("PRACTICE_BASE + path") == 2 and [api.count(s) for s in PRACTICE_SENDS] == [1, 1]
     assert [k for k, t in texts.items() if "/demo" in t] == [API_CLIENT]
@@ -2195,7 +2291,7 @@ def test_the_ask_send_under_next_is_exactly_the_one_and_only_the_api_client_name
     assert re.findall(r'"([^"]+)"', ASK_LIST.findall(api)[0]) == ASK_PATHS == ["/api/ask"]
     assert api.count('"/api/ask"') == 1 == api.count("/api/ask"), "the path once, in the list, and nowhere else (comments included)"
     assert not set(ASK_PATHS) & set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS + RESEARCH_PATHS), "no path is shared with another list"
-    assert re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api) == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS"], "six frozen lists, in order"
+    assert re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api) == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS", "TOOL_POSTS"], "six frozen lists, in order"
     # the method: one definition, one export, no address taken from the caller, the body built here, the side exactly true or exactly false
     assert api.count(ASK_POST_DEF) == 1 and api.count(ASK_POST_EXPORT) == 1 and [api.count(g) for g in ASK_GUARDS] == [1, 1, 1, 1]
     assert "path" not in ASK_GUARDS[3] and "path" not in ASK_GUARDS[2], "neither the method nor its body builder takes or names an address"
@@ -2445,3 +2541,61 @@ def test_the_hard_rules_name_what_they_ban_and_leave_ordinary_code_alone():
     # in the block, the word IDEV only on the exact lines of the registration
     blocky = HEALTH_STUB.replace("  //#endregion registration", "    var z = window.IDEV;\n  //#endregion registration")
     assert _post_problems({**stub, "pages/health.js": blocky}) != []
+
+
+# ---- The research tools (stage 9c): the seventh list of sending addresses ------------------------------------------------------------------------------
+def test_the_tool_sends_under_next_are_exactly_the_four_and_only_two_files_name_them():
+    texts = _next_texts()
+    assert _tool_problems(texts) == [] and _post_problems(texts) == []
+    api, svc = texts[API_CLIENT], texts[TOOL_SERVICE]
+    assert _tool_list_problems(api) == [] and re.findall(r'"([^"]+)"', TOOL_LIST.findall(api)[0]) == TOOL_PATHS
+    assert not set(TOOL_PATHS) & set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS + RESEARCH_PATHS + ASK_PATHS), "no path is shared with another list"
+    for path in TOOL_PATHS:
+        assert sorted(k for k, t in texts.items() if re.search(re.escape(path) + r"(?![A-Za-z0-9_\-])", t)) == sorted(TOOL_FILES), path
+        assert api.count(f'"{path}"') == 1 and svc.count(f'"{path}"') == 1, path
+    assert sorted(k for k, t in texts.items() if "toolPost" in t) == sorted(TOOL_FILES)
+    for name in TOOL_STARTS:
+        assert sorted(k for k, t in texts.items() if name in t) == sorted([TOOL_SERVICE, TOOL_PAGE]), name
+
+
+TOOL_CASES = [   # (file, one line added, the rule it must fail on; None: it must pass)
+    (TOOL_SERVICE, "// a run reads public prices", None),
+    ("pages/overview.js", 'var a = "/api/screens-x", b = "/api/screen-x";', None),
+    (TOOL_SERVICE, 'Api.toolPost("/api/order", choices);', "toolPost is not one of the four allowed calls"),
+    (TOOL_SERVICE, 'Api.toolPost("/api/screen", {universe: "NIFTY50"});', "toolPost is not one of the four allowed calls"),
+    (TOOL_SERVICE, 'Api.toolPost("/api/screen?x=1", choices);', "toolPost is not one of the four allowed calls"),
+    (TOOL_SERVICE, 'Api.toolPost(path, choices);', "toolPost is not one of the four allowed calls"),
+    (TOOL_SERVICE, 'var send = Api.toolPost;', "toolPost is not one of the four allowed calls"),
+    (TOOL_SERVICE, 'Api.toolPost("/api/screen", choices);', "needs exactly one Api.toolPost of each"),
+    (TOOL_SERVICE, 'Api.toolPost("/api/" + "screen", choices);', "a route built from pieces"),
+    (TOOL_SERVICE, 'Api.researchPost("/x", choices);', "uses another sending method"),
+    (TOOL_SERVICE, 'Api.practicePost("/x", choices);', "uses another sending method"),
+    (TOOL_SERVICE, 'Api.askPost("x");', "uses another sending method"),
+    (TOOL_SERVICE, "// GET /api/signal-lab", "other than as one of the four calls"),
+    (TOOL_SERVICE, "var u = `x`;", "a backtick or an escaped letter"),
+    ("pages/strategy.js", 'Api.toolPost("/api/screen", choices);', "names toolPost"),
+    (TOOL_PAGE, 'var u = "/api/backtest";', "names /api/backtest"),
+    (TOOL_PAGE, "// toolPost", "names toolPost"),
+    ("pages/overview.js", "Service.runScreen({});", "names runScreen"),
+    ("app.js", "Service.runDeals({});", "names runDeals"),
+    (API_CLIENT, 'var again = "/api/signal-lab";', "outside the TOOL_POSTS list"),
+    (API_CLIENT, "var send = base.toolPost;", "toolPost is used other than as its definition and its export"),
+    (API_CLIENT, 'TOOL_POSTS.push("/api/order");', "TOOL_POSTS used other than as .indexOf("),
+    (API_CLIENT, 'var TOOL_POSTS = Object.freeze(["/api/screen"]);', "needs exactly one `var TOOL_POSTS"),
+]
+TOOL_EDITS = [   # (what is changed in the client, to what)
+    ('    "/api/backtest"\n', '    "/api/backtest",\n    "/api/order"\n'), ('    "/api/screen",\n', ""), ("var TOOL_POSTS = Object.freeze([", "var TOOL_POSTS = (["),
+    ("wholeIn(v, 5, 100)", "wholeIn(v, 5, 1000)"), ("wholeIn(v, 3, 50)", "wholeIn(v, 1, 50)"), ("wholeIn(v, 30, 1500)", "wholeIn(v, 1, 9999)"), ("v <= 500", "v <= 5000"),
+    ("if (Reflect.ownKeys(b).length !== names.length) return null;", ""), ("if (!fields[names[i]](v)) return null;", ""), ("var text = toolBody(path, body);", "var text = JSON.stringify(body);"),
+    ("if (!okToolPost(path) || !okPath(path))", "if (!okPath(path))"), ('"NIFTYSMALLCAP250"]', '"NIFTYSMALLCAP250", "HOLDINGS"]'),
+]
+
+
+def test_the_tool_scan_fails_on_every_way_round_the_seventh_list():
+    base = _next_texts()
+    for rel, line, rule in TOOL_CASES:
+        problems = _post_problems({**base, rel: base[rel] + "\n" + line + "\n"})
+        assert problems == [] if rule is None else any(rule in p for p in problems), (rel, line, rule, problems[:3])
+    for old, new in TOOL_EDITS:
+        edited = base[API_CLIENT].replace(old, new)
+        assert edited != base[API_CLIENT] and any("TOOL_POSTS" in p or "toolPost" in p for p in _tool_list_problems(edited)), (old, new)
