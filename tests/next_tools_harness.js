@@ -391,7 +391,7 @@ check("the research model's new part is pure too: no address, no arithmetic on t
   assert.ok(code.includes("notional: c.amount}") && code.includes("F.inr(c.amount)"), "the amount goes to the label through Format and to the body as it is");
   assert.strictEqual(code.split("Math.floor(v) === v").length - 1, 1);
   assert.deepStrictEqual(Object.keys(R).filter((k) => typeof R[k] === "function").sort(), ["dismissOutcome", "listChanged", "paperButton", "recommendations", "restoreOutcome", "runs", "sameRecommendation", "sharedNote", "track"]);
-  assert.strictEqual(R.DISMISSED_NOTE, "Dismiss and restore stay on the current dashboard for now.", "the page's own line is untouched until the page draws the buttons (task 5)");
+  assert.strictEqual(R.DISMISSED_NOTE, "Dismiss and restore could not be loaded on this page.", "the page's own line is untouched until the page draws the buttons (task 5)");
 });
 
 (async () => {

@@ -1,9 +1,10 @@
 // The Strategy lab page: the friction gate, the settings in force (read-only), the six paper accounts, and the slots the research results fill
-// (strategy-results.js, through IDEV.StrategyResults.sections). This page only reads. It starts no backtest, screen or signal lab, changes no setting and places
-// no order; every request here is a GET and a result is research, not a recommendation. The model (strategy-model.js) decides every word and figure; this file
+// (strategy-results.js, through IDEV.StrategyResults.sections), and the Run block of each of the four tools (strategy-run.js, stage 9c). It changes no setting and places
+// no order; a run only reads prices and replaces a result, and a result is research, not a recommendation. The model (strategy-model.js) decides every word and figure; this file
 // draws them with the stage 1 and 5 components, escapes engine text everywhere (title attributes included) and wires: a retry per section, Refresh on the paper
 // accounts and the account tabs.
-//  - the state comes from the shell's shared read (deps.State({maxAgeMs: 60000})), on render and every 60 seconds while the page is shown and the tab visible;
+//  - the state comes from the shell's shared read (deps.State({maxAgeMs: 60000})), on render and every 60 seconds while the page is shown and the tab visible (every 10
+//    seconds while one of the four tools runs, or a start has no clear answer yet; one timer, and no read begins while another is on its way);
 //    the page never reads /api/state itself. deps.State answers {data, at}: the time shown for a read is the shared read's own time; The paper accounts are read on render, on Refresh and on their retry only (one in flight);
 //  - one Loader per section and a sequence number per load, so a late or older answer never draws and one failing section never marks another;
 //  - a failed refresh keeps the earlier figures on screen, marked with the time of the read they came from, with one retry; the plain error section only when
@@ -20,7 +21,7 @@
   var Metric = lib("MetricCard", "../components/metric-card.js");
 
   var EVERY_MS = 60000;
-  var LEAD = "Research results, not recommendations and not orders. Nothing on this page starts a run, changes a setting or places an order.";
+  var LEAD = "Research results, not recommendations and not orders. A run here only reads prices and replaces a result.";
   var TITLES = {"sg-friction": "Friction gate", "sg-params": "Settings in force", "sg-paper": "Paper accounts", "sg-factor": "Portfolio backtest", "sg-validation": "Is it skill or luck?",
     "sg-signals": "Signal lab", "sg-screen": "Factor screen", "sg-deals": "Investor deals backtest"};
   var RESULT_SLOTS = ["sg-factor", "sg-validation", "sg-signals", "sg-screen", "sg-deals"];
@@ -29,7 +30,8 @@
   var TONES = ["profit", "loss", "warning", "flat", "none"];
   var MARK = {Passed: "✓", Failed: "✕", Incomplete: "…", "Not evaluated": "–"};   // a mark as well as a colour
   var GROUPS = [["settings", "From the Settings card"], ["server", "From the server's settings file"], ["account", "Fixed when the account started"], ["code", "Fixed in the engine"]];
-  var NOT_HERE = "Not on this page yet: see the Research tab on the current dashboard.";
+  var FAST_MS = 10000;   // while a run is going
+  var NOT_HERE = "This result could not be drawn on this page.";
 
   function tone(t) { return TONES.indexOf(t) >= 0 ? t : "none"; }
   function esc(v) { return F.esc(F.shown(v)); }
@@ -110,6 +112,9 @@
   function create(deps) {
     var Model = deps.Model, Strategy = deps.Strategy, Address = deps.Address;
     var alive = false, root = null, onClick = null, onKey = null, onToggle = null, onVisible = null, onScroll = null, timer = null, seq = 0, focusId = null;
+    var timerMs = 0, reading = false;
+    var Run = deps.Run ? deps.Run.create({Service: Strategy, Model: deps.RunModel, Dialog: deps.Dialog, Toast: deps.Toast, doc: deps.doc, now: function () { return deps.now(); }, isOpen: function (key) { return isOpen(key); },
+      reload: function () { if (alive) loadState(false, {fresh: true}); }}) : null;
     var loaders = {}, stamp = {}, lastHtml = {}, charts = {}, pending = {}, paperChart = null;
     var mem = {};   // what a results section keeps between draws (rows shown so far), reset when the page is rendered
     var folds = {};   // what the person opened (data-fold key -> true), kept in memory across repaints and visits
@@ -161,9 +166,11 @@
       try { r = def.draw(stateGood, addr(), now(), {mem: mem, fold: function (key, summary, inner) { return foldHtml(isOpen(key), key, summary, inner); }}); } catch (e) { r = {state: "error", message: Model.ERROR_TEXT}; }
       if (!r || typeof r !== "object") r = {state: "error", message: Model.ERROR_TEXT};
       pending[def.id] = r.state === "ready" && r.chart ? r.chart : null;
-      if (r.state === "ready") return Sec.html({id: def.id, title: def.title || TITLES[def.id], retry: true, state: "ready", body: (stateStale ? staleLine(def.id, stateAt) : "") + (typeof r.body === "string" ? r.body : "")}).replace("<h2 id=", '<h2 tabindex="-1" id=');
-      return Sec.html({id: def.id, title: def.title || TITLES[def.id], retry: true, state: r.state === "empty" ? "empty" : "error", message: r.message}).replace("<h2 id=", '<h2 tabindex="-1" id=');
+      if (r.state === "ready") return withRun(def.id, Sec.html({id: def.id, title: def.title || TITLES[def.id], retry: true, state: "ready", body: (stateStale ? staleLine(def.id, stateAt) : "") + (typeof r.body === "string" ? r.body : "")}));
+      return withRun(def.id, Sec.html({id: def.id, title: def.title || TITLES[def.id], retry: true, state: r.state === "empty" ? "empty" : "error", message: r.message}));
     }
+    // the heading takes the focus of a jump; under it a tool's section has the place of its Run block, which is mounted there after the section is drawn
+    function withRun(id, html) { return html.replace("<h2 id=", '<h2 tabindex="-1" id=').replace("</h2>", Run && Run.has(id) ? "</h2><div data-run-place></div>" : "</h2>"); }
     function resultDefs() { var out = {}; results().forEach(function (d) { if (d && typeof d.id === "string" && RESULT_SLOTS.indexOf(d.id) >= 0 && typeof d.draw === "function") out[d.id] = d; }); return out; }
 
     // a results section may hand back a chart ({title, points, compare}); it is mounted into the body's [data-chart-mount] each time the section's markup changes
@@ -188,7 +195,8 @@
       STATE_SLOTS.forEach(function (id) { if (only && only !== id) return; put(id, id === "sg-friction" ? drawFriction() : drawParams()); });
       RESULT_SLOTS.forEach(function (id) {
         if (only && only !== id) return;
-        var wrote = put(id, defs[id] ? drawResult(defs[id]) : section(id, {state: "empty", message: NOT_HERE}));
+        var draw = function () { return put(id, defs[id] ? drawResult(defs[id]) : section(id, {state: "empty", message: NOT_HERE})); };
+        var wrote = Run ? Run.around(id, draw, function () { return slot(id).querySelector("[data-run-place]"); }) : draw();
         if (wrote) mountResultChart(id);
       });
       cue();
@@ -200,16 +208,18 @@
       if (res.state && res.state.ok === true) {   // deps.State answers {data, at}: `at` is the time the shared read began, so a cached read is dated by its own time, not by the page's
         var got = res.state.data, inner = got !== null && typeof got === "object" && "data" in got ? got : {data: got, at: null};
         stateGood = {ok: true, data: inner.data}; stateAt = typeof inner.at === "number" ? inner.at : now(); stateStale = false;
+        if (Run) Run.see(inner.data, stateAt);
       }
       else if (stateGood) stateStale = true;
       else stateGood = null;
       paintState();
+      pace();
     }
     function showStateLoading() { STATE_SLOTS.concat(RESULT_SLOTS).forEach(function (id) { if (!stateGood) put(id, section(id, {state: "loading"})); }); }   // until the first read lands; a slot with no results code then says it is not on this page
-    function loadState(first) {
-      var s = ++seq; stamp.state = s;
+    function loadState(first, how) {
+      var s = ++seq; stamp.state = s; reading = true;
       if (first) showStateLoading();
-      return loaders.state.load({state: function () { return deps.State({maxAgeMs: 60000}); }}).then(function (res) { if (!alive || res === null || stamp.state !== s) return; stateLoaded(res); });
+      return loaders.state.load({state: function () { return deps.State(how || {maxAgeMs: 60000}); }}).then(function (res) { if (!alive || res === null || stamp.state !== s) return; reading = false; stateLoaded(res); });
     }
 
     // ---- the paper accounts -----------------------------------------------------------------------------------------------------
@@ -259,8 +269,14 @@
       return loaders.paper.load({paper: function () { return Strategy.paperAccounts(); }}).then(function (res) { if (!alive || res === null || stamp.paper !== s) return; paperLoaded(res); });
     }
 
-    function startTimer() { if (timer === null) timer = deps.setInterval(function () { if (alive && deps.doc.hidden !== true) loadState(false); }, EVERY_MS); }
+    function every() { return Run && Run.wantsFast() ? FAST_MS : EVERY_MS; }
+    function tick() {
+      if (!alive || deps.doc.hidden === true || (timerMs === FAST_MS && reading)) return;   // a slow answer is waited for, not overtaken by the next read
+      loadState(false, timerMs === FAST_MS ? {maxAgeMs: FAST_MS / 2} : undefined);
+    }
+    function startTimer() { if (timer === null) { timerMs = every(); timer = deps.setInterval(tick, timerMs); } }
     function stopTimer() { if (timer !== null) { deps.clearInterval(timer); timer = null; } }
+    function pace() { if (timer !== null && timerMs !== every()) { stopTimer(); startTimer(); } }   // one timer, at the pace the runs ask for
 
     function retry(id) {
       if (id === "sg-paper") { if (paperBusy) return; focusId = id; loadPaper(); return; }
@@ -306,6 +322,8 @@
       Object.keys(loaders).forEach(function (k) { loaders[k].cancel(); });
       stopTimer();
       RESULT_SLOTS.forEach(dropChart);
+      if (Run) Run.reset();
+      reading = false;
       if (paperChart && typeof paperChart.destroy === "function") { try { paperChart.destroy(); } catch (e) { /* already gone */ } }
       paperChart = null;
       if (root && onClick) root.removeEventListener("click", onClick);
@@ -365,8 +383,8 @@
     window.IDEV.StrategyPage = api;
     var I = window.IDEV;
     // State: the shared read of /api/state with the time it began ({data, at})
-    if (I.App && I.StrategyService && I.Loader && I.StrategyModel && I.ChartPanel && I.Address) {
-      I.App.register("strategy", create({State: function (o) { return I.App.state(o).then(function (r) { return r.ok === true ? {data: r.data, at: r.at} : Promise.reject({status: r.status, message: r.message}); }); }, Strategy: I.StrategyService, Loader: I.Loader, Model: I.StrategyModel, Address: I.Address, Chart: I.ChartPanel, Save: I.FileSave ? I.FileSave.create(window, document) : null,
+    if (I.App && I.StrategyService && I.Loader && I.StrategyModel && I.ChartPanel && I.Address && I.StrategyRun && I.StrategyRunModel && I.ConfirmationDialog && I.Toast) {
+      I.App.register("strategy", create({State: function (o) { return I.App.state(o).then(function (r) { return r.ok === true ? {data: r.data, at: r.at} : Promise.reject({status: r.status, message: r.message}); }); }, Strategy: I.StrategyService, Run: I.StrategyRun, RunModel: I.StrategyRunModel, Dialog: I.ConfirmationDialog, Toast: I.Toast, Loader: I.Loader, Model: I.StrategyModel, Address: I.Address, Chart: I.ChartPanel, Save: I.FileSave ? I.FileSave.create(window, document) : null,
         history: window.history, doc: document, win: window, now: function () { return Date.now(); },
         setInterval: function (f, ms) { return window.setInterval(f, ms); }, clearInterval: function (h) { window.clearInterval(h); }}));
     }

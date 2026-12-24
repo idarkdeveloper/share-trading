@@ -17,7 +17,7 @@
   var SM = isNode ? require("./strategy-model.js") : window.IDEV.StrategyModel;
 
   var NA = F.NA, ERROR_TEXT = "Could not load this. Try again.";
-  var EMPTY = "No portfolio backtest has been run since the dashboard last started. Run one from the Research tab on the current dashboard.";
+  var EMPTY = "No portfolio backtest has been run since the dashboard last started. Open “Run it” to start one.";
   var EMPTY_LUCK = "No portfolio backtest has been run since the dashboard last started, so there are no luck checks to show.";
   var NOT_SERVED = "The leakage test, the sealed holdout and the overfitting check run from the server's command line. Their results are not sent to the dashboard.";
   var NO_RUN = "The luck checks did not run for this result.";

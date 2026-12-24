@@ -24,8 +24,8 @@
   var LATE_FOUND = "Found at Groww after it was marked not placed. Check Groww now.";   // live_offers._finish: the order was found after the owner marked it not placed
   var OUTCOME_NOT_KNOWN = "This offer's order may have reached Groww and its outcome is not known. Check Groww.";   // live_offers.UNKNOWN_SENTENCE
   var EXCEPTION_WORDS = /^(?=[^:\s]*[a-z])[A-Za-z_][\w.]*: /;
-  var BUDGET_NOTE = "Change the budget and the per-order limit on the current dashboard.";
-  var SCORECARD_NOTE = "Switching real orders on stays on the current dashboard.";
+  var BUDGET_NOTE = "Change the budget and the per-order limit on the Settings page.";
+  var SCORECARD_NOTE = "Real orders are switched on from the Settings page.";
 
   var STOPPED = "Trading is stopped (kill switch). Review and Place are off; Reject still works. Only python -m trading_agent kill-switch --release, run on the server, undoes this.";
   var NO_STATE = "The engine's state could not be read, so it is not known whether trading is stopped. Review and Place are off.";

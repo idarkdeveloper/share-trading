@@ -199,7 +199,7 @@ check("recommendations: times are IST with the page clock", () => {
 check("recommendations: the dismissed one is only in dismissed, with the exact note", () => {
   const m = recsOf(); assert.strictEqual(m.dismissed.length, 1); assert.strictEqual(m.dismissed[0].symbol, "SAMPLE-D");
   assert.ok(m.cards.every((c) => c.symbol !== "SAMPLE-D"));
-  assert.strictEqual(m.dismissedNote, "Dismiss and restore stay on the current dashboard for now.");
+  assert.strictEqual(m.dismissedNote, "Dismiss and restore could not be loaded on this page.");
   const st = clone(FIXTURE.state); st.recommendations.forEach((r) => { r.dismissed = true; });
   const all = Model.recommendations({state: ok(st), approvals: ok(FIXTURE.approvals)}, null, NOW); assert.strictEqual(all.state, "ready"); assert.deepStrictEqual(all.cards, []); assert.strictEqual(all.note, "No open recommendations.");
   const odd = clone(FIXTURE.state); odd.recommendations[0].dismissed = "yes"; assert.strictEqual(Model.recommendations({state: ok(odd), approvals: ok(FIXTURE.approvals)}, null, NOW).cards.length, 8, "only a real true hides one");
@@ -527,7 +527,7 @@ check("research page: the cards show the engine's reasoning and sources in full,
   assert.ok(text.includes("Prompted by Sample Investor One's deal") && text.includes("Sample Investor One · Purchase · 1000 sh @ ₹100 · 12 Dec 2026") && text.includes("Inputs to research, not recommendations."));
   assert.ok(!h.includes("<img") && !h.includes("<b>today</b>") && !h.includes("<b>markup</b>") && h.includes("&lt;img src=x onerror=alert(1)&gt;") && h.includes("&lt;b&gt;today&lt;/b&gt;"));
   assert.ok(h.includes('data-new="true"') && /New since your last visit/.test(h) && /Suggested size ₹25,000/.test(h) && /Buy filters<\/dt><dd>Not recorded with the call/.test(h) && /Buy filters<\/dt><dd>Not a buy/.test(h) && /Not linked by the engine: see Deals and orders/.test(h) && /No order: not a buy or sell/.test(h) && /<dd>high<\/dd>/.test(h));
-  assert.ok(h.includes('<details class="rs-fold" data-fold="dismissed"><summary>Dismissed (1)</summary>') && h.includes("Dismiss and restore stay on the current dashboard for now."));
+  assert.ok(h.includes('<details class="rs-fold" data-fold="dismissed"><summary>Dismissed (1)</summary>') && h.includes("Dismiss and restore could not be loaded on this page."));
   assert.ok(!/<button|<a /.test(h), "no order control, no dismiss, no restore, no link"); assert.ok(!/Execute|Buy now|Paper buy|Place|Approve/.test(text));
   assert.ok(!/\b(NaN|undefined|null)\b/.test(text)); r.page.leave();
 });

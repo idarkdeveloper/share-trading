@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: planned 2026-12-24, after stage 9b was built and merged (PR #112). Nothing is built. The calls below (R1 to R12) are mine; the owner can change any of them. No decision is open.
+Status: built 2026-12-24 (PR #120), not approved: the owner has not looked yet. Planned the same day, after stage 9b was built and merged (PR #112). The calls below (R1 to R12) are mine; the owner can change any of them. No decision is open.
 
 **Goal:** the owner can start the four research tools from the Strategy lab of the new shell (`/next#strategy`). Today the page only shows their results, and a run is started from the old dashboard, which stage 10 removes. The owner asked for this as a separate step before stage 10 (2026-12-16, roadmap row 7).
 
@@ -49,42 +49,42 @@ Status: planned 2026-12-24, after stage 9b was built and merged (PR #112). Nothi
 
 ### Task 1: the sending list and the engine boundary
 Files: `services/api-client.js`; `tests/test_next_strategy_sends_safety.py` (new); the client harness.
-- [ ] Failing tests first: `toolPost()` sends to the four exact addresses and refuses every near miss (slash, query, case, encoding, practice prefix, every address of the other six lists). The other methods refuse the four.
-- [ ] Run the real server handler on an armed test rig (as `test_next_research_sends_safety.py` does): each start reaches no broker, order, approval, setting or kill switch, and changes neither the state file nor the practice account. No network: the tools' price and list reads are stand-ins.
-- [ ] Prove fact 2 (refused with 202), fact 3 (same kind, a fourth tool, a replay step) and fact 9 (allowed while stopped).
+- [x] Failing tests first: `toolPost()` sends to the four exact addresses and refuses every near miss (slash, query, case, encoding, practice prefix, every address of the other six lists). The other methods refuse the four.
+- [x] Run the real server handler on an armed test rig (as `test_next_research_sends_safety.py` does): each start reaches no broker, order, approval, setting or kill switch, and changes neither the state file nor the practice account. No network: the tools' price and list reads are stand-ins.
+- [x] Prove fact 2 (refused with 202), fact 3 (same kind, a fourth tool, a replay step) and fact 9 (allowed while stopped).
 
 ### Task 2: the service
 Files: `services/strategy-service.js`; its harness.
-- [ ] `runScreen`, `runFactorBacktest`, `runSignalLab`, `runDeals`: exact fields, whole numbers, the limits above, the six index lists by name; an investor name of 1 to 80 characters once trimmed.
-- [ ] One result shape: `{started: true, id, startedAt}` or `{started: false, message}`; an answer that fits neither counts as not known.
-- [ ] Correct the file's opening comment, which says the page only reads.
+- [x] `runScreen`, `runFactorBacktest`, `runSignalLab`, `runDeals`: exact fields, whole numbers, the limits above, the six index lists by name; an investor name of 1 to 80 characters once trimmed.
+- [x] One result shape: `{started: true, id, startedAt}` or `{started: false, message}`; an answer that fits neither counts as not known.
+- [x] Correct the file's opening comment, which says the page only reads.
 
 ### Task 3: the model
 Files: `pages/strategy-run-model.js` (new); a harness.
-- [ ] Fields, defaults and messages for each tool; the words of each confirmation; the button's state from `running_jobs`.
-- [ ] Follow a started run by number and start time: running, done, failed, lost in a restart, or dropped from the list of five while its result is there.
-- [ ] The followed investors come from the state. An empty list leaves "another name" only.
+- [x] Fields, defaults and messages for each tool; the words of each confirmation; the button's state from `running_jobs`.
+- [x] Follow a started run by number and start time: running, done, failed, lost in a restart, or dropped from the list of five while its result is there.
+- [x] The followed investors come from the state. An empty list leaves "another name" only.
 
 ### Task 4: the page
 Files: `pages/strategy-run.js` (new), `pages/strategy.js`, `pages/strategy-results.js`, `styles/strategy.css`, `index.html` of the shell.
-- [ ] The four folds, labels on every field, 44 px targets, errors beside the field, focus kept through a repaint, typed values kept while results refresh.
-- [ ] The confirmation, one request per press, the refusal in the engine's words, "not known" (R8), the toast at the end (R10).
-- [ ] The 10-second read starts and stops as R9 says, stops when the page is left, and never runs twice.
-- [ ] The lead line now reads: "Research results, not recommendations and not orders. A run here only reads prices and replaces a result."
+- [x] The four folds, labels on every field, 44 px targets, errors beside the field, focus kept through a repaint, typed values kept while results refresh.
+- [x] The confirmation, one request per press, the refusal in the engine's words, "not known" (R8), the toast at the end (R10).
+- [x] The 10-second read starts and stops as R9 says, stops when the page is left, and never runs twice.
+- [x] The lead line now reads: "Research results, not recommendations and not orders. A run here only reads prices and replaces a result."
 
 ### Task 5: words that send the owner to the old dashboard
 These must be right before stage 10 removes it.
-- [ ] Strategy lab: the empty results and "To run it again, use the Research tab on the current dashboard" now point to the fold; "Not on this page yet" goes if nothing uses it.
-- [ ] Settings already has its page in the new shell. Check each of these and point it there: the Strategy lab's settings note, `approvals-model.js` (budget, per-order limit, switching real orders on), `portfolio-model.js` (stop-losses at Groww).
-- [ ] Check whether `research-model.js` (dismiss and restore) and `replay.js` still show their "current dashboard" lines. Remove what no longer applies.
-- [ ] A test lists every "current dashboard" left in the shell's files, with its reason. Only the words change; a baseline that holds one of them is updated by name.
+- [x] Strategy lab: the empty results and "To run it again, use the Research tab on the current dashboard" now point to the fold; "Not on this page yet" goes if nothing uses it.
+- [x] Settings already has its page in the new shell. Check each of these and point it there: the Strategy lab's settings note, `approvals-model.js` (budget, per-order limit, switching real orders on), `portfolio-model.js` (stop-losses at Groww).
+- [x] Check whether `research-model.js` (dismiss and restore) and `replay.js` still show their "current dashboard" lines. Remove what no longer applies.
+- [x] A test lists every "current dashboard" left in the shell's files, with its reason. Only the words change; a baseline that holds one of them is updated by name.
 
 ### Task 6: browser check, pictures, roadmap
 Files: `tools/next_check.js` (`--stage9c`), `docs/design/rebuild/stage9c/`, the folder and shots tests, the roadmap.
-- [ ] At 1440, 1024, 768 and 390 px: each fold open, a field error, the confirmation, running, refused, not known, failed, done, and stopped trading.
-- [ ] Opening the page, opening a fold, changing a field and Cancel send nothing. A confirmed press sends exactly one POST with the exact body. Every other address fails the run.
-- [ ] The older modes run again, `--stage7` first: its "GET only" rule still holds because it presses no Run button.
-- [ ] README with "Known limits". The roadmap says "Built, not approved" until the owner has looked.
+- [x] At 1440, 1024, 768 and 390 px: each fold open, a field error, the confirmation, running, refused, not known, failed, done, and stopped trading.
+- [x] Opening the page, opening a fold, changing a field and Cancel send nothing. A confirmed press sends exactly one POST with the exact body. Every other address fails the run.
+- [x] The older modes run again, `--stage7` first: its "GET only" rule still holds because it presses no Run button.
+- [x] README with "Known limits". The roadmap says "Built, not approved" until the owner has looked.
 
 ## What this stage does not do
 

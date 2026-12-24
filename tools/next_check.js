@@ -31,6 +31,7 @@ const STAGE9B = process.argv.includes('--stage9b');   // the practice side (the 
 const STAGE9B2 = process.argv.includes('--stage9b2');   // stage 9b, part 2: Dismiss and Restore, the paper order of a card, the hand-offs, position size and trade cost, fixture-fed, every request recorded (see "Stage 9b, part 2" below)
 const STAGE9B3 = process.argv.includes('--stage9b3');   // stage 9b, part 3: the search dialog, the question box and its answer panel, voice against stand-ins, fixture-fed, every request recorded (see "Stage 9b, part 3" below)
 const STAGE9B4 = process.argv.includes('--stage9b4');   // stage 9b, part 4: the full stock drawer, US, UK and Japan stocks, the two market pickers, the fan, the two saved files, fixture-fed, every request recorded (see "Stage 9b, part 4" below)
+const STAGE9C = process.argv.includes('--stage9c');   // stage 9c: the Run buttons of the Strategy lab, fixture-fed, every request recorded and every send answered here (see "Stage 9c" below)
 const STAGE8B = process.argv.includes('--stage8b');   // the Screener, every state at 1440, 1024 and 768 px, fixture-fed (see "The Screener (stage 8b)" below)
 const STAGE8 = process.argv.includes('--stage8');   // Replay, every state, fixture-fed (see "Replay (stage 8a)" below)
 const STAGE6 = process.argv.includes('--stage6');   // the Deals and orders approvals section, fixture-fed (see "Stage 6" below)
@@ -47,6 +48,7 @@ const OUT9B = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9b');
 const OUT9B2 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9b-2');
 const OUT9B3 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9b-3');
 const OUT9B4 = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9b-4');
+const OUT9C = path.join(ROOT, 'docs', 'design', 'rebuild', 'stage9c');
 const QUALITY9B = 20;   // stage 9b pictures: the same as stage 9s (very long pages at normal density)
 const QUALITY9B_DIALOG = 60;   // the confirmations: the window only (stage 9s uses 70; 32 of them at 70 leave no room under the 6 MB limit)
 const QUALITY9S = 20;   // stage 9s pictures: very long pages at normal density, kept under 6 MB in all
@@ -57,14 +59,14 @@ const QUALITY7 = 45;   // stage 7 pictures: very long full pages, kept under 6 M
 // Where --shots writes, and what it may remove. A run writes only into the folder of its own stage (stage 1 with no stage flag), clears only the .jpg files directly inside it and can never be
 // pointed at another stage's folder: STAGE7_SHOTS may name a scratch folder, not one of the four. tests/test_next_shots_guard.py runs this against a scratch copy of the tree.
 function shotsPlan(argv, env) {
-  const flags = ['--stage5', '--stage6', '--stage7', '--stage8', '--stage8b', '--stage9', '--stage9s', '--stage9b', '--stage9b2', '--stage9b3', '--stage9b4'].filter((f) => argv.includes(f));
+  const flags = ['--stage5', '--stage6', '--stage7', '--stage8', '--stage8b', '--stage9', '--stage9s', '--stage9b', '--stage9b2', '--stage9b3', '--stage9b4', '--stage9c'].filter((f) => argv.includes(f));
   if (flags.length > 1) throw new Error('give at most one --stageN flag');
-  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7, '--stage8': OUT8, '--stage8b': OUT8B, '--stage9': OUT9, '--stage9s': OUT9S, '--stage9b': OUT9B, '--stage9b2': OUT9B2, '--stage9b3': OUT9B3, '--stage9b4': OUT9B4 }[flags[0]] || OUT;
-  const scratch = flags[0] === '--stage7' ? env.STAGE7_SHOTS : flags[0] === '--stage8' ? env.STAGE8_SHOTS : flags[0] === '--stage8b' ? env.STAGE8B_SHOTS : flags[0] === '--stage9' ? env.STAGE9_SHOTS : flags[0] === '--stage9s' ? env.STAGE9S_SHOTS : flags[0] === '--stage9b' ? env.STAGE9B_SHOTS : flags[0] === '--stage9b2' ? env.STAGE9B2_SHOTS : flags[0] === '--stage9b3' ? env.STAGE9B3_SHOTS : flags[0] === '--stage9b4' ? env.STAGE9B4_SHOTS : undefined;   // a scratch folder, for tests; stages 1, 5 and 6 have none
+  const own = { '--stage5': OUT5, '--stage6': OUT6, '--stage7': OUT7, '--stage8': OUT8, '--stage8b': OUT8B, '--stage9': OUT9, '--stage9s': OUT9S, '--stage9b': OUT9B, '--stage9b2': OUT9B2, '--stage9b3': OUT9B3, '--stage9b4': OUT9B4, '--stage9c': OUT9C }[flags[0]] || OUT;
+  const scratch = flags[0] === '--stage7' ? env.STAGE7_SHOTS : flags[0] === '--stage8' ? env.STAGE8_SHOTS : flags[0] === '--stage8b' ? env.STAGE8B_SHOTS : flags[0] === '--stage9' ? env.STAGE9_SHOTS : flags[0] === '--stage9s' ? env.STAGE9S_SHOTS : flags[0] === '--stage9b' ? env.STAGE9B_SHOTS : flags[0] === '--stage9b2' ? env.STAGE9B2_SHOTS : flags[0] === '--stage9b3' ? env.STAGE9B3_SHOTS : flags[0] === '--stage9b4' ? env.STAGE9B4_SHOTS : flags[0] === '--stage9c' ? env.STAGE9C_SHOTS : undefined;   // a scratch folder, for tests; stages 1, 5 and 6 have none
   const dir = scratch ? path.resolve(scratch) : own;
-  if (dir !== own && [OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, OUT9B, OUT9B2, OUT9B3, OUT9B4].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
-  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS, STAGE8_SHOTS, STAGE8B_SHOTS, STAGE9_SHOTS, STAGE9S_SHOTS, STAGE9B_SHOTS, STAGE9B2_SHOTS, STAGE9B3_SHOTS and STAGE9B4_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
-  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : flags[0] === '--stage8' ? STAGE8_FILES : flags[0] === '--stage8b' ? STAGE8B_FILES : flags[0] === '--stage9' ? STAGE9_FILES : flags[0] === '--stage9s' ? STAGE9S_FILES : flags[0] === '--stage9b' ? STAGE9B_FILES : flags[0] === '--stage9b2' ? STAGE9B2_FILES : flags[0] === '--stage9b3' ? STAGE9B3_FILES : flags[0] === '--stage9b4' ? STAGE9B4_FILES : /\.jpg$/ };
+  if (dir !== own && [OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, OUT9B, OUT9B2, OUT9B3, OUT9B4, OUT9C].some((p) => dir === p || dir.startsWith(p + path.sep))) throw new Error(`--shots may not write into another stage's folder (${dir})`);
+  if (dir !== own && (dir === ROOT || dir.startsWith(ROOT + path.sep))) throw new Error(`STAGE7_SHOTS, STAGE8_SHOTS, STAGE8B_SHOTS, STAGE9_SHOTS, STAGE9S_SHOTS, STAGE9B_SHOTS, STAGE9B2_SHOTS, STAGE9B3_SHOTS, STAGE9B4_SHOTS and STAGE9C_SHOTS may name a scratch folder outside the repository, not a place inside it (${dir})`);   // docs/design/rebuild, baseline, the repository itself
+  return { dir, own, pattern: flags[0] === '--stage7' ? STAGE7_FILES : flags[0] === '--stage8' ? STAGE8_FILES : flags[0] === '--stage8b' ? STAGE8B_FILES : flags[0] === '--stage9' ? STAGE9_FILES : flags[0] === '--stage9s' ? STAGE9S_FILES : flags[0] === '--stage9b' ? STAGE9B_FILES : flags[0] === '--stage9b2' ? STAGE9B2_FILES : flags[0] === '--stage9b3' ? STAGE9B3_FILES : flags[0] === '--stage9b4' ? STAGE9B4_FILES : flags[0] === '--stage9c' ? STAGE9C_FILES : /\.jpg$/ };
 }
 const STAGE7_FILES = /^strategy-[^/\\]*\.jpg$/;   // stage 7 clears only the pictures it makes itself
 const STAGE8_FILES = /^replay-[^/\\]*\.jpg$/;   // so does stage 8
@@ -75,6 +77,7 @@ const STAGE9B_FILES = /^practice-[^/\\]*\.jpg$/;   // and stage 9b (the practice
 const STAGE9B2_FILES = /^part2-[^/\\]*\.jpg$/;   // and stage 9b, part 2
 const STAGE9B3_FILES = /^part3-[^/\\]*\.jpg$/;   // and stage 9b, part 3
 const STAGE9B4_FILES = /^part4-[^/\\]*\.jpg$/;   // and stage 9b, part 4
+const STAGE9C_FILES = /^run-[^/\\]*\.jpg$/;   // and stage 9c
 function clearShots(dir, pattern) {
   pattern = pattern || /\.jpg$/;
   fs.mkdirSync(dir, { recursive: true });
@@ -91,6 +94,7 @@ let SHOTS_DIR9B = OUT9B;
 let SHOTS_DIR9B2 = OUT9B2;
 let SHOTS_DIR9B3 = OUT9B3;
 let SHOTS_DIR9B4 = OUT9B4;
+let SHOTS_DIR9C = OUT9C;
 const PAGES = ['overview', 'portfolio', 'deals', 'research', 'strategy', 'replay', 'screener', 'health', 'gallery'];
 const SIZES = [[1440, 900], [1024, 768], [768, 1024]];
 const SIZES_8B = SIZES.concat([[390, 844], [412, 915]]);   // --stage8b also looks at two phone widths
@@ -684,6 +688,7 @@ async function stage5Checks(page, id, st, width, fail) {
   if (st.stage9b2) return s9b2Checks(page, st, width, fail);
   if (st.stage9b3) return s9b3Checks(page, st, width, fail);
   if (st.stage9b4) return s9b4Checks(page, st, width, fail);
+  if (st.stage9c) return s9cChecks(page, st, width, fail);
   if (id === 'health') { await health9Checks(page, st, width, fail); if (st.stage9) await health9Strict(page, st, width, fail); return; }
   if (id === 'replay') return replay8Checks(page, st, width, fail);
   if (id === 'screener') return screenerChecks(page, st, width, fail);
@@ -1158,7 +1163,7 @@ async function runStage6(browser, base, problems, shots) {
 
 // ===================== Stage 6, part 2: the AI research page (recommendations, track record, recent runs), fed from tests/fixtures/next/research.json ===
 // Read-only by construction: the fixture handler answers every GET (and fails the run on a GET without a fixture, on any POST and on any other host), and
-// nothing on this page can send anything. States: `live` (every section ready), `empty` (nothing recommended, nothing scored, no runs), `failing` (the
+// this check presses no Run button, so a POST fails it (the Run buttons have their own check: --stage9c). States: `live` (every section ready), `empty` (nothing recommended, nothing scored, no runs), `failing` (the
 // scorecard answers 500: only the track record fails, with its retry). Pictures go to docs/design/rebuild/stage6 with --shots.
 function researchAnswers(name) {
   const fx = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'research.json'), 'utf8')), ov = FX('overview-live');
@@ -1531,7 +1536,8 @@ async function strategy7Inner(page, st, width, fail) {
   const marks = await page.evaluate(() => [...document.querySelectorAll('#page [data-verdict]')].map((e) => { const m = e.querySelector('[aria-hidden="true"]'); return { word: e.getAttribute('data-verdict'), mark: m ? m.textContent.trim() : '', tone: e.getAttribute('data-tone'), color: getComputedStyle(e).color }; }));
   const MARKS = { Passed: '✓', Failed: '✕', Incomplete: '…', 'Not evaluated': '–' };
   marks.forEach((m) => { if (MARKS[m.word] !== m.mark) fail(`a ${m.word} verdict has the mark "${m.mark}", not "${MARKS[m.word]}"`); if (m.word === 'Failed' && m.tone === 'profit') fail('a Failed verdict has data-tone="profit"'); });
-  if (await page.locator('#page button').filter({ hasText: /^\s*(Run|Start|Execute|Enable|Apply)\b/i }).count()) fail('a button starts or applies something');
+  if (await page.locator('#page button:not([data-run-start])').filter({ hasText: /^\s*(Run|Start|Execute|Enable|Apply)\b/i }).count()) fail('a button other than the four Run buttons starts or applies something');
+  if ((await page.locator('#page .sg-run button[data-run-start]').count()) !== 4) fail('the page does not hold exactly the four Run buttons (stage 9c)');
   // the list of sections: buttons that move focus to a heading and never touch the address
   const jump = await page.evaluate(() => [...document.querySelectorAll('#page .sg-jump button[data-jump]')].map((b) => ({ id: b.getAttribute('data-jump'), h: Math.round(b.getBoundingClientRect().height) })));
   if (jump.length !== 8 || jump.some((j) => j.h < 44)) fail(`the section list is not eight 44 px buttons: ${JSON.stringify(jump)}`);
@@ -1562,6 +1568,7 @@ async function strategy7Inner(page, st, width, fail) {
   }
   const odd = await page.evaluate(() => [...document.querySelectorAll('#page button, #page a, #page input, #page select, #page textarea')]
     .filter((e) => e.id !== 'tv-attr-logo')   // the attribution link the chart library's licence requires
+    .filter((e) => !e.matches('.sg-run [data-run-field], .sg-run button[data-run-start]'))   // the Run blocks of stage 9c, checked by --stage9c
     .filter((e) => !(e.tagName === 'A' && e.matches('a.sg-sym') && /^#research\?stock=[A-Z0-9&.^=-]+$/.test(e.getAttribute('href') || '')))   // a pick links to the research page's stock drawer, nowhere else
     .filter((e) => !(e.tagName === 'A' && e.matches('[data-section="sg-screen"] a.sg-open') && /^#screener\?p=momentum&u=[A-Z0-9]+$/.test(e.getAttribute('href') || '')))   // the same list in the Screener (stage 9b, part 4)
     .filter((e) => !(e.tagName === 'BUTTON' && (e.matches('[data-retry], button[role="tab"][data-acct], button[role="tab"][data-h], button[data-more], button[data-jump]') || (e.matches('button[data-save]') && e.textContent === 'Export JSON') || (e.matches('[data-action="refresh-paper"]') && /^Refresh/.test(e.textContent.trim())))))
@@ -1569,9 +1576,10 @@ async function strategy7Inner(page, st, width, fail) {
   odd.forEach((c) => fail(`an unexpected control on a page that only reads: ${c}`));
   const flat = await page.evaluate(() => document.querySelector('#page').textContent.replace(/\s+/g, ' '));
   if (await page.locator('#page a[href]:not(#tv-attr-logo):not(a.sg-sym):not(a.sg-open)').count()) fail('the Strategy lab holds a link other than a pick or the way to the Screener');
-  if (!flat.includes('Research results, not recommendations and not orders. Nothing on this page starts a run, changes a setting or places an order.')) fail('the lead line is missing');
-  if (await page.locator('#page button').filter({ hasText: /^\s*(Run|Start|Execute|Enable|Apply)\b/i }).count()) fail('a button starts or applies something');
-  for (const w of ['Change this in Settings on the current dashboard.', "Set in the server's settings file, not on the dashboard.", "Fixed in the engine's code."]) if (!flat.includes(w)) fail(`the settings never say "${w}"`);
+  if (!flat.includes('Research results, not recommendations and not orders. A run here only reads prices and replaces a result.')) fail('the lead line is missing');
+  if (await page.locator('#page button:not([data-run-start])').filter({ hasText: /^\s*(Run|Start|Execute|Enable|Apply)\b/i }).count()) fail('a button other than the four Run buttons starts or applies something');
+  if ((await page.locator('#page .sg-run button[data-run-start]').count()) !== 4) fail('the page does not hold exactly the four Run buttons (stage 9c)');
+  for (const w of ['Change this on the Settings page.', "Set in the server's settings file, not on the dashboard.", "Fixed in the engine's code."]) if (!flat.includes(w)) fail(`the settings never say "${w}"`);
   // the Verdict / Status column is fully inside the visible part of its table box (no sideways scrolling to reach it) at every width
   const cells = await page.evaluate(() => [...document.querySelectorAll('td.sg-level, td.sg-status, [data-section="sg-factor"] tbody td:nth-child(2), [data-section="sg-validation"] tbody td:nth-child(3), [data-section="sg-signals"] tbody td:nth-child(2), [data-section="sg-signals"] tbody td:nth-child(3), [data-section="sg-screen"] tbody td:nth-child(2), [data-section="sg-deals"] .table-box:first-of-type tbody td:nth-child(4)')].map((c) => { const b = c.closest('.table-box').getBoundingClientRect(), r = c.getBoundingClientRect();
     return { left: r.left - b.left, right: b.right - r.right, text: c.innerText.trim().slice(0, 40) }; }));
@@ -1611,13 +1619,13 @@ async function strategy7Inner(page, st, width, fail) {
     rets.forEach((r) => { if (!/^▼ −/.test(r.text)) fail(`a falling return reads "${r.text}"`); if (r.color === colors.profit) fail(`a falling return "${r.text}" is drawn green`); if (r.color !== colors.loss) fail(`a falling return "${r.text}" is not in the loss colour`); });
   }
   if (st.name.startsWith('backtest') || st.name === 'full' || st.name === 'all-empty') {   // the portfolio backtest and its luck checks
-    const again = 'To run it again, use the Research tab on the current dashboard.';
+    const again = 'These checks belong to the portfolio backtest above: run it again there.';
     if (st.name === 'all-empty') {
-      if (!flat.includes('No portfolio backtest has been run since the dashboard last started. Run one from the Research tab on the current dashboard.')) fail('the empty portfolio backtest does not say what is true');
+      if (!flat.includes('No portfolio backtest has been run since the dashboard last started. Open “Run it” to start one.')) fail('the empty portfolio backtest does not say what is true');
       if (!/so there are no luck checks to show/.test(flat)) fail('the empty luck checks do not say why');
-      for (const w of ['No signal lab has been run since the dashboard last started. Run one from the Research tab on the current dashboard.', 'No factor screen has been run since the dashboard last started. Run one from the Research tab on the current dashboard.', 'No investor deals backtest has been run since the dashboard last started. Run one from the Research tab on the current dashboard.']) if (!flat.includes(w)) fail(`the empty page never says "${w}"`);
+      for (const w of ['No signal lab has been run since the dashboard last started. Open “Run it” to start one.', 'No factor screen has been run since the dashboard last started. Open “Run it” to start one.', 'No investor deals backtest has been run since the dashboard last started. Open “Run it” to start one.']) if (!flat.includes(w)) fail(`the empty page never says "${w}"`);
       if (!/Switching the market clears it\. The market is India now\./.test(flat)) fail('the empty screen does not say that switching the market clears it');
-      if (/Signal lab has been run since the dashboard last started\. Run one from the Research tab on the current dashboard\. Switching/i.test(flat)) fail('the empty signal lab says that switching the market clears it: the engine clears only the screen and the deals backtest');
+      if (/Signal lab has been run since the dashboard last started\. Open “Run it” to start one\. Switching/i.test(flat)) fail('the empty signal lab says that switching the market clears it: the engine clears only the screen and the deals backtest');
     } else {
       if (!flat.includes(again)) fail('the portfolio backtest does not say where to run it again');
       if (!/Factor portfolio, after charges/.test(flat) || !/NIFTY 50 with dividends \(NIFTYBEES\)/.test(flat) || !/Starting money/.test(flat) || !/Stocks with price history/.test(flat)) fail('the portfolio backtest table or facts are missing');
@@ -1652,15 +1660,15 @@ async function strategy7Inner(page, st, width, fail) {
   if (st.name === 'first-run') {   // an empty slot with a first run going: the engine's own line, the promise that the result appears here, and no invitation to start a second run
     const sig = await page.evaluate(() => { const e = document.querySelector('[data-section="sg-signals"]'); return e ? { text: e.innerText.replace(/\s+/g, ' '), job: !!e.querySelector('.sg-job[data-kind="running"]') } : null; });
     if (!sig || !sig.job || !/Running now, started 09:05 IST: no progress line yet/.test(sig.text)) fail(`the signal lab slot does not show the first run in progress: ${JSON.stringify(sig)}`);
-    else if (!/Its result appears here when it finishes\./.test(sig.text) || /Run one from the Research tab/.test(sig.text)) fail(`the signal lab slot does not say the result will appear, or invites a second start: ${JSON.stringify(sig)}`);
+    else if (!/Its result appears here when it finishes\./.test(sig.text) || /Open “Run it” to start one/.test(sig.text)) fail(`the signal lab slot does not say the result will appear, or invites a second start: ${JSON.stringify(sig)}`);
     for (const w of ['No factor screen has been run', 'No investor deals backtest has been run', 'No portfolio backtest has been run']) if (!flat.includes(w)) fail(`the first signal lab run changed the other slots: "${w}" is missing`);
   }
   const toolStates = ['signal', 'signal-pit', 'screen', 'screen-quality', 'deals-backtest', 'deals-one', 'deals-unpriced', 'tools-failed', 'tools-running', 'full'];
   if (toolStates.includes(st.name)) {   // the signal lab, the factor screen and the investor deals backtest
-    const again = 'To run it again, use the Research tab on the current dashboard.', sec = (n) => page.evaluate((x) => { const e = document.querySelector(`[data-section="${x}"]`); return e ? e.innerText.replace(/\s+/g, ' ') : ''; }, n);
+    const sec = (n) => page.evaluate((x) => { const e = document.querySelector(`[data-section="${x}"]`); return e ? e.innerText.replace(/\s+/g, ' ') : ''; }, n);
     if (['signal', 'signal-pit', 'tools-failed', 'tools-running', 'full'].includes(st.name)) {
       const t = await sec('sg-signals');
-      if (!t.includes(again) || !/Top minus bottom fifth, before charges/i.test(t) || !/charges [\d.]+% a round trip/.test(t) || !/When NIFTYBEES was above its 200-day average/.test(t)) fail('the signal lab misses its caveats');
+      if (!/Top minus bottom fifth, before charges/i.test(t) || !/charges [\d.]+% a round trip/.test(t) || !/When NIFTYBEES was above its 200-day average/.test(t)) fail('the signal lab misses its caveats');
       const tabs = () => page.evaluate(() => ({ sel: [...document.querySelectorAll('[data-section="sg-signals"] button[role="tab"]')].filter((b) => b.getAttribute('aria-selected') === 'true').map((b) => b.getAttribute('data-h')), stops: [...document.querySelectorAll('[data-section="sg-signals"] button[role="tab"]')].filter((b) => b.tabIndex === 0).map((b) => b.getAttribute('data-h')),
         focus: document.activeElement && document.activeElement.getAttribute('data-h'), hash: location.hash, panel: document.querySelectorAll('[data-section="sg-signals"] [role="tabpanel"]').length, controls: [...document.querySelectorAll('[data-section="sg-signals"] button[role="tab"]')].every((b) => !!document.getElementById(b.getAttribute('aria-controls'))) }));
       let a = await tabs();
@@ -1684,7 +1692,7 @@ async function strategy7Inner(page, st, width, fail) {
     }
     if (['screen', 'screen-quality', 'tools-failed', 'tools-running', 'full'].includes(st.name)) {
       const t = await sec('sg-screen');
-      if (!t.includes(again) || !/eligible of \d+ scored/.test(t) || !/Score \(the engine's ranking\)/i.test(t)) fail('the factor screen misses its line or its caveats');
+      if (!/eligible of \d+ scored/.test(t) || !/Score \(the engine's ranking\)/i.test(t)) fail('the factor screen misses its line or its caveats');
       if (['screen-quality', 'full'].includes(st.name) && (!/bank or finance/.test(t) || !/Quality and value use today's figures/.test(t) || !/Return on equity/i.test(t))) fail('the quality screen misses its overlay words');
       const links = await page.evaluate(() => [...document.querySelectorAll('[data-section="sg-screen"] a.sg-sym')].map((a) => a.getAttribute('href')));
       if (!links.length || links.some((h) => !/^#research\?stock=SAMPLE-[A-T]$/.test(h))) fail(`the screen's symbols do not link to the research stock drawer only: ${JSON.stringify(links)}`);
@@ -1692,7 +1700,7 @@ async function strategy7Inner(page, st, width, fail) {
     }
     if (['deals-backtest', 'deals-one', 'tools-failed', 'tools-running', 'full'].includes(st.name)) {
       const t = await sec('sg-deals');
-      if (!t.includes(again) || !/Buys, after charges/i.test(t) || !/Sells: the stock against the index afterwards \(right when it lagged\)/i.test(t) || !/charges 55 bps a round trip/.test(t) || /histogram/i.test(t)) fail('the deals backtest misses its labels');
+      if (!/Buys, after charges/i.test(t) || !/Sells: the stock against the index afterwards \(right when it lagged\)/i.test(t) || !/charges 55 bps a round trip/.test(t) || /histogram/i.test(t)) fail('the deals backtest misses its labels');
       const rows = () => page.evaluate(() => [...document.querySelectorAll('[data-section="sg-deals"] tr[data-row]')].length);
       if (['deals-backtest', 'full'].includes(st.name)) {
         if ((await rows()) !== 20 || !(await page.locator('[data-section="sg-deals"] button[data-more="deals"]').count())) fail(`the deals backtest does not start with twenty deals and "Show 20 more" (${await rows()})`);
@@ -5942,6 +5950,173 @@ async function runStage9b4(browser, base, problems, shots) {
   if (!only) rep.missing.forEach((n) => problems.push(`no coverage was read for ${n} (it never loaded)`));
 }
 
+// ===================== Stage 9c (the Run buttons of the Strategy lab), the dedicated check: --stage9c ============================================================================================
+// The four Run blocks in Chromium, with a small engine kept here: a list of running jobs and of ended ones, and the four results of strategy-tools.json. Every request is recorded:
+//  - a GET is answered from the fixtures; a POST only to one of the four addresses, and only in a state that names it, with its exact body. Any other method, address or origin fails the run and is aborted;
+//  - no state sends more than it names: a refusal, a run with no clear answer and a cancelled question are each checked for a second send;
+//  - nothing here can reach a price source or a broker: the sample server serves the shell's own files and nothing else.
+// The states of S9C_DEFS run at 1440, 1024, 768 and 390 px, with the generic rules of every stage (Tab, outlines, 44 px, contrast, no sideways scroll). Pictures go only to docs/design/rebuild/stage9c.
+const QUALITY9C = 60;
+const S9C_COVERED = ['/next/static/pages/strategy-run.js', '/next/static/pages/strategy-run-model.js', '/next/static/services/strategy-service.js'];
+const S9C_ALL = [1440, 1024, 768, 390];
+const H9C_SHOTS = { closed: [1440, 390], open: [1440, 1024, 768, 390], invalid: [1440, 390], confirm: [1440, 1024, 768, 390], running: [1440, 390], refused: [1440, 390], unknown: [1440, 390], finished: [1440, 390], failed: [1440, 390] };
+const S9C_KIND = { '/api/screen': 'screen', '/api/factor-backtest': 'factor_backtest', '/api/signal-lab': 'signal_lab', '/api/backtest': 'backtest' };
+const S9C_SLOT = { screen: 'sg-screen', factor_backtest: 'sg-factor', signal_lab: 'sg-signals', backtest: 'sg-deals' };
+const S9C_LAB = ['/api/signal-lab', { universe: 'NIFTY50', years: 5, horizons: '5,20,60' }], S9C_BT = ['/api/factor-backtest', { universe: 'NIFTY200', years: 5, top: 20 }];
+const S9C_REFUSAL = '3 research tools are already running (at most 3 at once); try again when one finishes.';
+const S9C_TALLY = { pages: 0, gets: 0, posts: 0 };
+let s9cCov = null;
+const s9cBlock = (kind) => `#page [data-run="${kind}"]`;
+const s9cOpen = (page, kind) => page.click(`${s9cBlock(kind)} summary`);
+const s9cNote = (page, kind) => page.evaluate((s) => { const e = document.querySelector(`${s} [data-run-note]`); return e && !e.hidden ? e.textContent : ''; }, s9cBlock(kind));
+const s9cSays = (page, fail, kind, words) => s9bWait(page, fail, ([s, w]) => { const e = document.querySelector(`${s} [data-run-note]`); return !!e && !e.hidden && e.textContent.includes(w); }, [s9cBlock(kind), words], `"${words}"`);
+const s9cOff = (page, kind) => page.evaluate((s) => document.querySelector(`${s} button[data-run-start]`).disabled, s9cBlock(kind));
+async function s9cPress(page, fail, kind, yes) {
+  await page.click(`${s9cBlock(kind)} button[data-run-start]`);
+  if (!(await s9bWait(page, fail, () => !!document.querySelector('dialog[open] .dialog-confirm'), null, 'the question before a run'))) return;
+  if (yes !== undefined) await page.click(`dialog[open] ${yes ? '.dialog-confirm' : '.dialog-cancel'}`);
+}
+async function s9cSnap(page, st, name, kind) {   // the tool's section, from its heading to a little under the Run block
+  st.snapped.push(name);
+  const width = page.viewportSize().width;
+  if (!SHOTS || !H9C_SHOTS[name].includes(width)) return;
+  const file = path.join(SHOTS_DIR9C, `run-${name}-${width}.jpg`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (name !== 'finished' && name !== 'failed') await dismissToasts(page);   // (those two show the toast)
+  if (kind) await page.evaluate((s) => { const e = document.querySelector(s); window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 90); }, `#page [data-section="${S9C_SLOT[kind]}"]`);
+  await page.mouse.move(2, 2); await page.waitForTimeout(300);
+  await page.screenshot({ path: file, type: 'jpeg', quality: QUALITY9C });
+  st.shots.push(file);
+}
+const S9C_DEFS = {
+  closed: { posts: [], flow: async (page, fail, st) => {
+    const g = await page.evaluate(() => [...document.querySelectorAll('#page .sg-run')].map((e) => [e.getAttribute('data-run'), e.closest('[data-section]').getAttribute('data-section'), e.querySelector('details').open, e.querySelector('summary').textContent, e.closest('[data-section]').querySelector('h2').nextElementSibling.contains(e)]));
+    s9b3Same(fail, 'the four closed blocks, each under its heading', g, [['factor_backtest', 'sg-factor', false, 'Run again', true], ['signal_lab', 'sg-signals', false, 'Run again', true], ['screen', 'sg-screen', false, 'Run again', true], ['backtest', 'sg-deals', false, 'Run again', true]]);
+    await s9cSnap(page, st, 'closed', 'factor_backtest');
+  } },
+  first: { empty: true, posts: [], flow: async (page, fail) => {
+    s9b3Same(fail, 'the summaries with no result yet', await page.evaluate(() => [...document.querySelectorAll('#page .sg-run summary')].map((e) => e.textContent)), ['Run it', 'Run it', 'Run it', 'Run it']);
+    if (!(await page.textContent('#page')).includes('No factor screen has been run since the dashboard last started. Open “Run it” to start one.')) fail('an empty tool does not point to its own block');
+  } },
+  open: { posts: [], flow: async (page, fail, st) => {   // every control of the four blocks, reached and measured by the generic rules
+    for (const k of Object.keys(S9C_SLOT)) await s9cOpen(page, k);
+    await page.selectOption('#sg-run-backtest-who', 'other');
+    if (!(await page.isVisible('#sg-run-backtest-other'))) fail('"Another name…" did not open its box');
+    await s9cSnap(page, st, 'open', 'backtest');
+  } },
+  invalid: { posts: [], flow: async (page, fail, st) => {
+    await s9cOpen(page, 'backtest'); await page.fill('#sg-run-backtest-days', '5'); await page.fill('#sg-run-backtest-horizons', '5 and 20'); await page.click(`${s9cBlock('backtest')} button[data-run-start]`);
+    const g = await page.evaluate(() => [document.activeElement.id, !!document.querySelector('dialog[open]'), document.querySelector('#sg-run-backtest-days-note').textContent, document.querySelector('#sg-run-backtest-horizons-note').textContent]);
+    s9b3Same(fail, 'a wrong choice', g, ['sg-run-backtest-days', false, 'Type a whole number from 30 to 1500.', 'Type up to five whole numbers from 1 to 250, with commas.']);
+    await s9cSnap(page, st, 'invalid', 'backtest');
+  } },
+  confirm: { posts: [], dialog: true, flow: async (page, fail, st) => {
+    await s9cOpen(page, 'factor_backtest'); await s9cPress(page, fail, 'factor_backtest');
+    const t = await page.evaluate(() => document.querySelector('dialog[open]').innerText.replace(/\s+/g, ' '));
+    for (const w of ['Run the portfolio backtest?', 'It places no order.', 'A replay cannot be created or stepped until it ends.', 'Each extra try makes a lucky result more likely.', 'Nifty 200', 'will be replaced']) if (!t.includes(w)) fail(`the question lacks "${w}": ${t.slice(0, 300)}`);
+    await s9cSnap(page, st, 'confirm');
+  } },
+  cancelled: { posts: [], flow: async (page, fail) => {
+    await s9cOpen(page, 'screen'); await s9cPress(page, fail, 'screen', false); await page.waitForTimeout(300);
+    if (await s9cOff(page, 'screen')) fail('the button stayed off after Cancel');
+    if (!(await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-run-start') === 'screen'))) fail('the focus did not come back to the button after Cancel');
+  } },
+  running: { answer: 'start', posts: [S9C_LAB], flow: async (page, fail, st) => {
+    await s9cOpen(page, 'signal_lab'); await s9cPress(page, fail, 'signal_lab', true); await s9cSays(page, fail, 'signal_lab', 'Started. The result appears here when it ends.');
+    await s9bWait(page, fail, () => /a new run started 11:00 IST/.test(document.querySelector('[data-section="sg-signals"]').textContent), null, 'the progress line of the run');
+    if (!(await s9cOff(page, 'signal_lab'))) fail('the button works while its run is going');
+    await s9cSnap(page, st, 'running', 'signal_lab');
+  } },
+  others: { answer: 'start', posts: [['/api/screen', { universe: 'NIFTYMIDCAP150', top: 30, quality: true, value: false }], ['/api/backtest', { investor: 'Sample Investor Two', days: 90, horizons: '5,20', cost_bps: 35.5 }]], flow: async (page, fail) => {   // the other two tools, with every choice changed, both going at once
+    await s9cOpen(page, 'screen'); await page.selectOption('#sg-run-screen-universe', 'NIFTYMIDCAP150'); await page.fill('#sg-run-screen-top', '30'); await page.check('#sg-run-screen-quality'); await s9cPress(page, fail, 'screen', true); await s9cSays(page, fail, 'screen', 'Started.');
+    await s9cOpen(page, 'backtest'); await page.selectOption('#sg-run-backtest-who', 'Sample Investor Two'); await page.fill('#sg-run-backtest-days', '90'); await page.fill('#sg-run-backtest-horizons', '20, 5'); await page.fill('#sg-run-backtest-cost-bps', '35.5');
+    await s9cPress(page, fail, 'backtest', true); await s9cSays(page, fail, 'backtest', 'Started.');
+    if (!(await s9cOff(page, 'screen')) || !(await s9cOff(page, 'backtest')) || (await s9cOff(page, 'signal_lab'))) fail('the buttons do not follow the two runs that are going');
+    s9b3Same(fail, 'the choices kept while the sections were drawn again', await page.evaluate(() => [document.querySelector('#sg-run-screen-top').value, document.querySelector('#sg-run-screen-quality').checked, document.querySelector('#sg-run-backtest-days').value]), ['30', true, '90']);
+  } },
+  halted: { answer: 'start', halted: true, posts: [S9C_LAB], flow: async (page, fail) => {   // all trading is stopped: a research run places no order, so it stays allowed (the engine's own rule)
+    if (!/stopped/i.test(await page.textContent('#mode'))) fail('the header does not say that trading is stopped');
+    await s9cOpen(page, 'signal_lab'); await s9cPress(page, fail, 'signal_lab', true); await s9cSays(page, fail, 'signal_lab', 'Started.');
+  } },
+  refused: { answer: 'refuse', posts: [S9C_BT], flow: async (page, fail, st) => {
+    await s9cOpen(page, 'factor_backtest'); await s9cPress(page, fail, 'factor_backtest', true); await s9cSays(page, fail, 'factor_backtest', `Not started. ${S9C_REFUSAL}`);
+    if (await s9cOff(page, 'factor_backtest')) fail('the button stayed off after a refusal');
+    await s9cSnap(page, st, 'refused', 'factor_backtest');
+  } },
+  unknown: { answer: 'drop', posts: [S9C_BT], flow: async (page, fail, st) => {
+    await s9cOpen(page, 'factor_backtest'); await s9cPress(page, fail, 'factor_backtest', true); await s9cSays(page, fail, 'factor_backtest', 'No run of this tool is in progress now. Check the time of the result before you run it again.');
+    await s9cSnap(page, st, 'unknown', 'factor_backtest');
+  } },
+  finished: { answer: 'start', posts: [S9C_LAB], flow: async (page, fail, st) => s9cEnds(page, fail, st, 'finished', true, 'Signal lab: finished. The new result is on the page.') },
+  failed: { answer: 'start', posts: [S9C_LAB], flow: async (page, fail, st) => s9cEnds(page, fail, st, 'failed', false, 'Signal lab: the run failed. RuntimeError: the price source did not answer (invented)') },
+};
+async function s9cEnds(page, fail, st, name, ok, words) {   // a run that ends while the page is open: found by the page's own 10-second read
+  await s9cOpen(page, 'signal_lab'); await page.selectOption('#sg-run-signal-lab-universe', 'NIFTY50'); await s9cPress(page, fail, 'signal_lab', true); await s9cSays(page, fail, 'signal_lab', 'Started.');
+  const later = '2026-12-15T05:33:00Z', job = st.state.running_jobs.pop(), end = Object.assign({}, job, { finished_at: '2026-12-15T05:32:50+00:00', ok, message: ok ? 'sample' : 'RuntimeError: the price source did not answer (invented)' });
+  st.state.jobs = [end]; if (ok) st.state.signal_lab.at = end.finished_at;
+  await page.clock.setFixedTime(new Date(later));
+  const came = await page.waitForFunction(([s, w]) => { const e = document.querySelector(`${s} [data-run-note]`); return e && e.textContent.includes(w); }, [s9cBlock('signal_lab'), words], { timeout: 14000 }).then(() => true, () => false);
+  if (!came) fail(`"${words}" never came: ${await s9cNote(page, 'signal_lab')}`);
+  if ((await page.locator('.toast-region .toast').count()) !== 1) fail('the end of a run is not told by exactly one toast');
+  if (await s9cOff(page, 'signal_lab')) fail('the button stayed off after the run ended');
+  if (ok && !/run at 11:02 IST/.test(await page.textContent('[data-section="sg-signals"]'))) fail('the new result is not on the page');
+  await s9cSnap(page, st, name, 'signal_lab'); await dismissToasts(page);
+}
+function s9cHandler(st) {
+  return (origin, fail) => async (route) => {
+    const r = route.request(), u = new URL(r.url()), p = u.pathname, m = r.method(), json = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (u.origin !== origin) { fail(`blocked request to another host ${m} ${r.url()}`); return route.abort(); }
+    if (m === 'POST') {
+      const kind = S9C_KIND[p]; let body = null; try { body = JSON.parse(r.postData()); } catch (e) { /* stays null */ }
+      st.posts.push([p, body]); S9C_TALLY.posts += 1;
+      if (!kind || u.search || !st.def.answer) { fail(`blocked POST ${p}: this state sends nothing there`); return route.abort(); }
+      if (st.def.answer === 'drop') return route.abort();
+      const job = { id: 7 + st.state.jobs.length, kind, started_at: '2026-12-15T05:30:00+00:00', finished_at: null, ok: null, message: '', result: null };
+      if (st.def.answer === 'refuse') return json(202, Object.assign(job, { ok: false, finished_at: job.started_at, message: S9C_REFUSAL }));
+      st.state.running_jobs.push(Object.assign({ label: 'The run' }, job)); st.state.jobs.push(job);
+      return json(202, job);
+    }
+    if (m !== 'GET') { fail(`blocked ${m} ${p}`); return route.abort(); }
+    if (!p.startsWith('/api/')) { if (!SC_SHELL_FILES.test(p) || u.search) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`); return route.continue(); }
+    S9C_TALLY.gets += 1;
+    const a = p === '/api/state' ? st.state : st.answers[p], v = typeof a === 'function' ? a(u) : a;
+    if (v === undefined) { fail(`no fixture for GET ${p}${u.search}`); return json(404, { error: 'no fixture' }); }
+    return json(200, v);
+  };
+}
+async function s9cChecks(page, st, width, fail) {
+  const g = await page.evaluate(() => ({ text: document.body.innerText, local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie }));
+  for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /\[object/, /Loading…/, /Paper trading only/, /current dashboard/, /Place (REAL |practice )?order/i, /Buy now/i]) if (bad.test(g.text)) fail(`the page text holds ${bad}`);
+  if (g.local.some((k) => k !== 'liveSeen') || g.session.length || g.cookie) fail(`something other than the last-visit marker is in browser storage: ${JSON.stringify([g.local, g.session, g.cookie])}`);
+  s9b3Same(fail, 'the pictures the flow reached', st.snapped, H9C_SHOTS[st.name] ? [st.name] : []);
+  s9b3Same(fail, 'what the whole state sent, address and body', st.posts, st.def.posts);
+  S9C_TALLY.pages += 1;
+}
+function s9cBuild(name) {
+  const def = S9C_DEFS[name], state = JSON.parse(JSON.stringify(FX('strategy-tools').state_full));
+  Object.assign(state, { running_jobs: [], jobs: [] }); state.settings.investors = ['Sample Investor One', 'Sample Investor Two'];
+  if (def.halted) state.halt = JSON.parse(JSON.stringify(FX('deals-approvals').state_halted.halt));
+  if (def.empty) for (const k of Object.keys(S9C_SLOT)) state[k] = null;
+  const st = { name, def, stage9c: true, state, stopped: def.halted === true, posts: [], snapped: [], hash: 'strategy', coverage: s9cCov, timezone: H9_TZ, scale: 1, clock: HEALTH_NOW, allow: [], dropped: def.answer === 'drop' ? def.posts.map((x) => x[0]) : [], dialog: def.dialog === true, shoot: () => false };
+  st.answers = strategyAnswers('live', 'state_full', 'paper', 'tfull');
+  st.handler = s9cHandler(st);
+  st.early = async (page, fail) => { await def.flow(page, fail, st); if (!def.dialog) await s9bRest(page); };
+  return st;
+}
+async function runStage9c(browser, base, problems, shots) {
+  const only = process.env.STAGE9C_ONLY ? process.env.STAGE9C_ONLY.split(',') : null;
+  s9cCov = h9Coverage(S9C_COVERED);
+  for (const name of Object.keys(S9C_DEFS)) {
+    if (only && !only.includes(name)) continue;
+    for (const w of S9C_ALL) { const st = s9cBuild(name); st.shots = shots; await checkOne(browser, base, 'strategy', S9B_SIZES[w], problems, shots, st); }
+  }
+  const rep = s9cCov.report();
+  console.log(`Stage 9c requests: ${S9C_TALLY.pages} pages; ${S9C_TALLY.gets} engine reads and ${S9C_TALLY.posts} sends, every one answered here`);
+  console.log(`Stage 9c JS coverage: ${rep.line}`);
+  if (rep.never.length) console.log(`functions of the stage 9c files the run never called (information, not a failure): ${rep.never.length}: ${rep.never.slice(0, 40).join('; ')}`);
+  if (!only) rep.missing.forEach((n) => problems.push(`no coverage was read for ${n} (it never loaded)`));
+}
+
 async function main() {
   const plan = shotsPlan(process.argv.slice(2), process.env), dir = plan.dir;
   if (STAGE7) SHOTS_DIR7 = dir;
@@ -5953,6 +6128,7 @@ async function main() {
   if (STAGE9B2) SHOTS_DIR9B2 = dir;
   if (STAGE9B3) SHOTS_DIR9B3 = dir;
   if (STAGE9B4) SHOTS_DIR9B4 = dir;
+  if (STAGE9C) SHOTS_DIR9C = dir;
   if (SHOTS) clearShots(dir, plan.pattern);   // only this stage's own pictures directly in its folder (stage 7: strategy-*.jpg)
   const sample = ARG_BASE ? null : await startSample();
   ownSample = sample !== null;
@@ -5972,6 +6148,7 @@ async function main() {
     else if (STAGE9B2) await runStage9b2(browser, base, problems, shots);
     else if (STAGE9B3) await runStage9b3(browser, base, problems, shots);
     else if (STAGE9B4) await runStage9b4(browser, base, problems, shots);
+    else if (STAGE9C) await runStage9c(browser, base, problems, shots);
     else if (STAGE6) { await runStage6(browser, base, problems, shots); await runResearch6(browser, base, problems, shots); }
     else if (process.env.SCREENER_ONLY) await runScreener8b(browser, base, problems, shots);   // (while working on the Screener's states: only those)
     else {
@@ -6000,7 +6177,8 @@ async function main() {
   const written9b2 = SHOTS && STAGE9B2 ? fs.readdirSync(dir).filter((f) => STAGE9B2_FILES.test(f)) : [];
   const written9b3 = SHOTS && STAGE9B3 ? fs.readdirSync(dir).filter((f) => STAGE9B3_FILES.test(f)) : [];
   const written9b4 = SHOTS && STAGE9B4 ? fs.readdirSync(dir).filter((f) => STAGE9B4_FILES.test(f)) : [];
-  console.log(SHOTS ? (STAGE9B4 ? `${written9b4.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B3 ? `${written9b3.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B2 ? `${written9b2.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B ? `${written9b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9S ? `${written9s.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9 ? `${written9.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8B ? `${written8b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
+  const written9c = SHOTS && STAGE9C ? fs.readdirSync(dir).filter((f) => STAGE9C_FILES.test(f)) : [];
+  console.log(SHOTS ? (STAGE9C ? `${written9c.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B4 ? `${written9b4.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B3 ? `${written9b3.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B2 ? `${written9b2.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B ? `${written9b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9S ? `${written9s.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9 ? `${written9.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8B ? `${written8b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
   if (SHOTS && STAGE7) { if (written7.length !== 4 + SHOT_STATES7.length) problems.push(`expected ${4 + SHOT_STATES7.length} stage 7 screenshots, wrote ${written7.length}`); if (total7 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total7 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   if (SHOTS && STAGE8) { const only8 = process.env.STAGE8_ONLY ? process.env.STAGE8_ONLY.split(',') : null, want8 = r8Defs().filter((d) => !only8 || only8.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8.length !== want8) problems.push(`expected ${want8} stage 8 screenshots, wrote ${written8.length}`); if (total8 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total8 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   if (SHOTS && STAGE8B) { const only8b = process.env.STAGE8B_ONLY ? process.env.STAGE8B_ONLY.split(',') : null, want8b = sc8bDefs().filter((d) => !only8b || only8b.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8b.length !== want8b) problems.push(`expected ${want8b} stage 8b screenshots, wrote ${written8b.length}`); if (total > 6 * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
@@ -6034,9 +6212,14 @@ async function main() {
     const want9b4 = s9b4Pictures(only9b4).reduce((n, [, w]) => n + w.length, 0);
     if (written9b4.length !== want9b4) problems.push(`expected ${want9b4} stage 9b part 4 screenshots, wrote ${written9b4.length}`);
   }
+  if (SHOTS && STAGE9C) {
+    const only9c = process.env.STAGE9C_ONLY ? process.env.STAGE9C_ONLY.split(',') : null;
+    const want9c = Object.entries(H9C_SHOTS).filter(([n]) => !only9c || only9c.includes(n)).reduce((n, [, w]) => n + w.length, 0);
+    if (written9c.length !== want9c) problems.push(`expected ${want9c} stage 9c screenshots, wrote ${written9c.length}`);
+  }
   const wantShots = STAGE6 ? 26 : STAGE5 ? 2 * 3 * SIZES.length + 6 : PAGES.length * SIZES.length;   // stage 5: live, saved and not linked at three widths per page, plus six more states at 1440
-  if (SHOTS && !STAGE7 && !STAGE8 && !STAGE8B && !STAGE9 && !STAGE9S && !STAGE9B && !STAGE9B2 && !STAGE9B3 && !STAGE9B4 && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
-  const limitMb = STAGE8 || STAGE8B || STAGE9 || STAGE9S || STAGE9B || STAGE9B2 || STAGE9B3 || STAGE9B4 ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
+  if (SHOTS && !STAGE7 && !STAGE8 && !STAGE8B && !STAGE9 && !STAGE9S && !STAGE9B && !STAGE9B2 && !STAGE9B3 && !STAGE9B4 && !STAGE9C && shots.length !== wantShots) problems.push(`expected ${wantShots} screenshots, wrote ${shots.length}`);
+  const limitMb = STAGE8 || STAGE8B || STAGE9 || STAGE9S || STAGE9B || STAGE9B2 || STAGE9B3 || STAGE9B4 || STAGE9C ? 6 : STAGE6 ? 6.5 : STAGE5 ? 6 : 4;   // stage 5 writes 23 pictures, the long Portfolio page is about 0.3 MB each
   if (SHOTS && total > limitMb * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the ${limitMb} MB limit`);
   CSP_HITS.forEach((h) => problems.push(`Content-Security-Policy violation: ${h}`));
   console.log(`Content-Security-Policy: ${CSP_HITS.length} violation(s) in ${cspPages} page(s)`);
@@ -6052,7 +6235,7 @@ async function main() {
 // states alone while working on them) prints a loud PARTIAL RUN line instead and exits with 3, so nothing that reads the exit code or the last line takes it for the real result.
 // Every *_ONLY switch this file reads must be listed here (a test reads the file and fails on one that is not).
 const OK_LINE = 'OK: no sideways scroll, no console errors, every control reachable by Tab with a visible outline, contrast at least 4.5:1, no request other than a same-origin GET';
-const PARTIAL_SWITCHES = { SCREENER_ONLY: 'Screener states', STAGE8_ONLY: 'Replay (stage 8) states', STAGE8B_ONLY: 'Screener (stage 8b) states', STAGE9_ONLY: 'System health (stage 9) states', STAGE9S_ONLY: 'Settings (stage 9s) states', STAGE9B_ONLY: 'practice side (stage 9b) states', STAGE9B2_ONLY: 'stage 9b part 2 states', STAGE9B3_ONLY: 'stage 9b part 3 states', STAGE9B4_ONLY: 'stage 9b part 4 states' };
+const PARTIAL_SWITCHES = { SCREENER_ONLY: 'Screener states', STAGE8_ONLY: 'Replay (stage 8) states', STAGE8B_ONLY: 'Screener (stage 8b) states', STAGE9_ONLY: 'System health (stage 9) states', STAGE9S_ONLY: 'Settings (stage 9s) states', STAGE9B_ONLY: 'practice side (stage 9b) states', STAGE9B2_ONLY: 'stage 9b part 2 states', STAGE9B3_ONLY: 'stage 9b part 3 states', STAGE9B4_ONLY: 'stage 9b part 4 states', STAGE9C_ONLY: 'stage 9c states' };
 function finish(env, problems) {
   if (problems && problems.length) return { code: 1, text: `FAILED: ${problems.length} problem(s)` };
   const narrowed = Object.keys(PARTIAL_SWITCHES).filter((k) => env[k]);
@@ -6061,4 +6244,4 @@ function finish(env, problems) {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-else module.exports = { finish, ratingProblems, csvCells, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, STAGE8B_FILES, OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, OUT9B, OUT9B2, OUT9B3, OUT9B4, STAGE9_FILES, STAGE9S_FILES, STAGE9B_FILES, STAGE9B2_FILES, STAGE9B3_FILES, STAGE9B4_FILES };
+else module.exports = { finish, ratingProblems, csvCells, shotsPlan, clearShots, STAGE7_FILES, STAGE8_FILES, STAGE8B_FILES, OUT, OUT5, OUT6, OUT7, OUT8, OUT8B, OUT9, OUT9S, OUT9B, OUT9B2, OUT9B3, OUT9B4, OUT9C, STAGE9_FILES, STAGE9S_FILES, STAGE9B_FILES, STAGE9B2_FILES, STAGE9B3_FILES, STAGE9B4_FILES, STAGE9C_FILES };

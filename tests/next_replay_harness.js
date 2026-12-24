@@ -105,8 +105,8 @@ check("the six-path list is untouched: the six still send, a seventh does not, a
   await assert.rejects(() => A.get("/replay/api/meta"), refused);
   assert.strictEqual(f.calls.length, 6);
   assert.ok(Object.isFrozen(Api) && Object.isFrozen(A));
-  assert.deepStrictEqual(Object.keys(A).sort(), ["askPost", "get", "post", "practiceGet", "practicePost", "replayGet", "replayPost", "researchPost", "settingsPost"]);   // stage 9: settingsPost (its own third list, tested in next_settings_harness.js)
-  assert.deepStrictEqual(Object.keys(Api).sort(), ["TIMEOUT_MS", "askPost", "create", "get", "post", "practiceGet", "practicePost", "replayGet", "replayPost", "researchPost", "settingsPost"]);
+  assert.deepStrictEqual(Object.keys(A).sort(), ["askPost", "get", "post", "practiceGet", "practicePost", "replayGet", "replayPost", "researchPost", "settingsPost", "toolPost"]);   // stage 9: settingsPost (its own third list, tested in next_settings_harness.js)
+  assert.deepStrictEqual(Object.keys(Api).sort(), ["TIMEOUT_MS", "askPost", "create", "get", "post", "practiceGet", "practicePost", "replayGet", "replayPost", "researchPost", "settingsPost", "toolPost"]);
   assert.strictEqual(Api.REPLAY_ACTIONS, undefined); assert.strictEqual(Api.POST_PATHS, undefined); assert.strictEqual(Api.REPLAY_CREATE, undefined); assert.strictEqual(Api.SETTINGS_POSTS, undefined);
 });
 check("replay service: exact literals, arguments checked before any request", async () => {
@@ -568,7 +568,7 @@ check("replay page: Open goes to #replay?r=<slug> by the address, so Back return
   const seen = []; const TrialView = {render: (el, slug) => seen.push(slug), leave: () => seen.push("leave")};
   const t = pageRig({hash: "#replay?r=sample-replay-one", TrialView}); await t.page.render(t.root); await flushN(); assert.deepStrictEqual(seen, ["sample-replay-one"]); assert.strictEqual(t.calls.trials, 0, "the list is not read for a replay"); assert.strictEqual(t.calls.meta, 0); t.page.leave(); assert.deepStrictEqual(seen, ["sample-replay-one", "leave"]);
   const b = pageRig({hash: "#replay?r=Bad%20Slug", TrialView}); await b.page.render(b.root); await flushN(); assert.deepStrictEqual(seen, ["sample-replay-one", "leave"], "an r that fails the rule is ignored"); assert.ok(b.root.html("rp-list").includes('data-state="ready"')); b.page.leave();
-  const n = pageRig({hash: "#replay?r=sample-replay-one"}); await n.page.render(n.root); await flushN(); assert.ok(/data-section="rp-trial"/.test(n.root.innerHTML) && strip(n.root.innerHTML).includes("Not on this page yet")); assert.strictEqual(n.calls.trials, 0); n.root.clickHome(); assert.strictEqual(n.win.location.hash, "#replay"); n.page.leave();
+  const n = pageRig({hash: "#replay?r=sample-replay-one"}); await n.page.render(n.root); await flushN(); assert.ok(/data-section="rp-trial"/.test(n.root.innerHTML) && strip(n.root.innerHTML).includes("This replay could not be opened on this page.")); assert.strictEqual(n.calls.trials, 0); n.root.clickHome(); assert.strictEqual(n.win.location.hash, "#replay"); n.page.leave();
 });
 check("replay page: engine text is shown as text, and the page holds no form, no storage, no network call, no inline handler and no 'Paper trading only'", async () => {
   const hostile = clone(hx.trials); hostile[0].name = '"><script>alert(1)</script>'; hostile[0].universe = "<b>U</b>";

@@ -1,7 +1,7 @@
 // The Strategy lab's result sections, drawn by the page (strategy.js) from the shared state read: the portfolio backtest and its luck checks. Each section is
 // {id, title, draw(stateResult, params, now) -> {state, message?, body, chart?}}; the page puts `body` in the section, mounts `chart` ({title, points, compare}) into
 // the body's [data-chart-mount] and adds the engine's "running now / last run failed" lines that the model gives. This file only draws: every word and figure comes
-// from StrategyBacktest (strategy-backtest-model.js), every engine text is escaped here, and nothing on it can start a run: a result says where to run it again.
+// from StrategyBacktest (strategy-backtest-model.js), every engine text is escaped here, and nothing in it starts a run: the Run block under a tool's heading is strategy-run.js.
 // Results live in the dashboard's memory only: an engine restart empties them, and the empty state says so.
 (function () {
   "use strict";
@@ -14,7 +14,7 @@
   var PAGE = 20;   // rows shown at first, and added by each "Show 20 more"
 
   var WHO_NOTE = "The engine counts this at the last horizon the run was asked for and does not say which it is (60 days for the usual 5, 20 and 60).";
-  var AGAIN = "To run it again, use the Research tab on the current dashboard.";
+  var AGAIN = "These checks belong to the portfolio backtest above: run it again there.";
   var MARK = {Passed: "✓", Failed: "✕", Incomplete: "…", "Not evaluated": "–"};
   var TONES = ["profit", "loss", "warning", "flat", "none"];
 
@@ -56,7 +56,7 @@
     var picks = m.picks ? '<p class="sg-note">Last picks, ' + esc(m.picks.date) + " (" + esc(m.picks.eligible) + " eligible)" + (m.picks.symbols.length ? ":</p>" : ": none, the portfolio stayed in cash.</p>") +
       (m.picks.symbols.length ? '<ul class="sg-picks">' + m.picks.symbols.map(function (s) { return "<li>" + link(s) + "</li>"; }).join("") + "</ul>" : "") : "";
     var body = '<p class="sg-lead-line">' + esc(m.period) + "</p>" + jobHtml(m.job) + chart + table + tiles + picks +
-      m.assumptions.map(function (a) { return '<p class="sg-note">' + esc(a) + "</p>"; }).join("") + '<p class="sg-note sg-caveat">' + esc(m.caveat) + '</p><p class="sg-note">' + esc(AGAIN) + "</p>";
+      m.assumptions.map(function (a) { return '<p class="sg-note">' + esc(a) + "</p>"; }).join("") + '<p class="sg-note sg-caveat">' + esc(m.caveat) + '</p>';
     return {state: "ready", body: body, chart: m.chart ? {title: m.chart.title, points: m.chart.points, compare: m.chart.compare} : null};
   }
 
@@ -101,7 +101,7 @@
     var bars = m.bars.length ? fold("signal-bars", "Bars of the t-statistics (" + m.bars.length + " signals)", Bars.html({caption: "t-statistic of each signal (the sign is in the figure; a bar is coloured by its verdict)", rows: m.bars})) : "";
     var panel = '<div role="tabpanel" id="sg-h-panel" aria-labelledby="sg-h-' + F.esc(m.horizon) + '" tabindex="-1">' + table + bars + (m.timing ? '<p class="sg-note">' + esc(m.timing) + "</p>" : "") + "</div>";
     var body = '<p class="sg-lead-line">' + esc(m.line) + "</p>" + jobHtml(m.job) + '<p class="sg-odds">' + esc(m.summary) + "</p>" + (m.bias ? '<p class="sg-note">' + esc(m.bias) + "</p>" : "") + tabs + panel +
-      '<p class="sg-note">' + esc(m.cost) + '</p><p class="sg-note">' + esc(AGAIN) + "</p>";
+      '<p class="sg-note">' + esc(m.cost) + '</p>';
     return {state: "ready", body: body};
   }
   // Left and Right move between the horizon tabs (wrapping), Home and End to the first and last, as the account tabs do; the choice is kept in the address as `h`
@@ -164,8 +164,7 @@
         '</td><td data-align="right">' + esc(r.from52w) + "</td><td>" + esc(r.band) + "</td><td>" + esc(r.flags) + "</td>" +
         (m.fundamentals ? '<td data-align="right">' + esc(r.roe) + '</td><td data-align="right">' + esc(r.de) + '</td><td data-align="right">' + esc(r.pe) + "</td>" : "") + "</tr>";
     }).join("")) : '<p class="sg-note">No stock is eligible.</p>';
-    var body = '<p class="sg-lead-line">' + esc(m.line) + "</p>" + jobHtml(m.job) + m.notes.map(function (n) { return '<p class="sg-note">' + esc(n) + "</p>"; }).join("") + table + more("screen", shown, m.rows.length) + saveBar("screen", toScreener(m.list)) +
-      '<p class="sg-note">' + esc(AGAIN) + "</p>";
+    var body = '<p class="sg-lead-line">' + esc(m.line) + "</p>" + jobHtml(m.job) + m.notes.map(function (n) { return '<p class="sg-note">' + esc(n) + "</p>"; }).join("") + table + more("screen", shown, m.rows.length) + saveBar("screen", toScreener(m.list));
     return {state: "ready", body: body};
   }
 
@@ -189,7 +188,7 @@
         return '<tr data-row="' + i + '" tabindex="-1"><td class="sg-name">' + link(o.symbol) + "</td><td>" + esc(o.investor) + '</td><td title="' + F.esc(o.size) + '">' + esc(o.side) + " " + esc(o.size) + "</td><td>" + esc(o.date) + "</td><td>" + esc(o.entry) + '</td><td data-align="right">' + esc(o.price) + "</td>" +
           o.excess.map(function (x) { return '<td data-align="right">' + esc(x.text) + "</td>"; }).join("") + "<td>" + F.esc(o.error || "") + "</td></tr>";
       }).join("")) + more("deals", shown, m.outcomes.length)) : "";
-    var body = '<p class="sg-lead-line">' + esc(m.line) + "</p>" + jobHtml(m.job) + sides + people + who + outs + saveBar("deals") + '<p class="sg-note">' + esc(AGAIN) + "</p>";
+    var body = '<p class="sg-lead-line">' + esc(m.line) + "</p>" + jobHtml(m.job) + sides + people + who + outs + saveBar("deals");
     return {state: "ready", body: body};
   }
   function moreClick(t, ctx) {   // "Show 20 more": more rows, and the focus on the first new one

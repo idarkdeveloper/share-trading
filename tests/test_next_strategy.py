@@ -316,15 +316,15 @@ def test_the_strategy_page_reads_only_and_stays_within_its_files():
     page = (NEXT / "pages" / "strategy.js").read_text(encoding="utf-8")
     model = (NEXT / "pages" / "strategy-model.js").read_text(encoding="utf-8")
     css = (NEXT / "styles" / "strategy.css").read_text(encoding="utf-8")
-    more = {f: (NEXT / "pages" / f).read_text(encoding="utf-8") for f in ("strategy-backtest-model.js", "strategy-tools-model.js", "strategy-results.js")}
+    more = {f: (NEXT / "pages" / f).read_text(encoding="utf-8") for f in ("strategy-backtest-model.js", "strategy-tools-model.js", "strategy-results.js", "strategy-run-model.js", "strategy-run.js")}
     for name, text in (("strategy.js", page), ("strategy-model.js", model), *more.items()):
         code = "\n".join(line for line in text.splitlines() if not line.strip().startswith("//"))
         for banned in (".post(", "fetch(", "XMLHttpRequest", "localStorage", "sessionStorage", "document.cookie", "eval(", "new Function", "/api/", "Paper trading only", "liveSeen"):
             assert banned not in code, f"{name} holds {banned!r}"
         assert not re.search(r">\s*(Run|Start|Execute|Enable|Apply)\b", code), name   # no button text that starts a tool
-    assert "Research results, not recommendations and not orders. Nothing on this page starts a run, changes a setting or places an order." in page
+    assert "Research results, not recommendations and not orders. A run here only reads prices and replaces a result." in page
     html = (NEXT / "index.html").read_text(encoding="utf-8")
-    order = ["pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy.js", "pages/gallery.js"]
+    order = ["pages/research.js", "pages/strategy-model.js", "pages/strategy-backtest-model.js", "pages/strategy-tools-model.js", "pages/strategy-results.js", "pages/strategy-run-model.js", "pages/strategy-run.js", "pages/strategy.js", "pages/gallery.js"]
     assert [html.index(o) for o in order] == sorted(html.index(o) for o in order) and "styles/strategy.css" in html
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|url\(|@import", css), "fills come from the tokens, nothing is fetched"
 

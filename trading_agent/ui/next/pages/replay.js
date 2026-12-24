@@ -228,7 +228,7 @@
       if (typeof want === "string" && SLUG.test(want)) {
         var tv = trialView();
         if (tv) { trial = tv; return Promise.resolve(tv.render(el, want)); }
-        el.innerHTML = '<div class="rp-page">' + section("rp-trial", {state: "ready", retry: false, body: '<p class="rp-note">Not on this page yet: an open replay is shown on the current dashboard.</p><div class="rp-actions"><button type="button" class="ov-button" data-action="home">All replays</button></div>'}) + "</div>";
+        el.innerHTML = '<div class="rp-page">' + section("rp-trial", {state: "ready", retry: false, body: '<p class="rp-note">This replay could not be opened on this page.</p><div class="rp-actions"><button type="button" class="ov-button" data-action="home">All replays</button></div>'}) + "</div>";
         wire(el);
         return Promise.resolve();
       }

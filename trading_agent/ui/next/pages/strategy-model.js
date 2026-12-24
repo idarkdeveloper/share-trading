@@ -123,7 +123,7 @@
   }
 
   // ---- the settings in force (read-only) -----------------------------------------------------------------------------------------
-  var NOTES = {settings: "Change this in Settings on the current dashboard.", server: "Set in the server's settings file, not on the dashboard.", code: "Fixed in the engine's code.",
+  var NOTES = {settings: "Change this on the Settings page.", server: "Set in the server's settings file, not on the dashboard.", code: "Fixed in the engine's code.",
     account: "Taken from Practice starting cash when the account started; a later change does not alter it."};
   function onOff(v) { return v === true ? "On" : v === false ? "Off" : NA; }
   function bps(v) { return isNum(v) ? F.number(v) + " bps" : NA; }
