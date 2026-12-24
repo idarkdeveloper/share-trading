@@ -60,6 +60,13 @@ ThemeData buildTheme() {
     colorScheme: scheme,
     scaffoldBackgroundColor: Colors.transparent,
     fontFamily: 'Inter',
+    // words on the page are the light rose; the accent itself is only for fills, and too dark to read as text
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: Tokens.accentText),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(foregroundColor: Tokens.accentText),
+    ),
     textTheme: const TextTheme(
       bodyMedium: TextStyle(
         fontSize: 14,

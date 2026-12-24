@@ -89,6 +89,41 @@ void main() {
     expect(contrast(Tokens.onAccent, Tokens.accent), greaterThanOrEqualTo(4.5));
   });
 
+  testWidgets('a button that is only words is readable as it is drawn', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: Column(
+          children: [
+            TextButton(onPressed: () {}, child: const Text('Close')),
+            OutlinedButton(onPressed: () {}, child: const Text('Keep')),
+          ],
+        ),
+      ),
+    );
+    final card = Color.alphaBlend(
+      Tokens.glass,
+      Color.alphaBlend(Tokens.glowTop, Tokens.ground),
+    );
+    for (final word in ['Close', 'Keep']) {
+      final ink = t
+          .widget<RichText>(
+            find.descendant(
+              of: find.text(word),
+              matching: find.byType(RichText),
+            ),
+          )
+          .text
+          .style!
+          .color!;
+      for (final under in [card, Tokens.solid]) {
+        expect(contrast(ink, under), greaterThanOrEqualTo(4.5), reason: word);
+      }
+    }
+  });
+
   test('action and the solid fallback are readable', () {
     expect(contrast(Tokens.onAction, Tokens.action), greaterThanOrEqualTo(4.5));
     for (final ink in [
