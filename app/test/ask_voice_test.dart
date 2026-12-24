@@ -7,14 +7,14 @@ import 'package:app/search/dictation.dart';
 import 'fakes.dart';
 import 'helpers.dart';
 
-class _Ears implements Dictation {
+class _Ears extends Dictation {
   _Ears(this.words);
   final String? words;
   @override
   Future<String?> listen() async => words;
 }
 
-class _Voice implements Speaker {
+class _Voice extends Speaker {
   final said = <String>[];
   int stops = 0;
   void Function()? done;

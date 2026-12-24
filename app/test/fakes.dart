@@ -539,7 +539,7 @@ class FakeAuthenticator implements Authenticator {
   }
 }
 
-class FakeDictation implements Dictation {
+class FakeDictation extends Dictation {
   FakeDictation(this.said);
   final String? said;
   @override

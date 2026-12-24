@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 
-/// Reads text aloud with the phone's own voice (Android's text-to-speech; Indian English when the phone has it).
-/// Nothing leaves the phone.
+typedef VoiceOption = ({String id, String label});
+
+/// Reads text aloud with the phone's own voice (Android's text-to-speech; Indian English when the phone has it, or the
+/// English voice you choose). Nothing leaves the phone.
 abstract class Speaker {
   /// False when the phone has no voice to read with.
   Future<bool> speak(String text);
@@ -9,39 +11,58 @@ abstract class Speaker {
 
   /// Called when the reading ends or is stopped.
   set onDone(void Function()? f);
+
+  /// The English voices on the phone, and the one chosen (null: the phone decides).
+  Future<({String? chosen, List<VoiceOption> voices})> voices() async =>
+      (chosen: null, voices: const <VoiceOption>[]);
+  Future<void> choose(String? id) async {}
 }
 
-class PhoneSpeaker implements Speaker {
+class PhoneSpeaker extends Speaker {
   PhoneSpeaker() {
+    // one voice on the phone, however many cards ask for it: the newest listener is told
     _ch.setMethodCallHandler((c) async {
       if (c.method == 'done') _done?.call();
     });
   }
   static const _ch = MethodChannel('nafaniti/voice');
-  void Function()? _done;
+  static void Function()? _done;
 
   @override
   set onDone(void Function()? f) => _done = f;
 
-  @override
-  Future<bool> speak(String text) async {
+  Future<T?> _call<T>(String method, [Object? arg]) async {
     try {
-      return await _ch.invokeMethod<bool>('speak', text) ?? false;
+      return await _ch.invokeMethod<T>(method, arg);
     } on PlatformException {
-      return false;
+      return null;
     } on MissingPluginException {
-      return false;
+      return null; // not on a phone
     }
   }
 
   @override
-  Future<void> stop() async {
-    try {
-      await _ch.invokeMethod<void>('stop');
-    } on PlatformException {
-      // nothing was being read
-    } on MissingPluginException {
-      // not on a phone
-    }
+  Future<bool> speak(String text) async =>
+      await _call<bool>('speak', text) ?? false;
+
+  @override
+  Future<void> stop() => _call<void>('stop');
+
+  @override
+  Future<({String? chosen, List<VoiceOption> voices})> voices() async {
+    final got = await _call<Map<Object?, Object?>>('voices');
+    final list = got?['voices'];
+    return (
+      chosen: got?['chosen'] as String?,
+      voices: [
+        if (list is List)
+          for (final v in list)
+            if (v is Map && v['id'] is String)
+              (id: v['id'] as String, label: '${v['label'] ?? v['id']}'),
+      ],
+    );
   }
+
+  @override
+  Future<void> choose(String? id) => _call<void>('setVoice', id);
 }

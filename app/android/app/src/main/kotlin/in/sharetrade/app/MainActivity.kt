@@ -46,30 +46,44 @@ class MainActivity : FlutterFragmentActivity() {
         voice = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nafaniti/voice").also { ch ->
             ch.setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "speak" -> speak(call.arguments as String, result)
+                    "speak" -> withTts(result) { t ->
+                        // the engine's limit is 4000 characters
+                        t.speak((call.arguments as String).take(3900), TextToSpeech.QUEUE_FLUSH, null, "answer")
+                        result.success(true)
+                    }
                     "stop" -> { tts?.stop(); result.success(null) }
+                    "voices" -> withTts(result) { t ->
+                        result.success(mapOf(
+                            "chosen" to voicePrefs().getString("id", null),
+                            "voices" to englishVoices(t).map { v ->
+                                val kind = v.name.substringAfter("-x-", "").removeSuffix("-local")
+                                mapOf("id" to v.name, "label" to v.locale.displayName + if (kind.isEmpty()) "" else " ($kind)")
+                            },
+                        ))
+                    }
+                    "setVoice" -> {
+                        val id = call.arguments as String?
+                        voicePrefs().edit().apply { if (id == null) remove("id") else putString("id", id) }.apply()
+                        tts?.let { useVoice(it) }
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
         }
     }
 
-    // Android's own text-to-speech, started the first time something is read; the text never leaves the phone
-    private fun speak(text: String, result: MethodChannel.Result) {
-        val say = { t: TextToSpeech ->
-            t.speak(text.take(3900), TextToSpeech.QUEUE_FLUSH, null, "answer")   // the engine's limit is 4000 characters
-            result.success(true)
-        }
-        tts?.let { say(it); return }
+    // Android's own text-to-speech, started the first time it is needed; the text never leaves the phone.
+    // Answers null when the phone has no voice.
+    private fun withTts(result: MethodChannel.Result, then: (TextToSpeech) -> Unit) {
+        tts?.let { then(it); return }
         var made: TextToSpeech? = null
         made = TextToSpeech(applicationContext) { status ->
             val t = made
             if (status != TextToSpeech.SUCCESS || t == null) {
-                result.success(false)
+                result.success(null)
                 return@TextToSpeech
             }
-            val indian = Locale("en", "IN")
-            if (t.isLanguageAvailable(indian) >= TextToSpeech.LANG_AVAILABLE) t.language = indian
             t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) {}
                 override fun onDone(id: String?) = ended()
@@ -78,7 +92,32 @@ class MainActivity : FlutterFragmentActivity() {
                 override fun onStop(id: String?, interrupted: Boolean) = ended()
             })
             tts = t
-            say(t)
+            useVoice(t)
+            then(t)
+        }
+    }
+
+    private fun voicePrefs() = getSharedPreferences("voice", Context.MODE_PRIVATE)
+
+    // the English voices already on the phone (none that needs the network or a download)
+    private fun englishVoices(t: TextToSpeech) = try {
+        (t.voices ?: emptySet()).filter {
+            it.locale.language == "en" && !it.isNetworkConnectionRequired &&
+                it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+        }.sortedBy { it.locale.displayName + it.name }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    // the voice you chose while the phone still has it; else Indian English when it is there; else the phone's own
+    private fun useVoice(t: TextToSpeech) {
+        val saved = voicePrefs().getString("id", null)
+        val chosen = englishVoices(t).firstOrNull { it.name == saved }
+        val indian = Locale("en", "IN")
+        if (chosen != null) {
+            t.voice = chosen
+        } else if (t.isLanguageAvailable(indian) >= TextToSpeech.LANG_AVAILABLE) {
+            t.language = indian
         }
     }
 

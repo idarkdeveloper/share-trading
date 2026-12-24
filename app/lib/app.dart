@@ -255,6 +255,7 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
         }),
         onPairAgain: _unpair,
         onSearch: _openSearch,
+        onOpenStock: _openStock,
         onSettings: _openSettings,
         pages: [
           HomeScreen(onOpenStock: _openStock),

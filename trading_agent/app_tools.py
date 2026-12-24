@@ -149,8 +149,35 @@ class Tools:
         return out
 
     # -- research ---------------------------------------------------------------------------------------------------
+    # -- the free assistant: a sentence becomes a page to open or a fixed sentence over the saved figures --------------
+    def say(self, text: str) -> dict[str, Any]:
+        """The dashboard's own Ask (``ask.py``: rules first, the local model only to pick an intent), for the phone. It
+        opens pages and reads figures and news; it refuses anything about an order and never calls Claude."""
+        from .ask import RateLimited, order_request
+        app = getattr(self.views, "app", None) or self.app   # the views' read-only app holds the real holdings
+        try:
+            out = app.ask(text, "phone")
+        except RateLimited as e:
+            return _refuse(str(e))
+        intent, args = str(out.get("intent") or "unknown"), out.get("args") if isinstance(out.get("args"), dict) else {}
+        say = str(out.get("say") or "")
+        if intent == "news_today":
+            try:
+                news = app.news_today(str(args.get("scope") or "portfolio"), args.get("ticker"), "phone")
+                say = str(news.get("speech") or say)
+            except Exception as e:  # noqa: BLE001 - the first sentence stands
+                log.warning("assistant news not read (%s)", type(e).__name__)
+        # a question it has no answer for may go on to Claude (the phone asks; it is paid for and counted like any
+        # other question). Never a sentence about an order: that refusal stands.
+        return {"ok": True, "tool": "say", "intent": intent, "say": _clean_text(say)[:1500],
+                "ask_claude": intent == "unknown" and not order_request(text),
+                "tab": args.get("tab") if isinstance(args.get("tab"), str) else None,
+                "symbol": args.get("ticker") if isinstance(args.get("ticker"), str) and intent != "news_today" else None}
+
     def research(self, args: dict[str, Any]) -> dict[str, Any]:
         tool, app = args["tool"], self.app
+        if tool == "say":
+            return self.say(args["text"])
         if tool == "size":
             r = app.size_quote(args["symbol"], float(args["amount"]), float(args["risk"]))
             cost = r.get("round_trip_cost") if isinstance(r.get("round_trip_cost"), dict) else {}
