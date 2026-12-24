@@ -439,7 +439,7 @@ class Watch:
 # -- 1. the client's list is one engine route ------------------------------------------------------------------------------------------
 def test_the_clients_ask_list_is_exactly_the_one_engine_route_and_the_stop_switch_does_not_refuse_it(rig):
     lists = _client_lists()
-    assert list(lists) == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS"]
+    assert list(lists) == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS", "TOOL_POSTS"]
     assert lists["ASK_POSTS"] == ["/api/ask"]
     for other in ("POST_PATHS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS"):
         assert not set(lists["ASK_POSTS"]) & set(lists[other]), other

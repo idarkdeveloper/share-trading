@@ -121,8 +121,10 @@ main { min-width: 0; max-width: 100%; }
 .legend-sample[data-i="3"] { border-top-color: var(--practice); }
 .legend-sample[data-i="4"] { border-top-color: var(--replay); }
 .legend-sample[data-i="5"] { border-top-color: var(--muted); }
-.legend-sample[data-style="long dashed"], .legend-sample[data-style="wide dotted"] { height: 2px; border-top: 0; color: var(--practice); background: repeating-linear-gradient(90deg, currentColor 0 11px, transparent 11px 17px); }
-.legend-sample[data-style="wide dotted"] { color: var(--replay); background: repeating-linear-gradient(90deg, currentColor 0 3px, transparent 3px 10px); }
+.legend-sample[data-style="long dashed"], .legend-sample[data-style="wide dotted"] { height: 2px; border-top: 0; }
+.legend-sample[data-style="long dashed"]::before, .legend-sample[data-style="wide dotted"]::before { content: ""; display: block; height: 2px; background: currentColor; }
+.legend-sample[data-style="long dashed"]::before { width: 11px; color: var(--practice); box-shadow: 17px 0 currentColor; }
+.legend-sample[data-style="wide dotted"]::before { width: 3px; color: var(--replay); box-shadow: 10px 0 currentColor, 20px 0 currentColor; }
 .legend-sample[data-style="thick"] { border-top-width: 4px; }
 
 /* ---- the search dialog (pages/palette.js): one box in a real dialog, opened by the header's button or Ctrl K. Every row, link and button is 44 px high or more; the marked row
