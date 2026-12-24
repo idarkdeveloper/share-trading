@@ -33,17 +33,18 @@ const _monthNames = [
 String _pct(double f, {int digits = 1}) =>
     '${(f * 100).toStringAsFixed(digits)}%';
 
-enum _Section { performance, allocation, risk, income }
+enum _Section { performance, allocation, risk, returns }
 
 const _sectionNames = {
   _Section.performance: 'Performance',
   _Section.allocation: 'Allocation',
   _Section.risk: 'Risk',
-  _Section.income: 'Income',
+  _Section.returns: 'Returns',
 };
 
 /// Analytics: four views of the same holdings. Performance (value over time, month by month, who made the money),
-/// Allocation (where the money sits), Risk (how much it swings, a what-if slider, what moves together) and Income. It only
+/// Allocation (where the money sits), Risk (how much it swings, a what-if slider, what moves together) and Returns (Groww's own
+/// reports: yearly return, realised profit, charges, dividends). It only
 /// shows what the server's data can support; each view says what it cannot show yet.
 class AnalyticsTab extends StatefulWidget {
   const AnalyticsTab({
@@ -95,7 +96,10 @@ class _AnalyticsTabState extends State<AnalyticsTab> {
             analysis: mapAt(widget.insights, 'analysis'),
           ),
           _Section.risk => _RiskSection(holdings: h, summary: s),
-          _Section.income => const _IncomeSection(),
+          _Section.returns => _ReturnsSection(
+            insights: widget.insights,
+            hide: widget.hide,
+          ),
         },
       ],
     );
@@ -1070,20 +1074,203 @@ class _Matrix extends StatelessWidget {
   }
 }
 
-// ───────────────────────────── Income ─────────────────────────────
+// ───────────────────────────── Returns ─────────────────────────────
 
-class _IncomeSection extends StatelessWidget {
-  const _IncomeSection();
+/// "23 Dec 2026", or null for what is not a date.
+String? _date(String? iso) {
+  final d = DateTime.tryParse(iso ?? '');
+  return d == null ? null : '${d.day} ${_monthNames[d.month - 1]} ${d.year}';
+}
+
+String _span(Json? j) =>
+    '${_date(strAt(j, 'from')) ?? 'start not known'} to ${_date(strAt(j, 'to')) ?? 'end not known'}';
+
+/// After this many days the report is called old, not only dated.
+const _oldReportDays = 35;
+
+/// What the Groww reports imported on the dashboard say. Every figure is the server's; the only sums made here are the
+/// profit less the charges, and that plus what is still held.
+class _ReturnsSection extends StatelessWidget {
+  const _ReturnsSection({required this.insights, required this.hide});
+  final Json? insights;
+  final bool hide;
+
+  String _money(num? v) => v != null && hide ? hiddenAmount : formatInr(v);
+
+  Widget _signed(String label, num? v) {
+    final f = formatSigned(v);
+    final hidden = v != null && hide;
+    return _line(
+      label,
+      hidden ? hiddenAmount : f.text,
+      color: hidden ? Tokens.text : toneColor(f.tone),
+    );
+  }
 
   @override
-  Widget build(BuildContext context) => const _Card(
-    title: 'Dividends and income',
+  Widget build(BuildContext context) {
+    final r = mapAt(insights, 'returns');
+    if (r == null) {
+      return _Card(
+        title: 'Returns',
+        children: [
+          Text(
+            insights == null
+                ? 'The server has not answered for this yet. Pull down on Home to try again.'
+                : !insights!.containsKey('returns')
+                ? 'The server does not send this yet. It needs the update that adds it.'
+                : 'No Groww report has been read yet. Download the Stocks P&L report (Excel) and the Dividend Report (PDF) '
+                      'from Groww, and import them on the dashboard\'s portfolio page. They show here within about half an hour.',
+            style: const TextStyle(fontSize: 14, color: Tokens.muted),
+          ),
+        ],
+      );
+    }
+    final pnl = mapAt(r, 'pnl'), xirr = mapAt(r, 'xirr');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (pnl != null) ...[
+          _yearly(context, r, pnl, xirr),
+          _profit(pnl),
+        ] else
+          const _Card(
+            title: 'Return per year',
+            children: [
+              Text(
+                'Import the Stocks P&L report (Excel) from Groww on the dashboard to see this and your realised profit.',
+                style: TextStyle(fontSize: 14, color: Tokens.muted),
+              ),
+            ],
+          ),
+        _dividends(mapAt(r, 'dividends')),
+      ],
+    );
+  }
+
+  Widget _yearly(BuildContext context, Json r, Json pnl, Json? xirr) {
+    final v = numAt(xirr, 'xirr');
+    final f = formatSigned(v, percent: true);
+    final to = DateTime.tryParse(strAt(pnl, 'to') ?? '');
+    final now = ServicesScope.of(context).now();
+    final age = to == null ? null : now.difference(to).inDays;
+    final missing = _date(strAt(pnl, 'sales_missing_before'));
+    final gaps = rowsAt(pnl, 'gaps');
+    final skipped = [
+      for (final s in r['skipped'] is List ? r['skipped'] as List : const [])
+        if (s is String) s,
+    ];
+    return _Card(
+      title: 'Return per year (XIRR)',
+      subtitle: xirr == null
+          ? null
+          : '${_span(xirr)}, counting when each rupee went in',
+      note:
+          'Before the charges below. '
+          '${xirr?['with_dividends'] == true ? 'Your dividends are counted' : 'Your dividends are not counted'}; '
+          'the index funds\' are.'
+          '${skipped.isEmpty ? '' : ' Not shown, no prices for the whole period: ${skipped.join(', ')}.'}',
+      children: [
+        if (v == null)
+          const Text(
+            'The report does not have enough dated trades to work this out.',
+            style: TextStyle(fontSize: 14, color: Tokens.muted),
+          )
+        else ...[
+          FigureText(f.text, size: 34, bold: true, color: toneColor(f.tone)),
+          const SizedBox(height: 6),
+          for (final b in rowsAt(xirr, 'benchmarks'))
+            _line(
+              '${strAt(b, 'label') ?? 'Index fund'}, same money and days',
+              formatSigned(numAt(b, 'xirr'), percent: true).text,
+            ),
+        ],
+        if (missing != null)
+          _warn(
+            'Not your full return: the reports start on $missing but you were buying before that. Anything sold earlier, at a '
+            'profit or a loss, is not counted. Import the older P&L report too.',
+          ),
+        for (final g in gaps)
+          _warn('No report covers ${_span(g)}: sales then are not counted.'),
+        if (age != null && age > _oldReportDays)
+          _warn(
+            'These figures stop at the report\'s date, $age days ago. Import a new one to bring them up to date.',
+          ),
+      ],
+    );
+  }
+
+  Widget _profit(Json pnl) {
+    final realised = numAt(pnl, 'realised'),
+        charges = numAt(pnl, 'charges_total'),
+        held = numAt(pnl, 'unrealised');
+    final after = realised == null || charges == null
+        ? null
+        : realised - charges;
+    return _Card(
+      title: 'Profit and loss',
+      subtitle: _span(pnl),
+      note:
+          'From Groww\'s own report, at its prices on ${_date(strAt(pnl, 'to')) ?? 'its last day'}, so the shares you hold may '
+          'differ from Home. How long shares were held is information, not tax advice.',
+      children: [
+        _signed('Profit on shares sold', realised),
+        _line('Charges', _money(charges)),
+        _signed('After charges', after),
+        _signed('On shares still held', held),
+        _signed(
+          'Together',
+          after == null || held == null ? null : after + held,
+        ),
+        const Divider(height: 20, color: Tokens.edge),
+        for (final s in rowsAt(pnl, 'split'))
+          if ((numAt(s, 'lots') ?? 0) > 0)
+            _signed(
+              '${switch (strAt(s, 'name')) {
+                'Over a year' => 'Sold after over a year',
+                'Under a year' => 'Sold within a year',
+                'Intraday' => 'Sold the same day',
+                final n => n ?? 'Other',
+              }} (${numAt(s, 'lots')!.toInt()})',
+              numAt(s, 'pnl'),
+            ),
+        if (rowsAt(pnl, 'charges').isNotEmpty)
+          const Divider(height: 20, color: Tokens.edge),
+        for (final c in rowsAt(pnl, 'charges'))
+          _line(strAt(c, 'name') ?? 'Charge', _money(numAt(c, 'amount'))),
+      ],
+    );
+  }
+
+  Widget _dividends(Json? d) => _Card(
+    title: 'Dividends',
+    subtitle: d == null ? null : _span(d),
     children: [
-      Text(
-        'Dividend dates, amounts and yield are not sent by the server yet, so there is nothing real to show here. '
-        'When they are, this view will hold the dividend calendar, income by month and year, and yield on what you invested.',
-        style: TextStyle(fontSize: 14, color: Tokens.muted),
-      ),
+      if (d == null)
+        const Text(
+          'Import Groww\'s Dividend Report (PDF) on the dashboard to see what you were paid.',
+          style: TextStyle(fontSize: 14, color: Tokens.muted),
+        )
+      else ...[
+        _line('Total paid', _money(numAt(d, 'total'))),
+        for (final q in rowsAt(d, 'quarters').reversed.take(8))
+          _line(
+            '${strAt(q, 'label') ?? ''} ${numAt(q, 'year')?.toInt() ?? ''}',
+            _money(numAt(q, 'amount')),
+          ),
+        if (rowsAt(d, 'by_stock').isNotEmpty)
+          const Divider(height: 20, color: Tokens.edge),
+        for (final s in rowsAt(d, 'by_stock'))
+          _line(strAt(s, 'company') ?? 'Unknown', _money(numAt(s, 'amount'))),
+      ],
     ],
+  );
+
+  static Widget _warn(String text) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: Text(
+      text,
+      style: const TextStyle(fontSize: 13, height: 1.4, color: Tokens.warning),
+    ),
   );
 }

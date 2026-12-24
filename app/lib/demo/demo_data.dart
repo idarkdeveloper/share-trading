@@ -133,6 +133,7 @@ MockClient demoClient({DateTime Function()? now}) {
         body = {
           'as_of': stamp,
           'age_s': 0,
+          'returns': _returns,
           'recommendations': [
             _rec(
               'SAMPLEA',
@@ -329,6 +330,48 @@ MockClient demoClient({DateTime Function()? now}) {
     return http.Response(jsonEncode(body), code);
   });
 }
+
+/// Invented Groww report totals, dated like the rest of the sample data.
+const _returns = {
+  'pnl': {
+    'from': '2025-04-01',
+    'to': '2026-12-11',
+    'realised': 12000.0,
+    'unrealised': 3500.0,
+    'charges_total': 640.0,
+    'charges': [
+      {'name': 'STT', 'amount': 400.0},
+      {'name': 'Brokerage', 'amount': 240.0},
+    ],
+    'split': [
+      {'name': 'Over a year', 'pnl': 9000.0, 'lots': 2},
+      {'name': 'Under a year', 'pnl': 3000.0, 'lots': 4},
+    ],
+    'gaps': <Object>[],
+    'sales_missing_before': null,
+  },
+  'xirr': {
+    'xirr': 0.112,
+    'from': '2025-04-07',
+    'to': '2026-12-11',
+    'with_dividends': true,
+    'benchmarks': [
+      {'label': 'Nifty 50', 'xirr': 0.098},
+    ],
+  },
+  'dividends': {
+    'total': 900.0,
+    'from': '2025-04-01',
+    'to': '2026-12-11',
+    'quarters': [
+      {'year': 2026, 'label': 'Jul - Sep', 'amount': 900.0},
+    ],
+    'by_stock': [
+      {'company': 'Sample A', 'amount': 900.0},
+    ],
+  },
+  'skipped': <Object>[],
+};
 
 const _foreign = {
   'SP500_US': (name: 'United States', symbol: r'$', dec: 2, suffix: '.US'),
