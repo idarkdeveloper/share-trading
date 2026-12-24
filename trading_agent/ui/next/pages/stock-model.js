@@ -57,11 +57,15 @@
       asOf: text(m.as_of) ? day(m.as_of) : null};
   }
 
+  // Whose holding it is comes from the engine's own mark on this same answer (position.paper), never from /api/state, which is read at another time.
+  // Not marked true or false: the wording takes no side.
+  function holderOf(p) { return p.paper === true ? "The practice account holds " : p.paper === false ? "Your real account holds " : "You hold "; }
+
   function heldOf(d) {
     var p = isObj(d.position) ? d.position : null;
     if (!p) return null;
     var stop = isNum(p.stop) ? "stop at " + inr(p.stop) + (text(p.stop_label) ? " (" + p.stop_label + ")" : "") : "no stop";
-    return "The practice account holds " + F.number(p.qty) + " shares, average price " + inr(p.avg_entry_price) + "; " + stop + ".";
+    return holderOf(p) + F.number(p.qty) + " shares, average price " + inr(p.avg_entry_price) + "; " + stop + ".";
   }
 
   // The plain line about Groww: set up, not set up (nothing said) or not known (state unread or odd).

@@ -602,6 +602,22 @@ check("stock model: the card is the engine's fractions formatted, with no verdic
   assert.deepStrictEqual(Object.keys(m).filter((k) => /score|grade|check|rating|verdict|recommend|buy|sell|signal/i.test(k)), [], "nothing of the page's own");
   assert.strictEqual(m.filters.note, "filter data unavailable: promoter pledges (buys are held back only by the other rules)"); assert.deepStrictEqual([m.filters.known, m.filters.flags, m.filters.block], [true, [], false]);
 });
+check("stock model: the holding is named as the practice account's or the real one's only as the engine marks it; not marked, the wording takes no side", () => {
+  const held = (over, st) => StockModel.card(lookupOf("lookup", {position: Object.assign(clone(STOCK.lookup.position), over)}), st === undefined ? null : st).held;
+  const rest = " 10 shares, average price ₹112.50; stop at ₹103.19 (trailing).";
+  assert.strictEqual(held({paper: true}), "The practice account holds" + rest);
+  assert.strictEqual(held({paper: false}), "Your real account holds" + rest);
+  for (const odd of [undefined, null, "true", "false", 0, 1, {}]) assert.strictEqual(held({paper: odd}), "You hold" + rest, JSON.stringify(odd));
+  // /api/state is another read, made at another time: it never changes whose holding the card says this is
+  const live = (paper) => ok(Object.assign(clone(FIXTURE.state), {account: {cash: 1, equity: 1, currency: "INR", paper}}));
+  assert.strictEqual(held({paper: false}, live(true)), "Your real account holds" + rest); assert.strictEqual(held({paper: true}, live(false)), "The practice account holds" + rest);
+  assert.strictEqual(held({paper: undefined}, live(true)), "You hold" + rest);
+});
+check("look-up, Live: the card drawn on the page never says practice for a holding the engine marks as real", async () => {
+  const fx = clone(STOCK); fx.lookup.position.paper = false;
+  const r = pageRig({stockFixture: fx}); await r.page.render(r.root); r.root.input.value = "SAMPLE-A"; r.root.key("Enter"); await settle();
+  const c = r.root.html("rs-card"); assert.ok(c.includes("Your real account holds 10 shares")); assert.ok(!/practice account holds/i.test(c)); r.page.leave();
+});
 check("stock model: an unpriced stock, a banded one with reasons, and a held one read as the engine said", () => {
   const u = StockModel.card(lookupOf("lookup_unpriced"), null); assert.strictEqual(u.price, "Not available"); assert.strictEqual(u.band, "price band 10%: a fall can be hard to exit; caution"); assert.strictEqual(u.held, null);
   const b = StockModel.card(lookupOf("lookup_band"), null); assert.strictEqual(b.band, "price band 5%: liquidity can vanish in a fall; not bought"); assert.strictEqual(b.bandSkip, true);

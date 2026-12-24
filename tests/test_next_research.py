@@ -149,7 +149,7 @@ def test_research_stock_fixture_shapes_are_the_engines_shapes(tmp_path):
     base = {"ticker", "name", "momentum", "matched_from", "momentum_summary", "announcements", "announcements_error", "price", "band", "band_note", "band_skip",
             "filter_flags", "filter_block", "filter_reasons", "filters_note"}   # App.lookup for an Indian stock, minus the year of closes the page does not read
     assert set(fx["lookup"]) == base | {"position"} and set(fx["lookup_band"]) == base == set(fx["lookup_unpriced"])
-    assert fx["lookup"]["position"].keys() == {"qty", "avg_entry_price", "stop", "stop_type", "stop_label"}
+    assert fx["lookup"]["position"].keys() == {"qty", "avg_entry_price", "stop", "stop_type", "stop_label", "paper"} and fx["lookup"]["position"]["paper"] is True
     assert fx["lookup"]["price"] == 112.5 and fx["lookup_unpriced"]["price"] is None and fx["lookup_band"]["band_skip"] is True and fx["lookup_band"]["filter_block"] is True
     assert {"ret_1m", "ret_3m", "ret_6m", "ret_12m", "ret_12_1", "pct_from_52w_high", "above_200dma", "verdict", "as_of"} <= set(fx["lookup"]["momentum"])
     assert fx["lookup"]["momentum"]["above_200dma"] is True and fx["lookup_band"]["momentum"]["above_200dma"] is None and fx["lookup_band"]["momentum"]["ret_6m"] is None
@@ -405,3 +405,45 @@ def test_the_hand_off_links_and_the_new_controls_are_thumb_sized_and_use_tokens_
     page = (NEXT / "pages" / "research.js").read_text(encoding="utf-8")
     assert page.count('<button type="button" class="ov-button" data-rs-send="') == 1 and page.count('<button type="button" class="ov-button rs-paper" data-rs-paper="') == 1
 
+
+
+# ---- whose holding the look-up answers with --------------------------------------------------------------------------------------------
+def test_the_lookup_position_is_the_practice_account_s_and_a_real_broker_gives_none(tmp_path):
+    """`position` in /api/lookup: with a paper account behind the Live address it is that account's holding, marked paper; with a real broker there (a stand-in that holds the
+    same stock) there is no position at all; the practice side answers with the practice account's own holding either way."""
+    import sys
+    sys.path.insert(0, str(HERE))
+    try:
+        import next_research_answers as built
+    finally:
+        sys.path.pop(0)
+    from trading_agent.broker import LocalPaperBroker, Position
+    from trading_agent.ui import App
+
+    class Prices:
+        def history(self, sym, rng):
+            return []
+
+        def latest_price(self, sym):
+            return 100.0
+
+    class RealBroker:
+        name = "a real broker (stand-in)"
+
+        def positions(self):
+            return [Position("SAMPLE-A", 7, 90.0)]
+
+        def latest_price(self, sym):
+            return 100.0
+
+    paper = LocalPaperBroker(tmp_path / "pb.json", starting_cash=10_000, price_fn=lambda s: 100.0)
+    paper.submit_order("SAMPLE-A", "buy", qty=3)
+    settings = built._settings(tmp_path / "state")
+    on_paper = App(settings, broker=paper, dotenv=None, prices=Prices())
+    held = on_paper.holding("SAMPLE-A")
+    assert on_paper.paper_only and held is not None and held["qty"] == 3 and held["paper"] is True
+    on_real = App(settings, broker=RealBroker(), dotenv=None, prices=Prices())
+    on_real._practice = paper
+    assert not on_real.paper_only and on_real.holding("SAMPLE-A") is None
+    held = on_real.demo.holding("SAMPLE-A")
+    assert held is not None and held["qty"] == 3 and held["paper"] is True

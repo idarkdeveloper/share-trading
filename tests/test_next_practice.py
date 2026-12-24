@@ -214,7 +214,7 @@ def test_the_practice_answers_are_the_engines_shapes_and_words():
     for k in ("lookup", "lookup_filter", "lookup_band"):
         assert set(a[k]) - {"position"} == {"ticker", "name", "matched_from", "momentum_summary", "announcements", "announcements_error", "price", "band", "band_note", "band_skip", "filter_flags",
                                          "filter_block", "filter_reasons", "filters_note"} and all(f'"{x}"' in lookup_src for x in a[k]), k
-    assert set(a["lookup"]["position"]) == {"qty", "avg_entry_price", "stop", "stop_type", "stop_label"} and "position" not in a["lookup_filter"] and a["lookup_filter"]["filter_block"] is True
+    assert set(a["lookup"]["position"]) == {"qty", "avg_entry_price", "stop", "stop_type", "stop_label", "paper"} and a["lookup"]["position"]["paper"] is True and "position" not in a["lookup_filter"] and a["lookup_filter"]["filter_block"] is True
     assert "position" not in a["lookup_band"] and a["lookup_band"]["band_skip"] is True and a["lookup_band"]["ticker"] == "SAMPLE-H"   # the stock the price-band refusal is about
     assert markets.info("SAMPLEUS.US")["view_only"] is True and "view_only" not in a["lookup"], "the engine marks a US, UK or Japan look-up view_only; an Indian one carries no such key"
     # -- what was refused: the status, the engine's own words, and the flags it sends beside them
