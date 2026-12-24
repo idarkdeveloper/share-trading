@@ -34,7 +34,8 @@
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
   function lib(name, file) { return isNode ? require(file) : window.IDEV[name]; }
-  var Sec = lib("Section", "../components/section.js"), F = lib("Format", "../components/format.js"), Stock = lib("StockModel", "./stock-model.js"), Markets = lib("Markets", "../components/markets.js");
+  var Sec = lib("Section", "../components/section.js"), F = lib("Format", "../components/format.js"), Stock = lib("StockModel", "./stock-model.js"), Markets = lib("Markets", "../components/markets.js"),
+    Table = lib("DataTable", "../components/data-table.js");
 
   var DEBOUNCE_MS = 250, MIN_CHARS = 2, MAX_OPTIONS = 8, DEFAULT_RANGE = "6M", RANGES = ["1M", "6M", "1Y"], FRESH_MS = 60000;
   var NEWS_LINE = "Reading news may use the paid headline tagger, if it is switched on.", BAD_SYMBOL = "That is not a stock code.";
@@ -62,8 +63,9 @@
   function esc(v) { return F.esc(F.shown(v)); }
   function section(id, o) { return Sec.html(Object.assign({id: id, title: TITLES[id], retry: true}, o)).replace("<h2 id=", '<h2 tabindex="-1" id='); }
   function link(href, label) { return href ? '<a href="' + F.esc(href) + '" target="_blank" rel="noopener noreferrer">' + esc(label) + "</a>" : esc(label); }
+  function whole(html) { return html.replace(/\([\u25b2\u25bc][^()<]*\)$/, '<span class="rs-whole">$&</span>'); }   // the change in money after the percent is never broken inside its brackets
   function dl(rows) {
-    return '<dl class="rs-facts">' + rows.map(function (r) { return '<div><dt>' + esc(r.label) + '</dt><dd data-tone="' + tone(r.tone) + '">' + esc(r.value) + "</dd></div>"; }).join("") + "</dl>";
+    return '<dl class="rs-facts">' + rows.map(function (r) { return '<div><dt>' + esc(r.label) + '</dt><dd data-tone="' + tone(r.tone) + '">' + whole(esc(r.value)) + "</dd></div>"; }).join("") + "</dl>";
   }
   function table(label, head, rows) {
     return '<div class="table-box rs-table" tabindex="0" role="region" aria-label="' + esc(label) + '"><table><caption class="ov-sr">' + esc(label) + "</caption><thead><tr>" +
@@ -228,7 +230,13 @@
 
     // ---- the drawer ------------------------------------------------------------------------------------------------------------
     function dslot(name) { return dr && dr.root ? dr.root.querySelector('[data-slot="' + name + '"]') : null; }
-    function dput(name, html) { var s = dslot(name); if (!s || dr.html[name] === html) return; var back = holdFocus(s); dr.html[name] = html; s.innerHTML = html; back(); }
+    function dput(name, html) { var s = dslot(name); if (!s || dr.html[name] === html) return; var back = holdFocus(s); dr.html[name] = html; s.innerHTML = html; cue(s); back(); }
+    // a table of the drawer wider than its box says so at its right edge (data-more="right"), as the page's own tables do
+    function cue(where) {
+      var boxes = where && typeof where.querySelectorAll === "function" ? where.querySelectorAll(".table-box") : [];
+      for (var i = 0; i < boxes.length; i++) if (Table.moreToRight(boxes[i])) boxes[i].setAttribute("data-more", "right"); else boxes[i].removeAttribute("data-more");
+    }
+    function cueAll() { if (dr) cue(dr.root); }
 
     // Drawing a part again replaces its controls. When the focus was on one of them it goes back to the same control, or to the part's heading while the control is not there.
     function holdFocus(s) {
@@ -425,7 +433,7 @@
       if (dr !== d) return;
       Object.keys(d.loaders).forEach(function (k) { d.loaders[k].cancel(); });
       unchart();
-      if (d.root && d.onClick) d.root.removeEventListener("click", d.onClick);
+      if (d.root && d.onClick) { d.root.removeEventListener("click", d.onClick); d.root.removeEventListener("scroll", cueAll, true); if (deps.win && deps.win.removeEventListener) deps.win.removeEventListener("resize", cueAll); }
       dr = null;
       // the parameter is removed only while the address still names this stock: after Back, a link or a click on another page it is that page's address now
       if (!leaving && addressNames(d.sym)) { try { deps.Address.replace("research", {}, deps.history); } catch (e) { /* no history */ } }
@@ -470,6 +478,8 @@
         if (a && d.full) onChoice(d, a);
       };
       d.root.addEventListener("click", d.onClick);
+      d.root.addEventListener("scroll", cueAll, true);   // scroll does not bubble; the capture phase sees a table box's own scrolling
+      if (deps.win && deps.win.addEventListener) deps.win.addEventListener("resize", cueAll);
       if (d.full) d.ids = shape(d).ids;
       sections(d).forEach(function (id) { if (id === "st-holding") paintHolding(d); else dput(id, id === "st-news" && kept(d, "news") === null ? newsAsk() : partHtml(d, id, {state: "loading"})); });
       Object.keys(PARTS).filter(function (p) { return has(d, p); }).forEach(function (p) {

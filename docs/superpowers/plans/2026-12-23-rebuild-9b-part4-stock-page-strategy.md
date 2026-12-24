@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: planned 2026-12-23, after Part 3 was built and merged (PR #111). Tasks 1 to 11 are built (2026-12-23); see the two "Found while building" lists. Task 12 is not started. The calls below (R1 to R12) are mine; the owner can change any of them during the build. The owner has answered the two open decisions: D1, both candles and indicators; D2, yes, on a button press only.
+Status: planned 2026-12-23, after Part 3 was built and merged (PR #111). Tasks 1 to 11 are built (2026-12-23) and Task 12 (2026-12-24); see the three "Found while building" lists. The owner has not looked at the pages yet. The calls below (R1 to R12) are mine; the owner can change any of them during the build. The owner has answered the two open decisions: D1, both candles and indicators; D2, yes, on a button press only.
 
 **Goal:** the last of stage 9b's four parts (`2026-12-22-rebuild-9b-practice-side.md`). After it, today's dashboard has nothing in these areas that the new shell lacks, except what "What Part 4 does not do" lists.
 
@@ -281,10 +281,10 @@ Order: Task 1 first. Tasks 2 to 5 before 6 to 9. Tasks 10 and 11 depend on nothi
 
 **Files:** `tools/next_check.js` (`--stage9b4`), `tests/test_next_shots_guard.py`, new `tests/test_next_stage9b4_folder.py`, `tests/test_next_stage9b3_folder.py` (its block of the tool must now end where Part 4's begins), `docs/design/rebuild/stage9b-4/`, the roadmap.
 
-- [ ] Each state at 1440, 1024, 768 and 390: the full stock page; BSE; a fund; a failed part; 1D; candles with indicators (D1); the holding (D2); a US, a UK and a Japan stock; the picker in both places; the fan; an old result without it; the two exports and the link. A README with "Known limits"; nothing approved.
-- [ ] Every request recorded: GETs only, and for a foreign stock no size, no practice address, no announcements, insider or fund read. Both files are really saved in Chromium and read back.
-- [ ] The older modes `--stage6`, `--stage7`, `--stage8b` and `--stage9b3` are run again; an assumption this part makes stale is changed by selector and named here. Their pictures are not remade.
-- [ ] On every foreign page the check reads the drawn text and fails on a rupee sign.
+- [x] Each state at 1440, 1024, 768 and 390: the full stock page; BSE; a fund; a failed part; 1D; candles with indicators (D1); the holding (D2); a US, a UK and a Japan stock; the picker in both places; the fan; an old result without it; the two exports and the link. A README with "Known limits"; nothing approved.
+- [x] Every request recorded: GETs only, and for a foreign stock no size, no practice address, no announcements, insider or fund read. Both files are really saved in Chromium and read back.
+- [x] The older modes `--stage6`, `--stage7`, `--stage8b` and `--stage9b3` are run again; an assumption this part makes stale is changed by selector and named here. Their pictures are not remade.
+- [x] On every foreign page the check reads the drawn text and fails on a rupee sign.
 - [ ] The owner looks at the pages before the roadmap says more than "Built".
 
 ## Found while building (Tasks 1 to 5)
@@ -330,3 +330,12 @@ Order: Task 1 first. Tasks 2 to 5 before 6 to 9. Tasks 10 and 11 depend on nothi
 - **Anything tradeable for a foreign stock**, conversion to rupees, other countries.
 - **An engine change of any kind:** a refusal in `/api/size`, the rupee sign in the foreign market cap text, a search that says it failed, the loss-limit share. Each is noted above with what the shell does instead.
 - **Replay's look-up**, the phone app, and removing the old dashboard (stage 10).
+
+## Found while building (Task 12)
+
+1. **"Export JSON" of the investor deals saved nothing** when the factor screen was on the page too: the first section took the press. Each section now answers its own button only (`pages/strategy-results.js`), with a test of the whole page.
+2. **The drawer's wide tables had no cue at their edge** (insider trades, fund deals), as the pages' own tables have. `pages/research-stock.js` now sets it.
+3. **Three small faults in the drawer** fixed in `styles/research.css` and `pages/research-stock.js`: the change in money broke inside its brackets, a similar stock's figures stood above its name, and its arrow could part from its figure.
+4. **Back from a similar stock reads the first one again.** The page is drawn again at each address, so the copy kept for a minute is gone. Left as it is.
+5. **The look-up answer of a foreign stock is not in a fixture.** The check puts it together (`s9b4ForeignLookup`).
+6. **What the pictures show and this task left alone** is listed in `docs/design/rebuild/stage9b-4/README.md` under "Known limits and oddities".

@@ -1145,6 +1145,12 @@ check("strategy page: a press on Export JSON goes through the page to the saving
   await r.page.render(r.root); const b = {getAttribute: () => "screen", closest: (sel) => (sel.indexOf("data-save") >= 0 ? b : null)}; r.root.fire("click", b); assert.deepStrictEqual(saved, [["screen-NIFTYMIDCAP150.json", fxt.state_screen.screen]]);
   const before = released; r.page.leave(); assert.strictEqual(released, before + 1);
 });
+check("strategy page: with both results on the page, each Export JSON button saves its own result, once", async () => {
+  const st = clone(fxt.state_screen); st.backtest = clone(fxt.state_deals_all.backtest);
+  const r = pageRig({answers: {state: st}, Results: StrategyResults}), saved = []; r.deps.Save = {save: (n2, t) => { saved.push([n2, JSON.parse(t)]); return true; }, release() {}}; await r.page.render(r.root);
+  for (const key of ["deals", "screen"]) { const b = {getAttribute: (n) => (n === "data-save" ? key : null), closest: (sel) => (sel.indexOf("data-save") >= 0 ? b : null)}; r.root.fire("click", b); }
+  assert.deepStrictEqual(saved, [["backtest-All-followed.json", st.backtest], ["screen-NIFTYMIDCAP150.json", st.screen]]); r.page.leave();
+});
 check("Open in Screener: a plain link for each of the six lists, which the Screener reads as that list with Momentum leaders; none for a list it does not have", () => {
   for (const list of ["NIFTY50", "NIFTY100", "NIFTY200", "NIFTY500", "NIFTYMIDCAP150", "NIFTYSMALLCAP250"]) {
     const st = clone(fxt.state_screen); st.screen.universe = list; const h = bodyOf("sg-screen", st).body, m = /<a class="sg-open" href="([^"]+)">Open in Screener<\/a>/.exec(h); assert.ok(m, list);

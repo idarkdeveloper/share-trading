@@ -143,7 +143,8 @@
   function saveClick(t, ctx, own) {   // the file is made from the object the page holds, looked up again at the press: with no result nothing is saved
     var b = t && typeof t.closest === "function" ? t.closest("button[data-save]") : null;
     if (!b) return false;
-    var key = b.getAttribute("data-save"), f = key === own ? Tools.exportOf(key, ctx.state()) : null;
+    var key = b.getAttribute("data-save"); if (key !== own) return false;   // the other result's button: the section it belongs to answers the press
+    var f = Tools.exportOf(key, ctx.state());
     if (f === null) return true;
     var made = false; try { made = typeof ctx.save === "function" && ctx.save(f.name, f.text) === true; } catch (e) { made = false; }
     var bar = b.closest(".sg-actions"), note = bar ? bar.querySelector("[data-save-note]") : null;

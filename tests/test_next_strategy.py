@@ -50,6 +50,9 @@ def test_the_accounts_fixture_does_not_depend_on_the_date_it_is_built_on(tmp_pat
     import sys
     import time
 
+    from tests import next_strategy_answers as built   # before the walk below, so that the engine modules it uses are loaded and patched whatever ran first
+    from trading_agent import forward
+
     class Later(dt.datetime):
         @classmethod
         def now(cls, tz=None):
@@ -66,8 +69,6 @@ def test_the_accounts_fixture_does_not_depend_on_the_date_it_is_built_on(tmp_pat
             patched += 1
     assert patched >= 10   # the engine's modules really were walked
     monkeypatch.setattr(time, "time", lambda: 1_930_000_000.0)
-    from trading_agent import forward
-    from tests import next_strategy_answers as built
 
     def no_clock(*a, **k):
         raise AssertionError("the accounts builder read the forward test's default clock")

@@ -90,3 +90,6 @@
 .rs-label-words { font-size: 12px; color: var(--tone, var(--muted)); }
 .rs-drawer [data-slot]:empty { display: none; }
 .rs-drawer .ov-button[aria-disabled="true"] { color: var(--muted); cursor: progress; }
+.rs-more-table tr:has(.rs-link) > * { vertical-align: middle; }   /* a name link is 44 px tall: the figures of its row stand beside it, not above it */
+.rs-more-table tr:has(.rs-link) > td { white-space: nowrap; }   /* an arrow stays beside its figure */
+.rs-whole { white-space: nowrap; }
