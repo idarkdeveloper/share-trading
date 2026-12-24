@@ -1120,7 +1120,7 @@ _PRELOAD = ("ask", "backtest", "bands", "bse", "bse_announcements", "bulletin", 
             "factor_backtest", "filing_time", "forward", "forward_schedule", "forward_telemetry", "fundamentals", "groww",
             "groww_logins", "health", "history_cache", "index_history", "indian_filters", "instruments", "integration",
             "markets", "membership", "news", "nse", "paper_gate", "portfolio_analysis", "price_archive", "quote", "replay",
-            "replay.clock", "replay.trial", "runner", "scorecard", "screen", "screener", "screener_markets", "self_update",
+            "replay.clock", "replay.trial", "research_replication", "runner", "scorecard", "screen", "screener", "screener_markets", "self_update",
             "telegram_bot", "tvscreener")
 
 

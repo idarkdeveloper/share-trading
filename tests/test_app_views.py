@@ -186,6 +186,14 @@ class FakeApp:
                 "note": None, "as_of": AS_OF, "speech": "not for the phone"}
 
     def screener_data(self, universe):
+        if universe == "SP500_US":
+            def row(symbol, name, **more):
+                return {"symbol": symbol, "name": name, "industry": "Tech", "price": 210.5, "ret_6m": 12.0, "held": False, **more}
+            return {"universe": universe, "total": 503, "pending": 499, "loading": False, "error": None, "as_of": "2026-12-11",
+                    "market": {"code": "US", "name": "United States", "index": "S&P 500", "symbol": "$", "dec": 2, "open": False,
+                               "local": "03:30", "tz": "America/New_York", "note": "See https://example.invalid"},
+                    "rows": [row("AAPL.US", "Apple Inc."), row("AMZN.US", "Amazon.com"), row("evil.example.com", "https://x.invalid/a"),
+                             row("BRK-B.US", "Berkshire Hathaway", industry="api.example.com", spark=[1])]}
         return {"universe": universe, "total": 2, "pending": 1, "loading": False, "error": None,
                 "source": "https://example.invalid", "tv": {"state": "off"},
                 "rows": [{"symbol": "SAMPLEA", "name": "Sample A", "industry": "Metals", "price": 101.0, "ret_6m": 0.31,
@@ -747,6 +755,26 @@ def test_a_screen_is_written_only_for_a_fixed_universe_with_chosen_fields(settin
         with pytest.raises(ValueError):
             views.write_screen(bad)
     assert sorted(p.name for p in path.parent.iterdir()) == ["NIFTY50.json"]
+
+
+def test_a_foreign_screen_keeps_its_codes_and_names_and_says_its_market(settings, views):
+    _state(settings)
+    doc = views.write_screen("SP500_US")
+    assert [(r["symbol"], r["name"]) for r in doc["rows"]] == [
+        ("AAPL.US", "Apple Inc."), ("AMZN.US", "Amazon.com"), ("[host]", "[url]"), ("BRK-B.US", "Berkshire Hathaway")]
+    assert doc["rows"][3]["industry"] == "[host]" and "spark" not in doc["rows"][3]   # the rest is cleaned as ever
+    assert doc["market"] == {"code": "US", "name": "United States", "index": "S&P 500", "symbol": "$", "dec": 2, "open": False,
+                             "local": "03:30", "view_only": True}
+    assert doc["prices_as_of"] == "2026-12-11"
+    assert "invalid" not in json.dumps(doc)
+    assert views.write_screen("NIFTY50")["market"] is None
+
+
+def test_the_phones_screener_lists_are_exactly_the_dashboards():
+    from trading_agent.screen import UNIVERSES
+    from trading_agent.screener import DEALS, HOLDINGS
+    from trading_agent.screener_markets import UNIVERSES as FOREIGN
+    assert set(app_feed.SCREEN_UNIVERSES) == {*UNIVERSES, *FOREIGN, HOLDINGS, DEALS}
 
 
 def test_replays_are_read_from_their_files_and_nothing_is_changed(settings, views):

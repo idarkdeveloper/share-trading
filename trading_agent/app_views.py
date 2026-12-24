@@ -32,6 +32,7 @@ from .app_feed import clean_text as _clean_text
 from .config import decode_dotenv, persisted_flags
 from .investors import INSTITUTION, classify_client
 from .quiver import followed_names
+from .markets import foreign_market
 from .runner import load_groww_snapshot
 from .safety import market_open
 from .state import State
@@ -121,6 +122,18 @@ def _scrub_tree(value: Any, key: str = "") -> Any:
     if isinstance(value, str):
         return ("..." + value[-4:]) if key in _ORDER_ID_KEYS else _clean_text(value)
     return value
+
+
+def _foreign_names(raw: dict[str, Any], clean: dict[str, Any]) -> dict[str, Any]:
+    """The cleaned row with its share code and company name put back when they are only that: ``AAPL.US`` and ``Amazon.com`` look
+    like host names and would be blanked. A code must be one of a foreign market's own; a name may hold no address or path."""
+    code, name = raw.get("symbol"), raw.get("name")
+    out = dict(clean)
+    if isinstance(code, str) and SYMBOL.fullmatch(code) and foreign_market(code):
+        out["symbol"] = code
+    if isinstance(name, str) and re.fullmatch(r"[^/\\@:]{1,80}", name):
+        out["name"] = name
+    return out
 
 
 def _public_offer(offer: Any) -> dict[str, Any]:
@@ -858,9 +871,13 @@ class Views:
             raise ValueError("not a screener universe")
         got = self.app.screener_data(universe)
         rows = [{k: r.get(k) for k in self.SCREEN_FIELDS} for r in (got.get("rows") or [])[:MAX_SCREEN_ROWS] if isinstance(r, dict)]
+        market = got.get("market") if isinstance(got.get("market"), dict) else None   # a foreign list says which market it is
         doc = {"as_of": self._as_of(now), "universe": universe, "total": got.get("total"), "pending": got.get("pending"),
                "loading": bool(got.get("loading")), "error": _text(got.get("error"), 200) if got.get("error") else None,
-               "rows": _scrub_tree(rows)}
+               "prices_as_of": _text(got.get("as_of"), 10),
+               "market": ({k: market.get(k) for k in ("code", "name", "index", "symbol", "dec", "open", "local")} | {"view_only": True}
+                          if market else None),
+               "rows": [_foreign_names(r, clean) for r, clean in zip(rows, _scrub_tree(rows), strict=True)] if market else _scrub_tree(rows)}
         folder = self._app_dir() / app_feed.SCREENS_DIR
         self._app_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
         if folder.is_symlink():

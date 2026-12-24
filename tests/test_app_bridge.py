@@ -2862,6 +2862,7 @@ bridge.tick(); bridge.drain(60)
 assert app_auth.confirm_key(settings.state_dir, "pixel", app_keys.fingerprint(pub), app_keys.fingerprint) == "confirmed"
 for kind, args in (("review", {"offer": "a1b2c3d4e5f6"}), ("reject", {"offer": "a1b2c3d4e5f6"}), ("lookup", {"symbol": "ITC"}),
                    ("lookup", {"screen": "NIFTY50"}), ("lookup", {"screen": "HOLDINGS"}), ("lookup", {"screen": "DEALS"}),
+                   ("lookup", {"screen": "SP500_US"}), ("lookup", {"screen": "FTSE100_UK"}), ("lookup", {"screen": "TOPIX100_JP"}),
                    ("approve", {"offer": "a1b2c3d4e5f6", "code": "c", "at": "2026-12-14T09:00:00Z", "sig": "s"}),
                    ("stop", {"cancel_gtt": True})):
     put(kind, args)
