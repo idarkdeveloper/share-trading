@@ -107,6 +107,7 @@ class FakeApp:
         object.__setattr__(self, "_deals", [_deal(), _deal("SAMPLEB", "Beta Promoter", "insider", 2),
                                             _deal("SAMPLEA", "Gamma Mutual Fund", "bulk", 3)])
         object.__setattr__(self, "stock_error", None)
+        object.__setattr__(self, "_reports", {"dividends": None, "pnl": None, "returns": None, "skipped": []})
         object.__setattr__(self, "ann_calls", [])
 
     def __getattribute__(self, name):
@@ -118,6 +119,9 @@ class FakeApp:
         if isinstance(self._deals, BaseException):
             raise self._deals
         return self._deals
+
+    def groww_reports(self):
+        return self._reports
 
     def paper_accounts(self):
         return {"universe": "NIFTYMIDCAP150", "accounts": [{"key": "forward", "title": "Forward test", "started": False}]}
@@ -317,7 +321,7 @@ def test_views_never_touch_groww_methods(settings, views, fake):
     # momentum and announcements are read-only too (the dashboard's stock page reads the same two): the stock file carries them
     assert set(fake.called) <= {"deals", "paper_accounts", "health", "orders", "names", "stock", "prices", "momentum",
                                 "announcements", "portfolio_sectors", "scorecard", "context", "news_today",
-                                "screener_data"}
+                                "screener_data", "groww_reports"}   # groww_reports: the reports imported by hand and free fund prices
 
 
 # -- mode ----------------------------------------------------------------------------------------------------------
@@ -631,6 +635,26 @@ def test_ideas_file_carries_the_index_closes_the_saved_stops_and_the_track_recor
         assert bad not in text, bad
 
 
+def test_ideas_file_carries_the_totals_of_the_imported_groww_reports_and_no_trade(settings, views, fake):
+    _state(settings)
+    assert views.write_ideas()["returns"] is None                     # nothing imported yet
+    object.__setattr__(fake, "_reports", {
+        "pnl": {"from": "2026-04-01", "to": "2026-12-10", "realised": 100.0, "unrealised": -40.0, "charges_total": 7.0,
+                "charges": [{"name": "STT", "amount": 7.0}], "split": [{"name": "Intraday", "pnl": 0.0, "lots": 0}], "held_cost": 500.0,
+                "held_value": 460.0, "imported_at": AS_OF, "first_buy": "2023-02-06", "gaps": [], "sales_missing_before": "2026-04-01",
+                "realised_lots": ["SECRETLOT"]},
+        "dividends": {"total": 12.5, "count": 1, "from": None, "to": None, "quarters": [], "stocks": 1, "imported_at": AS_OF,
+                      "by_stock": [{"company": "Sample A", "isin": "INE000A01011", "amount": 12.5, "count": 1}]},
+        "returns": {"available": True, "xirr": 0.051, "from": "2023-02-06", "to": "2026-12-10", "days": 1403, "bought": 900.0, "dividends": 12.5,
+                    "with_dividends": True, "benchmarks": [{"symbol": "NIFTYBEES", "label": "Nifty 50", "xirr": 0.062, "gap": -0.011}]},
+        "skipped": ["Nifty Midcap 150"]})
+    r = views.write_ideas(NOW + timedelta(seconds=app_views.SLOW_TTL_S + 1))["returns"]
+    assert r["pnl"]["realised"] == 100.0 and r["pnl"]["sales_missing_before"] == "2026-04-01" and r["skipped"] == ["Nifty Midcap 150"]
+    assert r["xirr"]["xirr"] == 0.051 and r["xirr"]["benchmarks"] == [{"label": "Nifty 50", "xirr": 0.062, "gap": -0.011}]
+    assert r["dividends"]["by_stock"] == [{"company": "Sample A", "amount": 12.5, "count": 1}]
+    assert "SECRETLOT" not in json.dumps(r) and "INE000A01011" not in json.dumps(r)
+
+
 def test_slow_reads_are_made_at_most_every_half_hour_and_a_failure_keeps_the_last_answer(settings, fake, env, monkeypatch):
     _state(settings)
     clock = [NOW]
@@ -669,7 +693,7 @@ def test_ideas_file_carries_the_live_mood_and_news_read_off_the_pass(settings, f
     waiting = []
     v._spawn = waiting.append                                         # the slow reads are handed to their own thread
     first = v.write_ideas()
-    slow = ("analysis", "nifty", "track_record", "mood", "news")
+    slow = ("analysis", "nifty", "track_record", "mood", "news", "returns")
     assert all(first[k] is None for k in slow)                        # the pass did not wait for any of them
     assert len(waiting) == len(slow) and v.write_ideas()["mood"] is None and len(waiting) == len(slow)   # nor starts one twice
     for run in waiting:

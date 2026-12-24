@@ -466,6 +466,26 @@ class Views:
                 if isinstance(r, dict)]
         return _scrub_tree({"items": rows, "note": got.get("note"), "as_of": got.get("as_of"), "read_at": self._as_of(None)})
 
+    def _returns(self) -> dict[str, Any] | None:
+        """What the imported Groww reports say, as the dashboard works it out: the yearly return (XIRR) beside index funds given
+        the same money, realised profit, charges and dividends. Totals and company names only: no trade, date of one or
+        account detail is passed on. None until a report is imported. The reports themselves are imported on the dashboard."""
+        got = self.app.groww_reports()
+        if not isinstance(got, dict) or not (got.get("pnl") or got.get("dividends")):
+            return None
+        pnl, div, ret = (got.get(k) if isinstance(got.get(k), dict) else None for k in ("pnl", "dividends", "returns"))
+        out: dict[str, Any] = {"pnl": None, "dividends": None, "xirr": None, "skipped": got.get("skipped") or []}
+        if pnl:
+            out["pnl"] = {k: pnl.get(k) for k in ("from", "to", "realised", "unrealised", "charges_total", "charges", "split", "held_cost",
+                                                  "held_value", "imported_at", "first_buy", "gaps", "sales_missing_before")}
+        if div:
+            out["dividends"] = {k: div.get(k) for k in ("total", "count", "from", "to", "quarters", "stocks", "imported_at")}
+            out["dividends"]["by_stock"] = [{k: s.get(k) for k in ("company", "amount", "count")} for s in div.get("by_stock") or []]
+        if ret and ret.get("available"):
+            out["xirr"] = {k: ret.get(k) for k in ("xirr", "from", "to", "days", "dividends", "with_dividends")}
+            out["xirr"]["benchmarks"] = [{k: b.get(k) for k in ("label", "xirr", "gap")} for b in ret.get("benchmarks") or []]
+        return _scrub_tree(out)
+
     def _analysis(self) -> dict[str, Any] | None:
         """Your holdings by asset class, market-cap size and sector: the dashboard's own grouping, over the holdings the
         engine last saved for the phone (never a Groww call). The lists of which share is which come from NSE."""
@@ -531,7 +551,8 @@ class Views:
                "nifty": self._cached("nifty", SLOW_TTL_S, now, self._nifty, background=True),
                "track_record": self._cached("track record", RECORD_TTL_S, now, self._track_record, background=True),
                "mood": self._cached("mood", MOOD_TTL_S, now, self._mood, background=True),
-               "news": self._cached("news", NEWS_TTL_S, now, self._news, background=True)}
+               "news": self._cached("news", NEWS_TTL_S, now, self._news, background=True),
+               "returns": self._cached("returns", SLOW_TTL_S, now, self._returns, background=True)}
         try:
             doc["stops"] = self._stops()
         except _FAILURES:
