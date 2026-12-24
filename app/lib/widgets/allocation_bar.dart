@@ -9,12 +9,12 @@ class AllocationBar extends StatelessWidget {
   final double fraction;
   final double height;
 
-  static const Color _track = Color.fromRGBO(255, 225, 232, 0.10);
+  static const Color _track = Color.fromRGBO(165, 189, 212, 0.10);
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
     child: ClipRRect(
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: BorderRadius.circular(Tokens.radius),
       child: SizedBox(
         height: height,
         width: double.infinity,

@@ -203,11 +203,14 @@ class _SimulatorCardState extends State<SimulatorCard> {
       child: ExcludeSemantics(
         child: Material(
           color: on ? Tokens.action : Colors.transparent,
-          shape: StadiumBorder(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
             side: BorderSide(color: on ? Colors.transparent : Tokens.edge),
           ),
           child: InkWell(
-            customBorder: const StadiumBorder(),
+            customBorder: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
+            ),
             onTap: () => _set(n),
             child: ConstrainedBox(
               constraints: const BoxConstraints(
@@ -285,7 +288,7 @@ class _SimulatorCardState extends State<SimulatorCard> {
               DecoratedBox(
                 decoration: BoxDecoration(
                   border: Border.all(color: Tokens.edge),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(Tokens.radius),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,

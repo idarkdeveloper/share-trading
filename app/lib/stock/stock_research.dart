@@ -180,8 +180,8 @@ class _RangeBar extends StatelessWidget {
                     Container(
                       height: 4,
                       decoration: BoxDecoration(
-                        color: const Color.fromRGBO(255, 225, 232, 0.16),
-                        borderRadius: BorderRadius.circular(999),
+                        color: const Color.fromRGBO(165, 189, 212, 0.16),
+                        borderRadius: BorderRadius.circular(Tokens.radius),
                       ),
                     ),
                     if (at != null)
@@ -343,11 +343,14 @@ class _FinancialsCardState extends State<FinancialsCard> {
       child: ExcludeSemantics(
         child: Material(
           color: on ? Tokens.action : Colors.transparent,
-          shape: StadiumBorder(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
             side: BorderSide(color: on ? Colors.transparent : Tokens.edge),
           ),
           child: InkWell(
-            customBorder: const StadiumBorder(),
+            customBorder: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
+            ),
             onTap: onTap,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: Tokens.minTouch),
@@ -686,13 +689,20 @@ class _ShareholdingCardState extends State<ShareholdingCard> {
               child: ExcludeSemantics(
                 child: Material(
                   color: i == _q ? Tokens.action : Colors.transparent,
-                  shape: StadiumBorder(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(
+                      Radius.circular(Tokens.radius),
+                    ),
                     side: BorderSide(
                       color: i == _q ? Colors.transparent : Tokens.edge,
                     ),
                   ),
                   child: InkWell(
-                    customBorder: const StadiumBorder(),
+                    customBorder: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.all(
+                        Radius.circular(Tokens.radius),
+                      ),
+                    ),
                     onTap: () => setState(() => _q = i),
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(
@@ -754,7 +764,7 @@ class MomentumCard extends StatelessWidget {
     Widget pill(String text, Color c) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(Tokens.radius),
         border: Border.all(color: c),
       ),
       child: Text(

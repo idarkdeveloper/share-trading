@@ -5,88 +5,36 @@ import 'package:app/theme/tokens.dart';
 
 void main() {
   test('token values match the design', () {
-    expect(Tokens.ground, const Color(0xFF0B0A0D));
-    expect(Tokens.action, const Color(0xFFC0436A));
-    expect(Tokens.accentText, const Color(0xFFF4A6BC));
-    expect(Tokens.loss, const Color(0xFFFF9A9A));
-    expect(Tokens.profit, const Color(0xFF5FE0AC));
-    expect(Tokens.warning, const Color(0xFFF8C257));
-    expect(Tokens.text, const Color(0xFFF6EEF0));
-    expect(Tokens.muted, const Color(0xFFC9B8BF));
-    // the darker, more neutral cards of the owner's 2026-12-23 mockup
-    expect(Tokens.solid, const Color(0xFF16141A));
-    expect(Tokens.glass, const Color.fromRGBO(24, 21, 28, 0.90));
-    expect(Tokens.glassDense, const Color.fromRGBO(16, 14, 19, 0.95));
-    expect(Tokens.edge, const Color.fromRGBO(255, 255, 255, 0.10));
-    expect(Tokens.bar, const Color(0xFF100E14));
-    expect(Tokens.blur, 18);
-    expect(Tokens.radius, 22);
+    expect(Tokens.ground, const Color(0xFF0C2540));
+    expect(Tokens.bar, const Color(0xFF081B30));
+    expect(Tokens.edge, const Color(0xFF1D3C5C));
+    expect(Tokens.text, const Color(0xFFEEF5FC));
+    expect(Tokens.muted, const Color(0xFFA5BDD4));
+    expect(Tokens.profit, const Color(0xFF4FE0B0));
+    expect(Tokens.loss, const Color(0xFFFF9D7E));
+    expect(Tokens.action, const Color(0xFF8FD0FF));
+    expect(Tokens.radius, 6);
+    expect(buildTheme().textTheme.bodyMedium!.fontFamily, 'Saira');
   });
 
-  test(
-    'the bottom bar\'s words and the rose-tinted portfolio card stay readable',
-    () {
-      // the active and the idle tab, on the bar's own ground
-      for (final ink in [Tokens.accentText, Tokens.muted]) {
-        expect(
-          contrast(ink, Tokens.bar),
-          greaterThanOrEqualTo(4.5),
-          reason: '$ink on the bar',
-        );
-      }
-      // the portfolio card's wash at its strongest (the top), over a card on the brightest ground
-      final card = Color.alphaBlend(
-        Tokens.glass,
-        Color.alphaBlend(Tokens.glowTop, Tokens.ground),
-      );
-      final washed = Color.alphaBlend(
-        const Color.fromRGBO(150, 46, 78, 0.30),
-        card,
-      );
+  test('every ink is readable on every ground', () {
+    for (final ground in [Tokens.ground, Tokens.glass, Tokens.bar]) {
       for (final ink in [
         Tokens.text,
         Tokens.muted,
+        Tokens.accentText,
         Tokens.profit,
         Tokens.loss,
         Tokens.warning,
       ]) {
         expect(
-          contrast(ink, washed),
+          contrast(ink, ground),
           greaterThanOrEqualTo(4.5),
-          reason: '$ink on the washed card',
+          reason: '$ink on $ground',
         );
       }
-    },
-  );
-
-  test('text is readable on the cards over the brightest part of the glow, and on the white-on-violet action', () {
-    const inks = [
-      Tokens.text,
-      Tokens.muted,
-      Tokens.accentText,
-      Tokens.profit,
-      Tokens.loss,
-      Tokens.warning,
-    ];
-    for (final light in [Tokens.glowTop, Tokens.glowMid]) {
-      final bare = Color.alphaBlend(light, Tokens.ground);
-      // the large primary figure is the one thing that may sit on the bare glow, in the text colour
-      expect(contrast(Tokens.text, bare), greaterThanOrEqualTo(4.5));
-      // everything else sits on a card, accent-coloured text included
-      for (final surface in [
-        Color.alphaBlend(Tokens.glass, bare),
-        Color.alphaBlend(Tokens.glassDense, bare),
-      ]) {
-        for (final ink in inks) {
-          expect(
-            contrast(ink, surface),
-            greaterThanOrEqualTo(4.5),
-            reason: '$ink on $surface',
-          );
-        }
-      }
     }
-    expect(contrast(Tokens.onAccent, Tokens.accent), greaterThanOrEqualTo(4.5));
+    expect(contrast(Tokens.onAction, Tokens.action), greaterThanOrEqualTo(4.5));
   });
 
   testWidgets('a button that is only words is readable as it is drawn', (
@@ -103,10 +51,6 @@ void main() {
         ),
       ),
     );
-    final card = Color.alphaBlend(
-      Tokens.glass,
-      Color.alphaBlend(Tokens.glowTop, Tokens.ground),
-    );
     for (final word in ['Close', 'Keep']) {
       final ink = t
           .widget<RichText>(
@@ -118,22 +62,9 @@ void main() {
           .text
           .style!
           .color!;
-      for (final under in [card, Tokens.solid]) {
+      for (final under in [Tokens.ground, Tokens.glass]) {
         expect(contrast(ink, under), greaterThanOrEqualTo(4.5), reason: word);
       }
-    }
-  });
-
-  test('action and the solid fallback are readable', () {
-    expect(contrast(Tokens.onAction, Tokens.action), greaterThanOrEqualTo(4.5));
-    for (final ink in [
-      Tokens.text,
-      Tokens.muted,
-      Tokens.profit,
-      Tokens.loss,
-      Tokens.warning,
-    ]) {
-      expect(contrast(ink, Tokens.solid), greaterThanOrEqualTo(4.5));
     }
   });
 

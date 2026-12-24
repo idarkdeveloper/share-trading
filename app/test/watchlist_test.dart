@@ -87,7 +87,6 @@ void main() {
       );
       await sv.loadAll();
       await t.pumpAndSettle();
-      expect(find.text('Watchlist'), findsOneWidget);
       expect(find.text('SAMPLEC'), findsWidgets);
       expect(find.text('₹105.50'), findsOneWidget);
       expect(find.textContaining('+1.44%'), findsOneWidget);

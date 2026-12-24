@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/json_read.dart';
 import '../data/services.dart';
-import '../stop/stop_sheet.dart';
+import '../shell/app_shell.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
@@ -40,71 +40,47 @@ class _ReplayScreenState extends State<ReplayScreen> {
   @override
   Widget build(BuildContext context) {
     final sv = ServicesScope.of(context);
-    return AppGround(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          surfaceTintColor: Colors.transparent,
-          scrolledUnderElevation: 0,
-          title: const Text(
-            'Replays',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-              color: Tokens.text,
-            ),
-          ),
-          actions: const [StopButton(), SizedBox(width: 8)],
-        ),
-        body: RefreshIndicator(
-          onRefresh: sv.replays.refresh,
-          child: ListenableBuilder(
-            listenable: sv.replays,
-            builder: (context, _) {
-              final s = sv.replays.state;
-              final rows = rowsAt(s.data, 'replays');
-              return ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(
-                  16,
-                  4,
-                  16,
-                  24 + MediaQuery.paddingOf(context).bottom,
+    return RefreshIndicator(
+      onRefresh: sv.replays.refresh,
+      child: ListenableBuilder(
+        listenable: sv.replays,
+        builder: (context, _) {
+          final s = sv.replays.state;
+          final rows = rowsAt(s.data, 'replays');
+          return ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, dockClearance),
+            children: [
+              if (s.loading) const LinearProgressIndicator(minHeight: 2),
+              freshnessChip(s),
+              const SizedBox(height: 8),
+              if (s.data == null)
+                EmptyState(emptyText(s), icon: Icons.history_rounded)
+              else if (readProblem(s, 'replays') != null)
+                EmptyState(
+                  'The replays could not be read: ${readProblem(s, 'replays')}.',
+                  icon: Icons.history_rounded,
+                )
+              else if (rows.isEmpty)
+                const EmptyState(
+                  'No replays yet. Start one on the dashboard.',
+                  icon: Icons.history_rounded,
                 ),
-                children: [
-                  if (s.loading) const LinearProgressIndicator(minHeight: 2),
-                  freshnessChip(s),
-                  const SizedBox(height: 8),
-                  if (s.data == null)
-                    EmptyState(emptyText(s), icon: Icons.history_rounded)
-                  else if (readProblem(s, 'replays') != null)
-                    EmptyState(
-                      'The replays could not be read: ${readProblem(s, 'replays')}.',
-                      icon: Icons.history_rounded,
-                    )
-                  else if (rows.isEmpty)
-                    const EmptyState(
-                      'No replays yet. Start one on the dashboard.',
-                      icon: Icons.history_rounded,
-                    ),
-                  for (final r in rows) _ReplayCard(r),
-                  const Padding(
-                    padding: EdgeInsets.only(top: 14),
-                    child: Text(
-                      'View only. A replay is practice on past prices: no real order is ever placed in one. Starting, stepping and trading a replay are done on the dashboard.',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.4,
-                        color: Tokens.muted,
-                      ),
-                    ),
+              for (final r in rows) _ReplayCard(r),
+              const Padding(
+                padding: EdgeInsets.only(top: 14),
+                child: Text(
+                  'View only. A replay is practice on past prices: no real order is ever placed in one. Starting, stepping and trading a replay are done on the dashboard.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.4,
+                    color: Tokens.muted,
                   ),
-                ],
-              );
-            },
-          ),
-        ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

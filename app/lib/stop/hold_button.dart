@@ -86,7 +86,7 @@ class _HoldButtonState extends State<HoldButton>
               color: widget.enabled ? Tokens.loss : Tokens.edge,
               width: 2,
             ),
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(Tokens.radius),
           ),
           clipBehavior: Clip.antiAlias,
           child: Stack(

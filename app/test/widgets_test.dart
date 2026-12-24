@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:app/theme/glass.dart';
 import 'package:app/theme/tokens.dart';
 import 'package:app/widgets/empty_state.dart';
 import 'package:app/widgets/figure_text.dart';
@@ -53,25 +52,6 @@ void main() {
       find.text('Stale · from 12 Dec, 15:35 IST · figures are old'),
       findsOneWidget,
     );
-  });
-
-  testWidgets('glass is blurred by default', (t) async {
-    await t.pumpWidget(wrap(const Glass(child: Text('x'))));
-    expect(find.byType(BackdropFilter), findsOneWidget);
-  });
-
-  testWidgets('glass turns solid when effects are reduced', (t) async {
-    await t.pumpWidget(
-      wrap(const Glass(child: Text('x')), reduceEffects: true),
-    );
-    expect(find.byType(BackdropFilter), findsNothing);
-  });
-
-  testWidgets('glass turns solid for the phone high-contrast setting', (
-    t,
-  ) async {
-    await t.pumpWidget(wrap(const Glass(child: Text('x')), highContrast: true));
-    expect(find.byType(BackdropFilter), findsNothing);
   });
 
   testWidgets('mode badge tones', (t) async {

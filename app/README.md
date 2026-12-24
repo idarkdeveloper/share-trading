@@ -1,6 +1,6 @@
 # Share Trade phone app (stage 3: look only)
 
-Android only. It reads from your server over Tailscale and shows Home, Ideas, Practice, More, a Stock page and Search.
+Android only. It reads from your server over Tailscale and shows Home, Markets, Portfolio, Intelligence and Activity, a Stock page, Search and Settings.
 It cannot stop, approve or reject anything yet (that is stage 4), and it never holds Groww keys or talks to Groww.
 
 ## Build and install on Windows
@@ -12,9 +12,9 @@ It cannot stop, approve or reject anything yet (that is stage 4), and it never h
 
 ## Publish an update
 
-The app looks for updates in this repo's GitHub Releases (More, App update) and installs one through Android's own installer.
+The app looks for updates in this repo's GitHub Releases (Settings, App update) and installs one through Android's own installer.
 
-1. Raise **both** numbers of `version:` in `pubspec.yaml` (`1.1.0+2` becomes `1.2.0+3`). Android refuses a lower number after the `+`.
+1. Raise **both** numbers of `version:` in `pubspec.yaml` (`1.2.0+3` becomes `1.3.0+4`). Android refuses a lower number after the `+`.
 2. `flutter build apk --release --split-per-abi --target-platform android-arm64` on the laptop that built the installed app.
    Android accepts an update only with the same signing key (`%USERPROFILE%\.android\debug.keystore`). Keep a private copy of that
    file: without it every phone must uninstall, and pair again. Never put it in this repo.

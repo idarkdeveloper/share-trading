@@ -17,7 +17,7 @@ class OnCard extends StatelessWidget {
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
       color: Tokens.glassDense,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(Tokens.radius),
     ),
     child: Padding(padding: padding, child: child),
   );

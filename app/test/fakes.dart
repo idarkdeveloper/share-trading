@@ -84,6 +84,9 @@ class FakeServer {
     'reject': '12',
     'lookup': '34',
     'pair': '56',
+    'practice': '78',
+    'ask': '9a',
+    'research': 'bc',
   };
   static String _idFor(String kind) => (_ids[kind] ?? 'ab') * 16;
   static String _kindOf(String id) => _ids.entries

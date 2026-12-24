@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:app/more/app_update.dart';
 import 'package:app/more/more_screen.dart';
-import 'package:app/shell/floating_dock.dart';
+import 'package:app/shell/top_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -167,53 +167,53 @@ void main() {
     });
   });
 
-  testWidgets('More shows the update, and its button, only when there is one', (
-    t,
-  ) async {
-    final u = AppUpdate(
-      phone: _Phone(),
-      client: MockClient(
-        (r) async => http.Response(
-          jsonEncode([_release('app-v1.2.0', size: 26700000)]),
-          200,
+  testWidgets(
+    'Settings shows the update, and its button, only when there is one',
+    (t) async {
+      final u = AppUpdate(
+        phone: _Phone(),
+        client: MockClient(
+          (r) async => http.Response(
+            jsonEncode([_release('app-v1.2.0', size: 26700000)]),
+            200,
+          ),
         ),
-      ),
-    );
-    final sv = FakeServer(standardRoutes()).services(update: u);
-    setScreen(t, const Size(390, 2400));
-    await t.pumpWidget(
-      wrap(
-        MoreScreen(
-          deviceName: 'pixel',
-          serverHost: '100.101.102.103',
-          onUnpair: () async {},
+      );
+      final sv = FakeServer(standardRoutes()).services(update: u);
+      setScreen(t, const Size(390, 2400));
+      await t.pumpWidget(
+        wrap(
+          MoreScreen(
+            deviceName: 'pixel',
+            serverHost: '100.101.102.103',
+            onUnpair: () async {},
+          ),
+          services: sv,
+          overlay: true,
+          size: const Size(390, 2400),
         ),
-        services: sv,
-        overlay: true,
-        size: const Size(390, 2400),
-      ),
-    );
-    await sv.loadAll();
-    await t.pumpAndSettle();
-    expect(find.text('Not checked yet.'), findsOneWidget);
-    expect(find.text('Download and install'), findsNothing);
-    await t.tap(find.text('Check for an update'));
-    await t.pumpAndSettle();
-    expect(find.text('App update ready'), findsOneWidget);
-    expect(
-      find.textContaining('Version 1.2.0 is ready (27 MB)'),
-      findsOneWidget,
-    );
-    expect(find.text('What changed'), findsOneWidget);
-    expect(find.text('Download and install'), findsOneWidget);
-    expect(t.takeException(), isNull);
-  });
+      );
+      await sv.loadAll();
+      await t.pumpAndSettle();
+      expect(find.text('Not checked yet.'), findsOneWidget);
+      expect(find.text('Download and install'), findsNothing);
+      await t.tap(find.text('Check for an update'));
+      await t.pumpAndSettle();
+      expect(find.text('App update ready'), findsOneWidget);
+      expect(
+        find.textContaining('Version 1.2.0 is ready (27 MB)'),
+        findsOneWidget,
+      );
+      expect(find.text('What changed'), findsOneWidget);
+      expect(find.text('Download and install'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
 
-  testWidgets('a dot on More, said aloud too', (t) async {
+  testWidgets('a dot on Settings, said aloud too', (t) async {
     await t.pumpWidget(
-      wrap(FloatingDock(index: 0, onSelect: (_) {}, updateReady: true)),
+      wrap(BarActions(onSettings: () {}, updateReady: true), overlay: true),
     );
-    expect(find.bySemanticsLabel('More, app update ready'), findsOneWidget);
-    expect(find.bySemanticsLabel('Home'), findsOneWidget);
+    expect(find.byTooltip('Settings, app update ready'), findsOneWidget);
   });
 }

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/json_read.dart';
 import '../data/services.dart';
 import '../data/view_store.dart';
+import '../shell/app_shell.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
@@ -71,10 +72,9 @@ class _AnalyticsTabState extends State<AnalyticsTab> {
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.paddingOf(context).bottom;
     final h = widget.holdings, s = widget.summary;
     return ListView(
-      padding: EdgeInsets.fromLTRB(16, 12, 16, 24 + bottom),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, dockClearance),
       children: [
         _ChipRow<_Section>(
           compact: true,
@@ -139,11 +139,14 @@ class _ChipRow<T> extends StatelessWidget {
       child: ExcludeSemantics(
         child: Material(
           color: on ? Tokens.action : Colors.transparent,
-          shape: StadiumBorder(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
             side: BorderSide(color: on ? Colors.transparent : Tokens.edge),
           ),
           child: InkWell(
-            customBorder: const StadiumBorder(),
+            customBorder: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
+            ),
             onTap: () {
               if (!on) {
                 HapticFeedback.selectionClick().catchError((_) {});
@@ -668,7 +671,7 @@ class _MonthTile extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: color.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(Tokens.radius),
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),

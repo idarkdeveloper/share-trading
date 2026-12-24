@@ -60,6 +60,8 @@ class _PerformanceChartState extends State<PerformanceChart> {
     return LayoutBuilder(
       builder: (context, box) => GestureDetector(
         behavior: HitTestBehavior.opaque,
+        onTapDown: (d) => _scrub(d.localPosition.dx, box.maxWidth),
+        onTapUp: (_) => _end(),
         onHorizontalDragStart: (d) => _scrub(d.localPosition.dx, box.maxWidth),
         onHorizontalDragUpdate: (d) => _scrub(d.localPosition.dx, box.maxWidth),
         onHorizontalDragEnd: (_) => _end(),
@@ -88,7 +90,7 @@ class _PerformanceChartState extends State<PerformanceChart> {
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: Tokens.glassDense,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(Tokens.radius),
                     ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(

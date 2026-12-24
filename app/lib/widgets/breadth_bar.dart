@@ -24,7 +24,7 @@ class BreadthBar extends StatelessWidget {
     ].where((e) => e.$1 > 0).toList();
     return ExcludeSemantics(
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(Tokens.radius),
         child: SizedBox(
           height: 6,
           child: Row(

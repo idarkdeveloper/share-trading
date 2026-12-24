@@ -25,7 +25,7 @@ class SearchScreen extends StatefulWidget {
     this.debounce = const Duration(milliseconds: 300),
   });
   final void Function(String symbol) onOpenStock;
-  final void Function(int dockIndex) onGoTo;
+  final GoTo onGoTo;
   final Dictation? dictation;
   final Duration debounce;
 
@@ -94,10 +94,10 @@ class _SearchScreenState extends State<SearchScreen> {
     switch (cmd) {
       case ShowPortfolio():
         Navigator.of(context).pop();
-        widget.onGoTo(tabHome);
+        widget.onGoTo(tabPortfolio, sectionHoldings);
       case ShowPractice():
         Navigator.of(context).pop();
-        widget.onGoTo(tabPractice);
+        widget.onGoTo(tabActivity, sectionPractice);
       case ShowShare(:final query):
         _timer?.cancel();
         _search(query);

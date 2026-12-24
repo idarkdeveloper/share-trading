@@ -13,15 +13,23 @@ const demoModeText = 'Sample data: nothing here is real';
 MockClient demoClient({DateTime Function()? now}) {
   var stopped = false;
   var offerStatus = 'pending';
+  Map<String, dynamic> asked = const {};
   return MockClient((r) async {
     final kindOf = {
       'ab' * 16: 'stop',
       'cd' * 16: 'review',
       'ef' * 16: 'approve',
       '12' * 16: 'reject',
+      '34' * 16: 'lookup',
+      '56' * 16: 'practice',
+      '78' * 16: 'ask',
+      '9a' * 16: 'research',
     };
     if (r.method == 'POST') {
       final kind = r.url.path.split('/').last;
+      if (kind == 'practice' || kind == 'research') {
+        asked = jsonDecode(r.body) as Map<String, dynamic>;
+      }
       if (kind == 'stop') stopped = true;
       if (kind == 'approve') offerStatus = 'done';
       if (kind == 'reject') offerStatus = 'rejected';
@@ -70,6 +78,23 @@ MockClient demoClient({DateTime Function()? now}) {
           'kind': 'approve',
           'offer': _offerNow(n0, 'done'),
         },
+        'lookup' => {'ok': true, 'kind': 'lookup'},
+        'practice' => {
+          'ok': true,
+          'kind': 'practice',
+          'side': asked['side'],
+          'symbol': asked['symbol'],
+          'qty': asked['qty'],
+          'price': 105.5,
+          'charges': 16.4,
+        },
+        'ask' => {
+          'ok': true,
+          'kind': 'ask',
+          'answer': 'Sample answer. In the sample nothing is sent to Claude. With your server paired, this is where the real answer appears.',
+          'model': 'no model (sample)',
+        },
+        'research' => _research(asked),
         'reject' => {
           'ok': true,
           'kind': 'reject',
@@ -134,6 +159,26 @@ MockClient demoClient({DateTime Function()? now}) {
           'as_of': stamp,
           'age_s': 0,
           'returns': _returns,
+          'news': {
+            'read_at': stamp,
+            'items': [
+              {
+                'symbol': 'SAMPLEA',
+                'title': 'Sample A opens a new plant (invented)',
+                'sentiment': 'positive',
+                'source': 'Sample Wire',
+              },
+            ],
+          },
+          'track_record': {
+            'recommendations': 12,
+            'pending': 4,
+            'by_action': {
+              'buy': {
+                '20': {'n': 8, 'mean_excess': 0.012},
+              },
+            },
+          },
           'recommendations': [
             _rec(
               'SAMPLEA',
@@ -417,6 +462,69 @@ const Map<String, dynamic> _replay = {
   },
 };
 
+/// Invented answers for the research tools.
+Map<String, dynamic> _research(Map<String, dynamic> a) => switch (a['tool']) {
+  'size' => {
+    'ok': true,
+    'name': 'Sample Ltd',
+    'qty': 47,
+    'price': 105.5,
+    'notional': 4958.5,
+    'stop': 94.9,
+    'charges': 38.2,
+  },
+  'costs' => {
+    'ok': true,
+    'quote': {
+      'buy': {'stt': 50, 'stamp_duty': 7.5, 'gst': 4.1, 'brokerage': 20},
+      'sell': {'stt': 50, 'dp_charge': 20, 'gst': 7.7, 'brokerage': 20},
+      'total': 179.3,
+      'total_bps': 35.9,
+    },
+  },
+  'factor' => {
+    'ok': true,
+    'state': 'done',
+    'result': {
+      'universe': 'SAMPLEIDX',
+      'top': 20,
+      'months': 36,
+      'costs_paid': 4200,
+      'index_fund_symbol': 'SAMPLEFUND',
+      'stats': {
+        'strategy': {
+          'total_return': 0.42,
+          'cagr': 0.124,
+          'max_drawdown': -0.21,
+        },
+        'index_fund': {
+          'total_return': 0.45,
+          'cagr': 0.132,
+          'max_drawdown': -0.16,
+        },
+      },
+      'verdict': 'Sample verdict: the rules did not beat the fund.',
+    },
+  },
+  _ => {
+    'ok': true,
+    'state': 'done',
+    'result': {
+      'days': 180,
+      'summary': {
+        'deals': 40,
+        'priced': 38,
+        'by_side': {
+          'Purchase': {
+            '5': {'n': 22, 'mean_excess': -0.004, 'hit_rate': 0.45},
+            '20': {'n': 18, 'mean_excess': 0.012, 'hit_rate': 0.55},
+          },
+        },
+      },
+    },
+  },
+};
+
 const _screened = [
   'SAMPLEA',
   'SAMPLEB',
@@ -450,6 +558,14 @@ Map<String, dynamic> _screenRow(String s, int i) => {
   'mom_eligible': i < 3,
   'held': _holdings.contains(s),
   'deal': _dealt.contains(s),
+  'cap': i < 2
+      ? 'large'
+      : i < 4
+      ? 'mid'
+      : i < 6
+      ? 'small'
+      : null,
+  'turnover_cr': 90.0 - i * 12,
 };
 
 const _holdings = ['SAMPLEA', 'SAMPLEB', 'SAMPLEF', 'SAMPLEG'];
@@ -464,7 +580,12 @@ Map<String, dynamic> _holding(String s) => {
   'pl': 100,
   'pl_pct': 0.11,
   'day_change': 12,
-  'day_change_pct': 0.012,
+  'day_change_pct': const {
+    'SAMPLEA': 0.012,
+    'SAMPLEB': -0.021,
+    'SAMPLEF': 0.004,
+    'SAMPLEG': -0.007,
+  }[s],
   'trend': [1, 2, 3, 2, 4, 3, 5],
 };
 

@@ -161,6 +161,8 @@ def _text(v: Any, limit: int = 300) -> str | None:
 MOOD_TTL_S = 900         # the market mood, like the dashboard's own regime tile
 NEWS_TTL_S = 1800        # holdings news: each read asks every holding's feed, so not often
 MAX_SCREEN_ROWS = 600
+MAX_ALL_ROWS = 4000      # the "ALL" list: every share in NSE's daily file (about 2,200)
+ODD_JUMP = 0.35          # a close this far from the day before is a split or bonus the file does not adjust for
 MAX_REPLAYS = 12
 RACE_POINTS = 120        # points of a replay's value curve kept for the phone
 SLOW_TTL_S = 1800        # the sector split and the index closes are read at most this often
@@ -882,7 +884,42 @@ class Views:
     # -- the screener, one universe at a time, only when the phone asks ---------------------------------------------
     SCREEN_FIELDS = ("symbol", "name", "industry", "price", "chg_1d", "ret_1w", "ret_1m", "ret_6m", "ret_1y", "market_cap_cr",
                      "pe", "div_yield", "pct_from_high", "above_200", "rsi", "rel_volume", "mom_score", "mom_eligible",
-                     "held", "deal")
+                     "held", "deal", "turnover_cr")
+
+    def _all_shares(self) -> dict[str, Any]:
+        """Every NSE share, from the exchange's own daily files the breadth job keeps: the last close, the change over a day,
+        a week and a month, and the day's turnover. No request here, and nothing the files do not hold."""
+        folder = Path(self.settings.state_dir) / "cache" / "nse_bhav"
+        days = sorted(folder.glob("????-??-??.json"))[-23:] if folder.is_dir() else []
+        books: list[tuple[str, dict[str, Any]]] = []
+        for path in days:
+            try:
+                book = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(book, dict) and book:
+                books.append((path.stem, book))
+        if not books:
+            return {"rows": [], "total": 0, "pending": 0, "error": "The server has no NSE daily file yet. It is saved each evening."}
+        names = self.app.names._nse_names() if self.app.names is not None else {}
+        held = self.app._held_symbols()
+        day, last = books[-1]
+        rows = []
+        for sym, bar in sorted(last.items()):
+            if SYMBOL.fullmatch(sym) is None or not isinstance(bar, list) or len(bar) < 5 or not _num(bar[3]):
+                continue
+            closes = [_num(b[sym][3]) if isinstance(b.get(sym), list) and len(b[sym]) > 3 else None for _, b in books]
+
+            def change(back: int, closes: list[float | None] = closes) -> float | None:
+                part = closes[-back - 1:]
+                if len(part) <= back or any(not c for c in part):
+                    return None
+                if any(abs(b / a - 1) > ODD_JUMP for a, b in zip(part, part[1:])):   # type: ignore[operator]
+                    return None
+                return round((part[-1] / part[0] - 1) * 100, 2)   # type: ignore[operator]   # in percent, as the screener sends it
+            rows.append({"symbol": sym, "name": names.get(sym) or "", "price": bar[3], "chg_1d": change(1), "ret_1w": change(5),
+                         "ret_1m": change(21), "turnover_cr": round(bar[3] * (_num(bar[4]) or 0) / 1e7, 2), "held": sym in held or None})
+        return {"rows": rows, "total": len(rows), "pending": 0, "as_of": day}
 
     def write_screen(self, universe: str, now: datetime | None = None) -> dict[str, Any]:
         """One universe's screen, as the dashboard's screener has it right now: the rows it has, and how many shares it
@@ -890,8 +927,18 @@ class Views:
         one of the fixed universes. Public market data and saved holdings only; nothing here is a recommendation."""
         if universe not in app_feed.SCREEN_UNIVERSES:
             raise ValueError("not a screener universe")
-        got = self.app.screener_data(universe)
-        rows = [{k: r.get(k) for k in self.SCREEN_FIELDS} for r in (got.get("rows") or [])[:MAX_SCREEN_ROWS] if isinstance(r, dict)]
+        everything = universe == "ALL"
+        got = self._all_shares() if everything else self.app.screener_data(universe)
+        try:
+            caps = {} if isinstance(got.get("market"), dict) else self.app._cap_classes()
+        except _FAILURES:
+            caps = {}
+        # a size list that could not be read would make its shares look "outside the top 500": then no size is sent at all
+        sized = {"large", "mid", "small"} <= set(caps.values())
+        rows = [{k: r.get(k) for k in self.SCREEN_FIELDS} | ({"cap": caps.get(r.get("symbol"))} if sized else {})
+                for r in (got.get("rows") or [])[:MAX_ALL_ROWS if everything else MAX_SCREEN_ROWS] if isinstance(r, dict)]
+        if everything:   # most columns are not in the daily file: leave them out rather than send 2,000 rows of nulls
+            rows = [{k: v for k, v in r.items() if v is not None} for r in rows]
         market = got.get("market") if isinstance(got.get("market"), dict) else None   # a foreign list says which market it is
         doc = {"as_of": self._as_of(now), "universe": universe, "total": got.get("total"), "pending": got.get("pending"),
                "loading": bool(got.get("loading")), "error": _text(got.get("error"), 200) if got.get("error") else None,

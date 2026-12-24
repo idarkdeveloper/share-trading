@@ -40,10 +40,21 @@ void main() {
         isNull,
       ); // nothing was saved as a real pairing
       // every screen draws
-      for (final tab in ['Ideas', 'Practice', 'More']) {
-        await t.tap(find.bySemanticsLabel(RegExp(tab)));
+      for (final (tab, sections) in [
+        ('Markets', ['Screener', 'Watchlist', 'Holdings news']),
+        ('Portfolio', <String>[]),
+        ('Intelligence', ['Claude', 'Smart money', 'Track record']),
+        ('Activity', ['Orders', 'Practice', 'Replays']),
+      ]) {
+        await t.tap(find.bySemanticsLabel(RegExp('^$tab')));
         await t.pumpAndSettle();
         expect(t.takeException(), isNull, reason: tab);
+        for (final s in sections) {
+          await t.tap(find.bySemanticsLabel('Show $s'));
+          await t.pumpAndSettle();
+          expect(t.takeException(), isNull, reason: s);
+          expect(find.text('Stop'), findsOneWidget, reason: s);
+        }
       }
     },
   );
@@ -56,7 +67,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Try with sample data (nothing real)'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Screener'));
+      await t.tap(find.text('Markets'));
       await t.pumpAndSettle();
       expect(
         find.textContaining('does not have the screener yet'),
@@ -120,22 +131,29 @@ void main() {
       expect(tab(), tabHome);
       for (var i = 0; i < 2; i++) {
         await search('practice');
-        expect(tab(), tabPractice, reason: 'time ${i + 1}');
+        expect(tab(), tabActivity, reason: 'time ${i + 1}');
         expect(find.text('Practice portfolio'), findsOneWidget);
         await t.tap(find.text('Home'));
         await t.pumpAndSettle();
         expect(tab(), tabHome);
       }
-      // the same through a page's own shortcut, and the other way round
-      await t.tap(find.text('Practice orders'));
-      await t.pumpAndSettle();
-      expect(tab(), tabPractice);
-      await search('portfolio');
-      expect(tab(), tabHome);
+      // from another section of the same tab, and between tabs
       await search('practice');
-      expect(tab(), tabPractice);
-      // unpairing is done on More, and the next pairing starts on Home
-      await t.tap(find.text('More'));
+      await t.tap(find.bySemanticsLabel('Show Orders'));
+      await t.pumpAndSettle();
+      expect(find.text('Practice portfolio'), findsNothing);
+      await search('practice');
+      expect(find.text('Practice portfolio'), findsOneWidget);
+      await search('portfolio');
+      expect(tab(), tabPortfolio);
+      await t.tap(find.text('Analytics'));
+      await t.pumpAndSettle();
+      expect(find.text('Performance'), findsOneWidget);
+      await search('portfolio'); // already on the tab: back to its first page
+      expect(find.text('Performance'), findsNothing);
+      expect(find.byTooltip('Grid view'), findsOneWidget);
+      // unpairing is done in Settings, and the next pairing starts on Home
+      await t.tap(find.byTooltip('Settings'));
       await t.pumpAndSettle();
       await t.ensureVisible(find.text('Unpair this phone'));
       await t.tap(find.text('Unpair this phone'));
@@ -160,7 +178,7 @@ void main() {
       // a real pairing is not present (no connection saved), so the pairing screen shows
       await t.tap(find.text('Try with sample data (nothing real)'));
       await t.pumpAndSettle();
-      await t.tap(find.bySemanticsLabel(RegExp('More')));
+      await t.tap(find.byTooltip('Settings'));
       await t.pumpAndSettle();
       await t.ensureVisible(find.text('Unpair this phone'));
       await t.tap(find.text('Unpair this phone'));

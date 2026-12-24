@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../pairing/device_key.dart';
 import 'api_client.dart';
 import '../approve/pending_store.dart';
+import '../home/holdings_math.dart' show HoldingSort;
 import '../more/settings.dart';
 import '../stop/stop_controller.dart';
 import 'action_client.dart';
+import 'action_job.dart';
 import '../more/app_update.dart';
 import '../more/watchlist.dart';
 import 'cache.dart';
@@ -64,6 +66,9 @@ class AppServices {
   final PendingStore pending;
   final ActionClient actions;
 
+  /// How the Portfolio tab orders its rows the next time it opens (Home asks for today's movers).
+  HoldingSort nextHoldingSort = HoldingSort.value;
+
   /// Updates of the app itself; null in the sample.
   final AppUpdate? update;
   final DateTime Function() _now;
@@ -108,6 +113,17 @@ class AppServices {
     universe,
     () => _store('/v1/screener', query: {'universe': universe}),
   );
+
+  final Map<String, ActionJob> _jobs = {};
+
+  /// The request a card is waiting for or last had answered, kept while its page is closed.
+  ActionJob job(String name) => _jobs.putIfAbsent(name, ActionJob.new);
+
+  void clearJobs() {
+    for (final j in _jobs.values) {
+      j.clear();
+    }
+  }
 
   ViewStore stock(String symbol) => _stocks.putIfAbsent(
     symbol,

@@ -4,7 +4,6 @@ import '../data/json_read.dart';
 import '../data/services.dart';
 import '../data/view_store.dart';
 import '../theme/format.dart';
-import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../widgets/age_words.dart';
 import '../widgets/figure_text.dart';
@@ -47,9 +46,13 @@ class PortfolioCard extends StatefulWidget {
     required this.state,
     required this.holdings,
     this.onAnalyse,
+    this.movers,
   });
   final ViewState state;
   final List<Json> holdings;
+
+  /// What moved the total today, drawn under it; told when the eye hides the amounts.
+  final Widget Function(bool hidden)? movers;
 
   /// Opens the portfolio analysis; the row is left out when null.
   final VoidCallback? onAnalyse;
@@ -112,7 +115,7 @@ class _PortfolioCardState extends State<PortfolioCard> {
       Expanded(
         child: DecoratedBox(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(Tokens.radius),
             border: Border.all(color: Tokens.edge),
           ),
           child: Padding(
@@ -164,9 +167,8 @@ class _PortfolioCardState extends State<PortfolioCard> {
         ? notAvailable
         : '${day.text} (${dayPct.text.replaceFirst(RegExp(r'^[▲▼] '), '')}) $dayName';
     final store = _store();
-    return Glass(
-      tint: const Color.fromRGBO(150, 46, 78, 0.30),
-      padding: const EdgeInsets.fromLTRB(18, 6, 18, 14),
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -212,7 +214,7 @@ class _PortfolioCardState extends State<PortfolioCard> {
               const SizedBox(width: 8),
               DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BorderRadius.circular(Tokens.radius),
                   border: Border.all(color: Tokens.edge),
                 ),
                 child: const Padding(
@@ -249,6 +251,7 @@ class _PortfolioCardState extends State<PortfolioCard> {
               ),
             ),
           ),
+          if (widget.movers != null) widget.movers!(_hidden),
           const SizedBox(height: 12),
           ListenableBuilder(
             listenable: store,
@@ -301,7 +304,7 @@ class _PortfolioCardState extends State<PortfolioCard> {
           const SizedBox(height: 4),
           DecoratedBox(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(999),
+              borderRadius: BorderRadius.circular(Tokens.radius),
               border: Border.all(color: Tokens.edge),
             ),
             child: Row(
@@ -319,9 +322,17 @@ class _PortfolioCardState extends State<PortfolioCard> {
                             color: r == _range
                                 ? Tokens.action
                                 : Colors.transparent,
-                            shape: const StadiumBorder(),
+                            shape: const RoundedRectangleBorder(
+                              borderRadius: BorderRadius.all(
+                                Radius.circular(Tokens.radius),
+                              ),
+                            ),
                             child: InkWell(
-                              customBorder: const StadiumBorder(),
+                              customBorder: const RoundedRectangleBorder(
+                                borderRadius: BorderRadius.all(
+                                  Radius.circular(Tokens.radius),
+                                ),
+                              ),
                               onTap: () {
                                 setState(() => _range = r);
                                 _ensureLoaded();
@@ -387,11 +398,11 @@ class _PortfolioCardState extends State<PortfolioCard> {
                 child: Material(
                   color: Colors.transparent,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(Tokens.radius),
                     side: const BorderSide(color: Tokens.edge),
                   ),
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(Tokens.radius),
                     onTap: widget.onAnalyse,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(

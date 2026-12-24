@@ -22,7 +22,7 @@ class ChangeChip extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: c.withValues(alpha: tintAlpha),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(Tokens.radius),
         border: outlined ? Border.all(color: c.withValues(alpha: 0.5)) : null,
       ),
       child: Padding(

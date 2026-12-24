@@ -360,7 +360,7 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(server.posts, isEmpty);
-      await t.tap(find.text('Screener'));
+      await t.tap(find.text('Markets'));
       await t.pumpAndSettle();
       expect(server.posts.length, 1);
       expect(find.text('Stop'), findsOneWidget);
@@ -712,7 +712,7 @@ void main() {
       (t) async {
         final (server, _) = await show(t, (400, {'error': 'bad request'}));
         expect(
-          find.textContaining('does not have the foreign lists yet'),
+          find.textContaining('does not have this list yet'),
           findsOneWidget,
         );
         expect(server.posts, isEmpty);
@@ -743,7 +743,10 @@ void main() {
           expect(screenUniverses, contains(u));
           expect(sortsFor(u).any((s) => s.field == 'market_cap_cr'), isFalse);
         }
-        expect(sortsFor('NIFTY50'), screenSorts);
+        expect(
+          sortsFor('NIFTY50'),
+          screenSorts.where((s) => s.field != 'turnover_cr'),
+        );
         expect(filtersFor('NIFTY50'), screenFilters.keys);
       },
     );

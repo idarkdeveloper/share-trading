@@ -9,7 +9,6 @@ import 'package:app/more/app_lock.dart';
 import 'package:app/more/more_screen.dart';
 import 'package:app/more/unpair.dart';
 import 'package:app/stop/stop_sheet.dart';
-import 'package:app/theme/glass.dart';
 
 import 'fakes.dart';
 import 'helpers.dart';
@@ -61,7 +60,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('STOPPED'), findsOneWidget);
-      for (final w in ['Stop', 'Release', 'Resume', 'Engage']) {
+      for (final w in ['Release', 'Resume', 'Engage']) {
         expect(find.text(w), findsNothing, reason: w);
       }
       await t.pumpWidget(const SizedBox());
@@ -70,26 +69,11 @@ void main() {
     },
   );
 
-  testWidgets('orders show practice and real apart', (t) async {
-    await _open(t);
-    expect(find.textContaining('BUY SAMPLEA ×2  ·  filled'), findsOneWidget);
-    expect(find.textContaining('SELL SAMPLEB ×1  (practice)'), findsOneWidget);
-  });
-
-  testWidgets('Reduce effects removes every blur in the app', (t) async {
+  testWidgets('Reduce effects is remembered', (t) async {
     final sv = await _open(t);
-    expect(find.byType(BackdropFilter), findsWidgets);
     await t.tap(find.byType(Switch));
     await t.pumpAndSettle();
     expect(sv.settings.reduceEffects, isTrue);
-    // the app root passes this choice down; here we show the effect on a glass panel
-    await t.pumpWidget(
-      wrap(
-        const Glass(child: Text('x')),
-        reduceEffects: sv.settings.reduceEffects,
-      ),
-    );
-    expect(find.byType(BackdropFilter), findsNothing);
   });
 
   testWidgets('lock after can be chosen and is remembered', (t) async {

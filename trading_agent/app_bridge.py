@@ -78,6 +78,7 @@ MAX_CODES = 20                   # live review codes in all; the oldest is dropp
 LOOKUPS_PER_WINDOW = 20          # per device
 LOOKUP_WINDOW_S = 600
 LOOKUP_BUDGET_S = 60             # a look-up that has waited this long for the worker is answered "busy"
+TOOLS_AT_ONCE = 3                # practice orders, questions and research running side by side
 QUEUE_MAX = 8                    # look-ups waiting for the worker
 ENGINE_QUEUE_MAX = 8             # review / approve / reject waiting for the engine thread
 MAX_ROWS = 50                    # rows of one list shown in a stop summary
@@ -298,8 +299,10 @@ class Bridge:
                  engage_fn: Callable[..., dict[str, Any]], clock: Callable[[], datetime], log_path: Path | None = None,
                  monotonic: Callable[[], float] = time.monotonic, shutdown_wait_s: float | None = None,
                  env_path: Path | None = None, stat_fn: Callable[[Path], Any] = os.stat,
-                 notify_fn: Callable[[str, str], Any] | None = None):
+                 notify_fn: Callable[[str, str], Any] | None = None, tools: Any = None):
         self.settings, self.views = settings, views
+        self._tools = tools                                  # app_tools.Tools: practice orders, Ask Claude, research; None: refused
+        self._tools_running, self._tools_lock = 0, threading.Lock()
         self._notify_fn = notify_fn   # (subject, body): the notifier the dashboard's Stop uses (Telegram / email)
         # The settings were read once, at start. If the .env file the owner edits no longer has the bytes it had then, this
         # bridge is working from stale settings (it could go on placing real orders after the owner switched them off): it
@@ -433,6 +436,8 @@ class Bridge:
             return self._pair(device, args, now, _server_stamp(req.get("at")))
         if kind == "lookup":
             return self._lookup(req, device, args, now, deliver)
+        if kind in ("practice", "ask", "research") and self._tools is not None:
+            return self._tool(req, args, deliver)
         return _refuse(UNKNOWN)
 
     def _engine_call(self, kind: str, device: str, args: dict[str, Any], now: datetime) -> dict[str, Any]:
@@ -891,6 +896,27 @@ class Bridge:
             self._lookup_times[device].append(now)
         return job
 
+    def _tool(self, req: dict[str, Any], args: dict[str, Any], deliver: Callable[[dict[str, Any]], None]) -> dict[str, Any] | _Lookup:
+        """On a thread of its own, so a question that takes a minute holds up no look-up, no approval and no Stop."""
+        with self._tools_lock:
+            if self._closing or self._tools_running >= TOOLS_AT_ONCE:
+                return _refuse(BUSY)
+            self._tools_running += 1
+        job = _Lookup(req, "", self.now(), deliver)
+
+        def run() -> None:
+            try:
+                body = self._tools.run(req["kind"], args)
+            except _FAILURES as e:  # noqa: BLE001 - only the type is logged
+                log.warning("%s failed (%s)", req["kind"], type(e).__name__)
+                body = _refuse(COULD_NOT)
+            finally:
+                with self._tools_lock:
+                    self._tools_running -= 1
+            self._finish_lookup(job, body)
+        threading.Thread(target=run, name="app-bridge-tool", daemon=True).start()
+        return job
+
     def _finish_lookup(self, job: _Lookup, body: dict[str, Any]) -> None:
         if job.claim():
             with self._cv:
@@ -1145,6 +1171,7 @@ def build(settings: Any, *, dotenv: Path | None = None, clock: Callable[[], date
     """The bridge with the engine behind it. ``dotenv`` is the ``.env`` the watch loads (read for two saved flags only).
     Approvals are built afresh for every request, as the dashboard does."""
     _preload()
+    from .app_tools import Tools
     from .runner import make_notifier
     from .ui import App   # imported here: only the dashboard's read helpers are used, and no web server is started
     clock = clock or (lambda: datetime.now(timezone.utc))
@@ -1153,4 +1180,5 @@ def build(settings: Any, *, dotenv: Path | None = None, clock: Callable[[], date
     def notify(subject: str, body: str) -> Any:
         return make_notifier(settings).send(subject, body)
     return Bridge(settings, views, approvals_fn=lambda: live_approval.approvals_for(settings),
-                  engage_fn=_engage_for(settings), clock=clock, env_path=dotenv, notify_fn=notify)
+                  engage_fn=_engage_for(settings), clock=clock, env_path=dotenv, notify_fn=notify,
+                  tools=Tools(settings, views))

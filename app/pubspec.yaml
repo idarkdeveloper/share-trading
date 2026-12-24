@@ -1,7 +1,7 @@
 name: app
 description: "NafaNiti phone app: strategy behind every trade (look only: screens, reading, pairing)."
 publish_to: 'none'
-version: 1.1.0+2
+version: 1.3.0+4
 
 environment:
   sdk: ^3.14.3
@@ -33,6 +33,16 @@ flutter:
     - family: MaterialSymbolsRounded
       fonts:
         - asset: assets/fonts/MaterialSymbolsRounded-subset.ttf
+    # Saira Semi Condensed (SIL Open Font License, licence beside the file)
+    - family: Saira
+      fonts:
+        - asset: assets/fonts/SairaSemiCondensed-Regular.ttf
+        - asset: assets/fonts/SairaSemiCondensed-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/SairaSemiCondensed-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/SairaSemiCondensed-Bold.ttf
+          weight: 700
     - family: Inter
       fonts:
         - asset: assets/fonts/Inter-Regular.ttf

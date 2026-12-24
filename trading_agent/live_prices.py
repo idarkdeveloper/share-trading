@@ -190,6 +190,45 @@ def load_live(state_dir: Path, now: datetime | None = None) -> dict[str, Any] | 
         return None
 
 
+def with_live_feed(feed: dict[str, Any], live: dict[str, Any] | None) -> dict[str, Any]:
+    """A copy of the phone's feed with the minute's Groww prices on the shares they cover, and the totals worked out again.
+    A share without a live price keeps the feed's. Unchanged when the prices are no newer than the feed."""
+    try:
+        if not live or live["as_of"] <= datetime.fromisoformat(str(feed.get("as_of"))):
+            return feed
+    except (TypeError, ValueError):
+        return feed
+    rows, hit = [], False
+    for h in feed.get("holdings") or []:
+        p, qty, avg, old, day = (live["prices"].get(str(h.get("symbol")).upper()), h.get("qty"), h.get("avg_price"),
+                                 h.get("price"), h.get("day_change"))
+        if p is None or not qty or not avg or not old:
+            rows.append(h)
+            continue
+        hit = True
+        row = {**h, "price": p, "value": round(qty * p, 2), "pl": round(qty * (p - avg), 2), "pl_pct": p / avg - 1}
+        if day is not None:
+            prev = old - day / qty   # yesterday's close, from the feed's own day change
+            row["day_change"] = round(qty * (p - prev), 2)
+            row["day_change_pct"] = p / prev - 1 if prev > 0 else None
+        rows.append(row)
+    if not hit:
+        return feed
+    out = {**feed, "holdings": rows, "as_of": live["as_of"].isoformat(timespec="seconds")}
+    moved = sum((r.get("value") or 0) - (h.get("value") or 0) for r, h in zip(rows, feed["holdings"], strict=True))
+    out["value"] = round(feed["value"] + moved, 2)
+    if feed.get("pl") is not None:
+        invested = feed["value"] - feed["pl"]
+        out["pl"] = round(feed["pl"] + moved, 2)
+        out["pl_pct"] = out["pl"] / invested if invested > 0 else None
+    dated = [r for r in rows if r.get("day_change") is not None and r.get("price") and r.get("qty")]
+    if dated:
+        day_total = sum(r["day_change"] for r in dated)
+        base = sum(r["price"] * r["qty"] - r["day_change"] for r in dated)
+        out["day_change"], out["day_change_pct"] = round(day_total, 2), day_total / base if base else None
+    return out
+
+
 def apply_live_prices(out: dict[str, Any], live: dict[str, Any] | None) -> dict[str, Any]:
     """A copy of a portfolio answer with Groww prices on the holdings the file covers (the Yahoo price stays on the
     rest), totals recomputed the way runner._assemble does. Marks ``price_src`` per holding and ``prices_as_of``."""

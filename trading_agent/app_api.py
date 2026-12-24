@@ -25,6 +25,7 @@ from urllib.parse import parse_qs
 from . import app_feed
 from .app_auth import Authenticator
 from .app_feed import load_feed, load_history
+from .live_prices import load_live, with_live_feed
 from .app_http import DEADLINE_S, MAX_CONNECTIONS, MAX_PER_ADDRESS, DeadlineMixin, LimitedServer
 from .app_requests import load_result
 
@@ -71,6 +72,8 @@ def _fresh_feed(state_dir: Path, now: datetime | None = None) -> tuple[dict[str,
             or isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)):
         return None
     now = now or datetime.now(timezone.utc)
+    feed = with_live_feed(feed, load_live(state_dir, now))
+    as_of = datetime.fromisoformat(feed["as_of"])
     age = max(0, int((now - as_of).total_seconds()))
     end = _parse_aware(feed.get("window_end"))
     closed = feed.get("market_closed") is True or (end is not None and now > end)

@@ -9,24 +9,17 @@ import 'helpers.dart';
 
 void main() {
   test('gain, loss and muted text stay at 4.5:1 on their own faint tint, on every card surface', () {
-    for (final light in [Tokens.glowTop, Tokens.glowMid]) {
-      final bare = Color.alphaBlend(light, Tokens.ground);
-      for (final surface in [
-        Color.alphaBlend(Tokens.glass, bare),
-        Color.alphaBlend(Tokens.glassDense, bare),
-        Tokens.solid,
-      ]) {
-        for (final ink in [Tokens.profit, Tokens.loss, Tokens.muted]) {
-          final chip = Color.alphaBlend(
-            ink.withValues(alpha: ChangeChip.tintAlpha),
-            surface,
-          );
-          expect(
-            contrast(ink, chip),
-            greaterThanOrEqualTo(4.5),
-            reason: '$ink on its tint over $surface',
-          );
-        }
+    for (final surface in [Tokens.glass, Tokens.glassDense, Tokens.ground]) {
+      for (final ink in [Tokens.profit, Tokens.loss, Tokens.muted]) {
+        final chip = Color.alphaBlend(
+          ink.withValues(alpha: ChangeChip.tintAlpha),
+          surface,
+        );
+        expect(
+          contrast(ink, chip),
+          greaterThanOrEqualTo(4.5),
+          reason: '$ink on its tint over $surface',
+        );
       }
     }
   });

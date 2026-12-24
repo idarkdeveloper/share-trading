@@ -15,8 +15,12 @@ import '../widgets/figure_text.dart';
 import '../widgets/freshness_line.dart';
 import 'foreign_market.dart';
 
+/// Every share in NSE's daily file: last closing prices and few columns, not the live figures the index lists have.
+const allShares = 'ALL';
+
 /// The server's fixed universe names and what to call them.
 const screenUniverses = {
+  allShares: 'All NSE shares',
   'NIFTY50': 'NIFTY 50',
   'NIFTY100': 'NIFTY 100',
   'NIFTY200': 'NIFTY 200',
@@ -44,7 +48,8 @@ class ScreenSort {
 
 const screenSorts = [
   ScreenSort('mom_score', 'Momentum score', percent: false),
-  ScreenSort('chg_1d', 'Today'),
+  ScreenSort('chg_1d', '1 day'),
+  ScreenSort('ret_1w', '1 week'),
   ScreenSort('ret_1m', '1 month'),
   ScreenSort('ret_6m', '6 months'),
   ScreenSort('ret_1y', '1 year'),
@@ -52,6 +57,7 @@ const screenSorts = [
   ScreenSort('rsi', 'RSI', percent: false),
   ScreenSort('pe', 'P/E, lowest first', percent: false, highFirst: false),
   ScreenSort('market_cap_cr', 'Market cap', percent: false),
+  ScreenSort('turnover_cr', 'Turnover', percent: false),
 ];
 
 /// The filters, each a name and a test on one row.
@@ -67,15 +73,31 @@ final Map<String, bool Function(Json)> screenFilters = {
 /// What a foreign list has no figures for: holdings, disclosed deals and a market cap in crore are Indian only.
 const _indianOnly = {'I hold it', 'Investor bought', 'market_cap_cr'};
 
+/// The only columns the daily file gives.
+const _allHas = {'chg_1d', 'ret_1w', 'ret_1m', 'turnover_cr', 'I hold it'};
+
+/// Company size, by the NSE index a share is in. Only what the server says; a share in none of them is outside the 500.
+const screenSizes = {
+  'large': 'Large cap',
+  'mid': 'Mid cap',
+  'small': 'Small cap',
+  '': 'Outside the top 500',
+};
+
+/// Whether a list has figures for this column or filter.
+bool _has(String universe, String what) => universe == allShares
+    ? _allHas.contains(what)
+    : what != 'turnover_cr' &&
+          !(foreignUniverses.contains(universe) && _indianOnly.contains(what));
+
 List<ScreenSort> sortsFor(String universe) => [
   for (final s in screenSorts)
-    if (!foreignUniverses.contains(universe) || !_indianOnly.contains(s.field))
-      s,
+    if (_has(universe, s.field)) s,
 ];
 
 List<String> filtersFor(String universe) => [
   for (final f in screenFilters.keys)
-    if (!foreignUniverses.contains(universe) || !_indianOnly.contains(f)) f,
+    if (_has(universe, f)) f,
 ];
 
 /// The rows that pass every chosen filter and match the search, in the chosen order. A row with no value for the sort
@@ -85,11 +107,13 @@ List<Json> screenRows(
   required ScreenSort sort,
   Set<String> filters = const {},
   String query = '',
+  String? size,
 }) {
   final q = query.trim().toLowerCase();
   final out = [
     for (final r in rows)
-      if (filters.every((f) => screenFilters[f]!(r)) &&
+      if ((size == null || (strAt(r, 'cap') ?? '') == size) &&
+          filters.every((f) => screenFilters[f]!(r)) &&
           (q.isEmpty ||
               (strAt(r, 'symbol') ?? '').toLowerCase().contains(q) ||
               (strAt(r, 'name') ?? '').toLowerCase().contains(q)))
@@ -108,7 +132,9 @@ String screenValue(Json r, ScreenSort sort) {
   final v = numAt(r, sort.field);
   if (v == null) return notAvailable;
   if (sort.percent) return formatSigned(v / 100, percent: true).text;
-  if (sort.field == 'market_cap_cr') return '${formatInr(v)} cr';
+  if (const {'market_cap_cr', 'turnover_cr'}.contains(sort.field)) {
+    return '${formatInr(v)} cr';
+  }
   return v.toStringAsFixed(v.abs() >= 100 ? 0 : 1);
 }
 
@@ -137,6 +163,9 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
   ScreenSort _sort = screenSorts.first;
   final Set<String> _filters = {};
   String _query = '';
+
+  /// A key of [screenSizes], or null for every size.
+  String? _size;
   String? _problem;
   bool _asking = false;
   bool _showFilters = false;
@@ -165,11 +194,11 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
   }
 
   /// The server has no screener route at all (a plain 404, not "not stored"): it runs a version from before this page.
-  /// A 400 for a foreign list is the same: a version that knows the screener but not that list.
+  /// A 400 for a newer list is the same: a version that knows the screener but not that list.
   bool _tooOld(ViewState s) =>
       s.data == null &&
       (s.why == 'The server answered 404' ||
-          (foreignUniverses.contains(_universe) &&
+          ((foreignUniverses.contains(_universe) || _universe == allShares) &&
               s.why == 'The server answered 400'));
 
   bool _pending(ViewState s) =>
@@ -184,7 +213,8 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
       _asks = 0;
       // nothing may go on filtering by something the new list does not have, or the list would look empty
       _filters.retainAll(filtersFor(universe));
-      if (!sortsFor(universe).contains(_sort)) _sort = screenSorts.first;
+      if (!sortsFor(universe).contains(_sort)) _sort = sortsFor(universe).first;
+      _size = null;
     });
     final store = _store;
     await store.load();
@@ -246,11 +276,14 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
     builder: (context, _) {
       final s = _store.state;
       final all = rowsAt(s.data, 'rows');
+      // an older server does not say, and then no size may be offered, nor one picked before still apply
+      final sized = all.any((r) => strAt(r, 'cap') != null);
       final rows = screenRows(
         all,
         sort: _sort,
         filters: _filters,
         query: _query,
+        size: sized ? _size : null,
       );
       final pending = (numAt(s.data, 'pending') ?? 0).toInt();
       final market = ForeignMarket.of(s.data);
@@ -259,10 +292,9 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
         if (s.loading || _asking) const LinearProgressIndicator(minHeight: 2),
         Row(
           children: [
-            screenTitle('Screener'),
             Expanded(
               child: Align(
-                alignment: Alignment.centerRight,
+                alignment: Alignment.centerLeft,
                 child: _Menu<String>(
                   tooltip: 'Choose a list',
                   label: screenUniverses[_universe]!,
@@ -326,6 +358,19 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
               ),
             ],
           ),
+          if (sized)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: _Menu<String>(
+                tooltip: 'Company size',
+                label: _size == null ? 'Any size' : screenSizes[_size]!,
+                icon: Icons.business_rounded,
+                value: _size ?? 'any',
+                options: {'any': 'Any size', ...screenSizes},
+                onSelected: (v) =>
+                    setState(() => _size = v == 'any' ? null : v),
+              ),
+            ),
           if (_showFilters) const SizedBox(height: 8),
           if (_showFilters)
             Wrap(
@@ -349,6 +394,17 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
         if (market != null)
           Text(
             '${market.words}${pricesFrom == null ? '' : ' · prices from $pricesFrom'}',
+            style: const TextStyle(
+              fontSize: 13,
+              height: 1.4,
+              color: Tokens.text,
+            ),
+          ),
+        if (_universe == allShares && all.isNotEmpty)
+          Text(
+            pricesFrom == null
+                ? 'Closing prices from NSE\'s daily file, not live.'
+                : 'Closing prices of $pricesFrom from NSE\'s daily file, not live. A change is left out when a split or bonus would spoil it.',
             style: const TextStyle(
               fontSize: 13,
               height: 1.4,
@@ -450,7 +506,7 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
   }
 
   OutlineInputBorder _border(Color c) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(16),
+    borderRadius: BorderRadius.circular(Tokens.radius),
     borderSide: BorderSide(color: c),
   );
 
@@ -458,7 +514,7 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
     if (s.data == null) {
       if (_tooOld(s)) {
         return s.why == 'The server answered 400'
-            ? 'The server does not have the foreign lists yet. It needs the update that adds them; then this list works by itself.'
+            ? 'The server does not have this list yet. It needs the update that adds it; then this list works by itself.'
             : 'The server does not have the screener yet. It needs the update that adds it; then this page works by itself.';
       }
       if (_busy(s)) return 'Asking the server to build this list…';
@@ -547,11 +603,14 @@ class _Pill extends StatelessWidget {
     child: ExcludeSemantics(
       child: Material(
         color: on ? Tokens.action : Colors.transparent,
-        shape: StadiumBorder(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
           side: BorderSide(color: on ? Colors.transparent : Tokens.edge),
         ),
         child: InkWell(
-          customBorder: const StadiumBorder(),
+          customBorder: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
+          ),
           onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: Tokens.minTouch),
@@ -597,6 +656,8 @@ class _ScreenRow extends StatelessWidget {
     final tone = sort.percent ? formatSigned(v).tone : Tone.none;
     final sub = [
       if (strAt(row, 'name') != null) strAt(row, 'name')!,
+      if (screenSizes[strAt(row, 'cap')] != null)
+        screenSizes[strAt(row, 'cap')]!,
       if (row['held'] == true) 'held',
       if (row['deal'] == true) 'investor bought',
     ].join(' · ');

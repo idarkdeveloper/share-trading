@@ -7,7 +7,7 @@ import 'package:app/shell/shell_nav.dart';
 import 'fakes.dart';
 import 'helpers.dart';
 
-Future<(FakeServer, List<String>, List<int>)> _open(
+Future<(FakeServer, List<String>, List<(int, int?)>)> _open(
   WidgetTester t, {
   String? said,
 }) async {
@@ -24,7 +24,7 @@ Future<(FakeServer, List<String>, List<int>)> _open(
   final srv = FakeServer(routes);
   final sv = srv.services();
   await sv.portfolio.load();
-  final opened = <String>[], went = <int>[];
+  final opened = <String>[], went = <(int, int?)>[];
   setScreen(t, const Size(390, 800));
   await t.pumpWidget(
     wrap(
@@ -32,7 +32,7 @@ Future<(FakeServer, List<String>, List<int>)> _open(
         services: sv,
         child: SearchScreen(
           onOpenStock: opened.add,
-          onGoTo: went.add,
+          onGoTo: (i, [s]) => went.add((i, s)),
           dictation: said == null ? null : FakeDictation(said),
           debounce: const Duration(milliseconds: 20),
         ),
@@ -121,22 +121,22 @@ void main() {
     expect(find.byTooltip('Speak'), findsNothing);
   });
 
-  testWidgets('show portfolio goes to Home', (t) async {
+  testWidgets('show portfolio goes to the Portfolio tab', (t) async {
     final (_, _, went) = await _open(t);
     await t.enterText(find.byType(EditableText), 'show portfolio');
     await t.testTextInput.receiveAction(TextInputAction.search);
     await t.pumpAndSettle();
-    expect(went, [0]);
+    expect(went, [(tabPortfolio, sectionHoldings)]);
   });
 
   testWidgets(
-    '"practice orders" goes to Practice and is not left as a share search',
+    '"practice orders" goes to Practice in Activity and is not left as a share search',
     (t) async {
       final (_, opened, went) = await _open(t);
       await t.enterText(find.byType(EditableText), 'practice orders');
       await t.testTextInput.receiveAction(TextInputAction.search);
       await t.pumpAndSettle();
-      expect(went, [tabPractice]);
+      expect(went, [(tabActivity, sectionPractice)]);
       expect(opened, isEmpty);
     },
   );

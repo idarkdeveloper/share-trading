@@ -3,8 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/json_read.dart';
 import '../data/services.dart';
 import '../pairing/pairing_screen.dart' show PhoneCode;
-import '../replay/replay_screen.dart';
-import '../shell/app_shell.dart';
+import '../stop/stop_sheet.dart';
 import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
@@ -12,27 +11,23 @@ import '../widgets/empty_state.dart';
 import '../widgets/mode_badge.dart';
 import '../widgets/status_pill.dart';
 import '../widgets/store_view.dart';
-import '../watchlist/watchlist_screen.dart';
 import 'app_update.dart';
 import 'settings.dart';
 
-/// Data health (failing first), the Groww login count, orders, the kill-switch state in words, and the app's settings.
-/// There is no control here that can stop, release or change anything on the server.
+/// The Settings page: the kill-switch state in words, data health (failing first), the Groww login count, and the app's
+/// own settings. Apart from the Stop in its bar, which every page has, nothing here changes anything on the server.
 class MoreScreen extends StatelessWidget {
   const MoreScreen({
     super.key,
     required this.deviceName,
     required this.serverHost,
     required this.onUnpair,
-    this.onOpenStock,
     this.phoneCode,
   });
 
   /// This phone's own code, for `app-device confirm` on the server; null when it has no key.
   final String? phoneCode;
 
-  /// Opens a share's page from the watchlist; null leaves its rows inert.
-  final void Function(String symbol)? onOpenStock;
   final String deviceName;
   final String serverHost;
   final Future<void> Function() onUnpair;
@@ -42,77 +37,93 @@ class MoreScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sv = ServicesScope.of(context);
-    return RefreshIndicator(
-      onRefresh: () => Future.wait([
-        sv.system.refresh(),
-        sv.mode.refresh(),
-        ?sv.update?.check(),
-      ]),
-      child: ListenableBuilder(
-        listenable: Listenable.merge([
-          sv.system,
-          sv.settings,
-          sv.mode,
-          sv.update,
-        ]),
-        builder: (context, _) {
-          final s = sv.system.state, d = s.data, health = mapAt(d, 'health');
-          final sources = rowsAt(health, 'sources').toList()
-            ..sort(
-              (a, b) => (_order[strAt(a, 'status')] ?? 4).compareTo(
-                _order[strAt(b, 'status')] ?? 4,
-              ),
-            );
-          final logins = mapAt(mapAt(health, 'groww'), 'logins');
-          return ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            children: [
-              if (s.loading) const LinearProgressIndicator(minHeight: 2),
-              screenTitle('More'),
-              freshnessChip(s),
-              const SizedBox(height: 8),
-              _killSwitch(sv),
-              if (sv.update?.available ?? false) ...[
-                const SizedBox(height: 12),
-                UpdateCard(sv.update!),
-              ],
-              const SizedBox(height: 12),
-              if (d == null)
-                EmptyState(emptyText(s), icon: Icons.more_horiz_rounded)
-              else ...[
-                _card(
-                  'Groww logins today',
-                  logins == null
-                      ? 'Not available'
-                      : '${numAt(logins, 'sent') ?? notAvailable} of ${numAt(logins, 'limit') ?? notAvailable} token requests used',
-                ),
-                const SizedBox(height: 12),
-                _sources(sources, unread: health == null),
-                const SizedBox(height: 12),
-                _orders(rowsAt(d, 'orders'), unread: d['orders'] is! List),
-              ],
-              const SizedBox(height: 12),
-              _tools(context),
-              if (phoneCode != null) ...[
-                const SizedBox(height: 12),
-                Glass(
-                  child: PhoneCode(name: deviceName, fingerprint: phoneCode!),
-                ),
-              ],
-              const SizedBox(height: 12),
-              _settings(context, sv),
-              if (sv.update != null && !sv.update!.available) ...[
-                const SizedBox(height: 12),
-                UpdateCard(sv.update!),
-              ],
-              const SizedBox(height: dockClearance),
-            ],
-          );
-        },
+    return AppGround(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+          title: const Text(
+            'Settings',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: Tokens.text,
+            ),
+          ),
+          actions: const [StopButton(), SizedBox(width: 8)],
+        ),
+        body: _body(sv),
       ),
     );
   }
+
+  Widget _body(AppServices sv) => RefreshIndicator(
+    onRefresh: () => Future.wait([
+      sv.system.refresh(),
+      sv.mode.refresh(),
+      ?sv.update?.check(),
+    ]),
+    child: ListenableBuilder(
+      listenable: Listenable.merge([
+        sv.system,
+        sv.settings,
+        sv.mode,
+        sv.update,
+      ]),
+      builder: (context, _) {
+        final s = sv.system.state, d = s.data, health = mapAt(d, 'health');
+        final sources = rowsAt(health, 'sources').toList()
+          ..sort(
+            (a, b) => (_order[strAt(a, 'status')] ?? 4).compareTo(
+              _order[strAt(b, 'status')] ?? 4,
+            ),
+          );
+        final logins = mapAt(mapAt(health, 'groww'), 'logins');
+        return ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          children: [
+            if (s.loading) const LinearProgressIndicator(minHeight: 2),
+            freshnessChip(s),
+            const SizedBox(height: 8),
+            _killSwitch(sv),
+            if (sv.update?.available ?? false) ...[
+              const SizedBox(height: 12),
+              UpdateCard(sv.update!),
+            ],
+            const SizedBox(height: 12),
+            if (d == null)
+              EmptyState(emptyText(s), icon: Icons.settings_outlined)
+            else ...[
+              _card(
+                'Groww logins today',
+                logins == null
+                    ? 'Not available'
+                    : '${numAt(logins, 'sent') ?? notAvailable} of ${numAt(logins, 'limit') ?? notAvailable} token requests used',
+              ),
+              const SizedBox(height: 12),
+              _sources(sources, unread: health == null),
+            ],
+            if (phoneCode != null) ...[
+              const SizedBox(height: 12),
+              Glass(
+                child: PhoneCode(name: deviceName, fingerprint: phoneCode!),
+              ),
+            ],
+            const SizedBox(height: 12),
+            _settings(context, sv),
+            if (sv.update != null && !sv.update!.available) ...[
+              const SizedBox(height: 12),
+              UpdateCard(sv.update!),
+            ],
+            SizedBox(height: 24 + MediaQuery.paddingOf(context).bottom),
+          ],
+        );
+      },
+    ),
+  );
 
   /// "Not stopped" is said only when the server said so just now, in the mode it decides orders by. Anything that says
   /// stopped wins, however old, and anything else is "not known".
@@ -135,77 +146,6 @@ class MoreScreen extends StatelessWidget {
             'Not known: the server has not said just now whether trading is stopped. Pull down to ask again.',
             pill: const StatusPill('NOT KNOWN', color: Tokens.warning),
           );
-  }
-
-  /// The watchlist and the replays, each a page of its own.
-  Widget _tools(BuildContext context) {
-    Widget row(IconData icon, String title, String sub, Widget page) => InkWell(
-      onTap: () =>
-          Navigator.of(context)
-              .push(MaterialPageRoute<void>(builder: (_) => page)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 56),
-        child: Row(
-          children: [
-            Icon(icon, color: Tokens.accentText),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: Tokens.text,
-                    ),
-                  ),
-                  Text(
-                    sub,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      height: 1.35,
-                      color: Tokens.muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right_rounded, color: Tokens.muted),
-          ],
-        ),
-      ),
-    );
-    return Glass(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Tools',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: Tokens.text,
-            ),
-          ),
-          const SizedBox(height: 4),
-          row(
-            Icons.bookmark_border_rounded,
-            'Watchlist',
-            'The shares you starred, with today\'s move',
-            WatchlistScreen(onOpenStock: onOpenStock ?? (_) {}),
-          ),
-          row(
-            Icons.history_rounded,
-            'Replays',
-            'Look at the replays saved on the server',
-            const ReplayScreen(),
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _card(String title, String body, {Widget? pill}) => Glass(
@@ -302,36 +242,6 @@ class MoreScreen extends StatelessWidget {
     ),
   );
 
-  Widget _orders(List<Json> rows, {bool unread = false}) => Glass(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Order history',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: Tokens.text,
-          ),
-        ),
-        const SizedBox(height: 6),
-        if (rows.isEmpty)
-          Text(
-            unread ? 'The orders could not be read.' : 'No orders yet.',
-            style: const TextStyle(fontSize: 14, color: Tokens.muted),
-          ),
-        for (final o in rows.take(10))
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 3),
-            child: Text(
-              '${(strAt(o, 'side') ?? '?').toUpperCase()} ${strAt(o, 'symbol') ?? 'Unknown'} ×${numAt(o, 'qty') ?? '?'}${o['live'] == true ? '' : '  (practice)'}  ·  ${strAt(o, 'status') ?? 'status not known'}',
-              style: const TextStyle(fontSize: 14, color: Tokens.text),
-            ),
-          ),
-      ],
-    ),
-  );
-
   Widget _settings(BuildContext context, AppServices sv) {
     final st = sv.settings;
     return Glass(
@@ -358,7 +268,7 @@ class MoreScreen extends StatelessWidget {
                       style: TextStyle(fontSize: 14, color: Tokens.text),
                     ),
                     Text(
-                      'Solid panels instead of glass',
+                      'No movement when figures change or things open',
                       style: TextStyle(fontSize: 12, color: Tokens.muted),
                     ),
                   ],
@@ -388,14 +298,13 @@ class MoreScreen extends StatelessWidget {
                   label: 'Lock after $m minutes',
                   child: ExcludeSemantics(
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(Tokens.radius),
                       onTap: () => st.setLockMinutes(m),
                       child: Container(
                         constraints: const BoxConstraints(
                           minHeight: Tokens.minTouch,
                           minWidth: Tokens.minTouch,
                         ),
-                        alignment: Alignment.center,
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                         decoration: BoxDecoration(
                           color: m == st.lockMinutes
@@ -406,16 +315,19 @@ class MoreScreen extends StatelessWidget {
                                 ? Tokens.action
                                 : Tokens.edge,
                           ),
-                          borderRadius: BorderRadius.circular(999),
+                          borderRadius: BorderRadius.circular(Tokens.radius),
                         ),
-                        child: Text(
-                          '$m min',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: m == st.lockMinutes
-                                ? Tokens.onAction
-                                : Tokens.text,
+                        child: Center(
+                          widthFactor: 1,
+                          child: Text(
+                            '$m min',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: m == st.lockMinutes
+                                  ? Tokens.onAction
+                                  : Tokens.text,
+                            ),
                           ),
                         ),
                       ),

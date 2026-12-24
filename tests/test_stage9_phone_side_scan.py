@@ -33,7 +33,8 @@ FORBIDDEN = (
 DYNAMIC_NAMES = {"eval", "exec", "compile", "__import__", "globals", "locals", "vars", "attrgetter", "methodcaller", "__dict__",
                  "__getattribute__", "__getattr__"}
 ATTR_BUILTINS = {"getattr", "setattr", "hasattr", "delattr"}
-SIX_POST_ROUTES = {"/v1/stop", "/v1/review", "/v1/approve", "/v1/reject", "/v1/pair", "/v1/lookup"}
+NINE_POST_ROUTES = {"/v1/stop", "/v1/review", "/v1/approve", "/v1/reject", "/v1/pair", "/v1/lookup",
+                    "/v1/practice", "/v1/ask", "/v1/research"}
 
 
 def phone_files(root: Path = ROOT) -> list[Path]:
@@ -194,10 +195,10 @@ def test_the_scan_is_not_fooled_by_a_scratch_copy_with_a_planted_call(tmp_path):
 
 # -- no new POST route ----------------------------------------------------------------------------------------------------------------
 
-def test_the_action_service_has_exactly_its_six_post_routes():
+def test_the_action_service_has_exactly_its_nine_post_routes():
     from trading_agent import app_actions, app_requests
-    assert set(app_actions.ROUTES) == SIX_POST_ROUTES
-    assert set(app_requests.KINDS) == {r.rsplit("/", 1)[1] for r in SIX_POST_ROUTES}
+    assert set(app_actions.ROUTES) == NINE_POST_ROUTES
+    assert set(app_requests.KINDS) == {r.rsplit("/", 1)[1] for r in NINE_POST_ROUTES}
 
 
 def test_only_the_action_service_answers_a_post_and_no_file_names_a_dashboard_route():

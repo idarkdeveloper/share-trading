@@ -1,6 +1,6 @@
-"""The phone's way in for actions: six POST routes that authenticate a device and write a request file, nothing else.
+"""The phone's way in for actions: nine POST routes that authenticate a device and write a request file, nothing else.
 
-``POST /v1/stop | review | approve | reject | pair | lookup`` with ``Authorization: Bearer <device secret>`` and a small JSON
+``POST /v1/stop | review | approve | reject | pair | lookup | practice | ask | research`` with ``Authorization: Bearer <device secret>`` and a small JSON
 object. The reply is ``202 {"request": "<id>"}`` once the request file is safely on disk; the bridge service (a different
 process, with the engine's settings) reads the file and carries it out. This process imports no engine code (no config,
 runner, Groww, broker, ui, offers, approval, kill switch or cli), reads no environment file and has no way to place an order or
@@ -45,7 +45,13 @@ _OFFER = re.compile(r"[0-9a-f]{12}")   # an offer's id (secrets.token_hex(6)); i
 _SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9&._-]{0,19}")
 _LENGTH = re.compile(r"[0-9]{1,18}")
 _FIELDS = {"stop": {"cancel_gtt"}, "review": {"offer"}, "approve": {"offer", "code", "at", "sig"}, "reject": {"offer"},
-           "pair": {"pubkey"}, "lookup": {"symbol"}}
+           "pair": {"pubkey"}, "lookup": {"symbol"}, "practice": {"side", "symbol", "qty", "anyway"},
+           "ask": {"question", "symbol"}}
+MAX_QUESTION = 500
+MAX_RUPEES = 1e9
+MAX_QTY = 1_000_000
+_TOP, _YEARS, _DAYS = (10, 15, 20, 30), (2, 3, 4, 5), (90, 180, 365)
+_FACTOR_LISTS = ("NIFTY50", "NIFTY100", "NIFTY200")   # not NIFTY500: it runs beside Stop, in a service with 1 GB
 
 
 def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -69,8 +75,55 @@ def _text(value: Any, limit: int) -> str | None:
     return None
 
 
+def _share(value: Any) -> str | None:
+    if not isinstance(value, str) or not value.isascii():   # before upper(): "ı".upper() is a plain "I"
+        return None
+    value = value.upper()
+    return value if _SYMBOL.fullmatch(value) else None
+
+
+def _number(value: Any, low: float, high: float) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high
+
+
+def _tool_args(kind: str, body: Any) -> dict[str, Any] | None:
+    """A practice order, a question for Claude or a research tool: every field checked, nothing else let through."""
+    if not isinstance(body, dict):
+        return None
+    if kind == "practice":
+        sym, qty = _share(body.get("symbol")), body.get("qty")
+        ok = (set(body) == _FIELDS[kind] and body["side"] in ("buy", "sell") and sym and isinstance(qty, int)
+              and _number(qty, 1, MAX_QTY) and isinstance(body["anyway"], bool))
+        return {"side": body["side"], "symbol": sym, "qty": qty, "anyway": body["anyway"]} if ok else None
+    if kind == "ask":
+        q, sym = body.get("question"), body.get("symbol")
+        if not isinstance(q, str):
+            return None
+        ok = (set(body) == _FIELDS[kind] and 0 < len(q.strip()) <= MAX_QUESTION and q.isprintable()
+              and (sym is None or _share(sym) is not None))
+        return {"question": q.strip(), "symbol": _share(sym) if sym is not None else None} if ok else None
+    tool, keys = body.get("tool"), set(body) - {"tool"}
+    if tool == "size" and keys == {"symbol", "amount", "risk"}:
+        sym = _share(body["symbol"])
+        if sym and _number(body["amount"], 1, MAX_RUPEES) and _number(body["risk"], 0.1, 10):
+            return {"tool": tool, "symbol": sym, "amount": body["amount"], "risk": body["risk"]}
+    elif tool == "costs" and keys == {"amount"}:
+        if _number(body["amount"], 1, MAX_RUPEES):
+            return {"tool": tool, "amount": body["amount"]}
+    elif tool == "factor" and keys == {"start", "universe", "top", "years"}:
+        if (isinstance(body["start"], bool) and body["universe"] in _FACTOR_LISTS and body["top"] in _TOP
+                and body["years"] in _YEARS):
+            return {"tool": tool, **{k: body[k] for k in ("start", "universe", "top", "years")}}
+    elif tool == "deals" and keys == {"start", "days"}:
+        if isinstance(body["start"], bool) and body["days"] in _DAYS:
+            return {"tool": tool, "start": body["start"], "days": body["days"]}
+    return None
+
+
 def _args(kind: str, body: Any) -> dict[str, Any] | None:
     """The request's args, or None when the body is not exactly this kind's fields with valid values."""
+    if kind in ("practice", "ask", "research"):
+        return _tool_args(kind, body)
     if kind == "lookup" and isinstance(body, dict) and set(body) == {"screen"}:   # one screener universe, not one share
         return {"screen": body["screen"]} if body["screen"] in app_feed.SCREEN_UNIVERSES else None
     if not isinstance(body, dict) or set(body) != _FIELDS[kind]:
