@@ -51,7 +51,8 @@ def test_practice_page_in_node_harness(tz):
 
 def test_the_live_portfolio_baseline_is_a_fingerprint_for_each_portfolio_fixture_and_nothing_else():
     """tests/next_portfolio_live_baseline.json holds the size and SHA-256 of the Live Portfolio page's markup for each fixture, made from the page as it was before the practice
-    sections were added (`node tests/next_practice_page_harness.js --baseline <that next/ folder>`). The page harness compares today's Live markup with it."""
+    sections were added (`node tests/next_practice_page_harness.js --baseline <that next/ folder>`). The page harness compares today's Live markup with it.
+    Made again when the icons became Material Icons: icons.js was the only file of next/ that differed."""
     base = json.loads((HERE / "next_portfolio_live_baseline.json").read_text(encoding="utf-8"))
     assert list(base) == ["portfolio-live", "portfolio-saved", "portfolio-cooldown", "portfolio-error", "portfolio-doubted-stop"]
     for name, mark in base.items():
@@ -65,7 +66,7 @@ def test_the_live_portfolio_baseline_is_a_fingerprint_for_each_portfolio_fixture
 def test_the_live_baseline_of_the_other_pages_is_a_fingerprint_per_case_and_nothing_else():
     """tests/next_context_live_baseline.json holds the size and SHA-256 of the Live markup of the Overview, Deals and orders and AI research pages, made from the pages as they
     were before task 7 gave them a Practice view (`node tests/next_context_rigs.js --baseline <that next/ folder>`). Each page's own harness compares today's Live markup
-    with it, and none of them rewrites it."""
+    with it, and none of them rewrites it. Made again when the icons became Material Icons: icons.js was the only file of next/ that differed."""
     base = json.loads((HERE / "next_context_live_baseline.json").read_text(encoding="utf-8"))
     assert list(base) == ["overview-live", "overview-saved", "overview-unlinked", "deals-dry", "deals-live", "deals-off", "research-full", "research-empty", "research-lookup"]
     for name, mark in base.items():
