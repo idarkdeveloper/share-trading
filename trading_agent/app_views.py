@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import app_feed, groww_hours, killswitch, live_approval
+from . import app_feed, equity_history, groww_hours, killswitch, live_approval
 from .app_feed import clean_text as _clean_text
 from .config import decode_dotenv, persisted_flags
 from .investors import INSTITUTION, classify_client
@@ -657,8 +657,7 @@ class Views:
     # -- companies ------------------------------------------------------------------------------------------------
     def write_days(self, now: datetime | None = None) -> None:
         """The dashboard's saved value and money invested per trading day, for the phone's portfolio graph."""
-        from .equity_history import read_days
-        self._put(app_feed.DAYS_FILE, {"as_of": self._as_of(now), "days": read_days(self.settings.state_dir)})
+        self._put(app_feed.DAYS_FILE, {"as_of": self._as_of(now), "days": equity_history.read_days(self.settings.state_dir)})
 
     def write_companies(self, now: datetime | None = None) -> int:
         names = self.app.names
