@@ -1441,7 +1441,9 @@ class App:
         return name, cur
 
     def holding(self, ticker: str) -> dict[str, Any] | None:
-        """The user's practice holding in ``ticker`` as {qty, avg_entry_price, stop, stop_type, stop_label}, else None."""
+        """The user's practice holding in ``ticker`` as {qty, avg_entry_price, stop, stop_type, stop_label, paper}, else
+        None. Only a practice account is read (None with a real broker), so ``paper`` is always True: it tells the page
+        whose holding this is. A real holding, if one is ever answered here, must say False."""
         pos = next((p for p in self.broker.positions() if p.symbol == ticker.upper()), None) \
             if self.paper_only else None
         if pos is None:
@@ -1454,7 +1456,7 @@ class App:
         st_ = position_stop(pos, bars)
         return {"qty": pos.qty, "avg_entry_price": pos.avg_entry_price,
                 "stop": round(st_["level"], 2) if st_["level"] is not None else None,
-                "stop_type": st_["type"], "stop_label": st_["label"]}
+                "stop_type": st_["type"], "stop_label": st_["label"], "paper": True}
 
     def _ohlc(self, symbol: str, span: str = "5y") -> tuple[list[dict[str, Any]] | None, str | None]:
         """Daily OHLC bars for a Yahoo symbol and the error text when there are none. The series is cached per symbol and
