@@ -36,7 +36,8 @@ COMPANIES_FILE = "companies.json"
 STOCKS_DIR = "stocks"   # stocks/<SYMBOL>.json
 SCREENS_DIR = "screens"   # screens/<UNIVERSE>.json, written only when the phone asks for one
 REPLAYS_FILE = "replays.json"
-SCREEN_UNIVERSES = ("NIFTY50", "NIFTY100", "NIFTY200", "NIFTY500", "NIFTYMIDCAP150", "NIFTYSMALLCAP250", "HOLDINGS", "DEALS")
+SCREEN_UNIVERSES = ("NIFTY50", "NIFTY100", "NIFTY200", "NIFTY500", "NIFTYMIDCAP150", "NIFTYSMALLCAP250", "HOLDINGS", "DEALS",
+                    "SP500_US", "FTSE100_UK", "TOPIX100_JP")   # the last three are view only (screener_markets.UNIVERSES)
 SYMBOL_PATTERN = r"[A-Z0-9][A-Z0-9&._-]{0,19}"   # the only share codes that become file names (fullmatch, upper-case ASCII)
 
 
