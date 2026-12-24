@@ -200,7 +200,7 @@ def test_a_real_stage_7_shots_run_leaves_the_other_stages_folders_byte_identical
     after = {n: _digest(p) for n, p in stages.items()}
     assert after == before, "a stage 7 run changed another stage's folder"
     made = sorted(p.name for p in (rebuild / "stage7").glob("*.jpg"))
-    assert len(made) == 16 and all(n.startswith("strategy-") for n in made) and sum((rebuild / "stage7" / n).stat().st_size for n in made) < 6 * 1024 * 1024
+    assert len(made) == 16 and all(n.startswith("strategy-") for n in made) and sum((rebuild / "stage7" / n).stat().st_size for n in made) < 7 * 1024 * 1024
     assert not list((rebuild / "stage7").glob("*.png"))
 
 

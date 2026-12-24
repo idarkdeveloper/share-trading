@@ -126,7 +126,7 @@ check("api: a failure of post() or get() still carries no needsWord (the six-pat
 check("api: the export is frozen, offers settingsPost, and does not hold the list", () => {
   assert.ok(Object.isFrozen(Api)); assert.strictEqual(typeof Api.settingsPost, "function");
   assert.ok(!("SETTINGS_POSTS" in Api)); const c = Api.create({}); assert.ok(Object.isFrozen(c)); assert.ok(!("SETTINGS_POSTS" in c));
-  assert.deepStrictEqual(Object.keys(c).sort(), ["askPost", "get", "post", "practiceGet", "practicePost", "replayGet", "replayPost", "researchPost", "settingsPost"]);
+  assert.deepStrictEqual(Object.keys(c).sort(), ["askPost", "get", "post", "practiceGet", "practicePost", "replayGet", "replayPost", "researchPost", "settingsPost", "toolPost"]);
 });
 
 // ---- the service -----------------------------------------------------------------------------------------------------------

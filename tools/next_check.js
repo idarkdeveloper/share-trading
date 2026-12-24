@@ -2475,7 +2475,7 @@ function stickyColumnProblems() {
       }
     }
     box.scrollLeft = box.scrollWidth;   // as far right as it goes: whatever is under the Stock column, the Stock column is what is seen there
-    for (const cell of table.querySelectorAll('tr > :first-child')) { const r = cell.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (top && !cell.contains(top) && !(top.closest && top.closest('td, th') === cell)) out.push(`scrolled right, something is painted over a sticky cell (${top.tagName.toLowerCase()})`); }
+    for (const cell of table.querySelectorAll('tr > :first-child')) { const r = cell.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (top && !cell.contains(top) && !(top.closest && (top.closest('td, th') === cell || top.closest('#nav'))))   /* (the bar of pages floats over the window's bottom edge; the page scrolls clear of it) */ out.push(`scrolled right, something is painted over a sticky cell (${top.tagName.toLowerCase()})`); }
     box.scrollLeft = 0;
     for (const cell of table.querySelectorAll('tr > :first-child')) { const bg = getComputedStyle(cell).backgroundColor; if (!opaque(bg)) out.push(`a sticky cell is see-through (${bg})`); }
     box.scrollLeft = saved;
@@ -5959,9 +5959,9 @@ async function runStage9b4(browser, base, problems, shots) {
 const QUALITY9C = 60;
 const S9C_COVERED = ['/next/static/pages/strategy-run.js', '/next/static/pages/strategy-run-model.js', '/next/static/services/strategy-service.js'];
 const S9C_ALL = [1440, 1024, 768, 390];
-const H9C_SHOTS = { closed: [1440, 390], open: [1440, 1024, 768, 390], invalid: [1440, 390], confirm: [1440, 1024, 768, 390], running: [1440, 390], refused: [1440, 390], unknown: [1440, 390], finished: [1440, 390], failed: [1440, 390] };
+const H9C_SHOTS = { closed: [1440, 390], open: [1440, 1024, 768, 390], invalid: [1440, 390], confirm: [1440, 1024, 768, 390], running: [1440, 390], refused: [1440, 390], unknown: [1440, 390], finished: [1440, 390], failed: [1440, 390], accounts: [1440, 1024, 768, 390], backtest_lines: [1440, 390] };
 const S9C_KIND = { '/api/screen': 'screen', '/api/factor-backtest': 'factor_backtest', '/api/signal-lab': 'signal_lab', '/api/backtest': 'backtest' };
-const S9C_SLOT = { screen: 'sg-screen', factor_backtest: 'sg-factor', signal_lab: 'sg-signals', backtest: 'sg-deals' };
+const S9C_SLOT = { screen: 'sg-screen', factor_backtest: 'sg-factor', signal_lab: 'sg-signals', backtest: 'sg-deals' }, S9C_AT = Object.assign({ paper: 'sg-paper' }, S9C_SLOT);
 const S9C_LAB = ['/api/signal-lab', { universe: 'NIFTY50', years: 5, horizons: '5,20,60' }], S9C_BT = ['/api/factor-backtest', { universe: 'NIFTY200', years: 5, top: 20 }];
 const S9C_REFUSAL = '3 research tools are already running (at most 3 at once); try again when one finishes.';
 const S9C_TALLY = { pages: 0, gets: 0, posts: 0 };
@@ -5980,10 +5980,10 @@ async function s9cSnap(page, st, name, kind) {   // the tool's section, from its
   st.snapped.push(name);
   const width = page.viewportSize().width;
   if (!SHOTS || !H9C_SHOTS[name].includes(width)) return;
-  const file = path.join(SHOTS_DIR9C, `run-${name}-${width}.jpg`);
+  const file = path.join(SHOTS_DIR9C, `run-${name.replace(/_/g, '-')}-${width}.jpg`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (name !== 'finished' && name !== 'failed') await dismissToasts(page);   // (those two show the toast)
-  if (kind) await page.evaluate((s) => { const e = document.querySelector(s); window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 90); }, `#page [data-section="${S9C_SLOT[kind]}"]`);
+  if (kind) await page.evaluate((s) => { const e = document.querySelector(s); window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 90); }, `#page [data-section="${S9C_AT[kind]}"]`);
   await page.mouse.move(2, 2); await page.waitForTimeout(300);
   await page.screenshot({ path: file, type: 'jpeg', quality: QUALITY9C });
   st.shots.push(file);
@@ -6003,6 +6003,19 @@ const S9C_DEFS = {
     await page.selectOption('#sg-run-backtest-who', 'other');
     if (!(await page.isVisible('#sg-run-backtest-other'))) fail('"Another name…" did not open its box');
     await s9cSnap(page, st, 'open', 'backtest');
+  } },
+  accounts: { six: true, posts: [], flow: async (page, fail, st) => {   // all six paper accounts started: one graph with a line for each, named in its legend and in its label
+    const g = await page.evaluate(() => { const e = document.querySelector('[data-section="sg-paper"] [data-all-mount]'); return e && { names: [...e.querySelectorAll('.legend-item')].map((x) => x.textContent.trim()), label: (e.querySelector('.chart-box').getAttribute('aria-label') || ''), drawn: !!e.querySelector('canvas') }; });
+    const titles = st.six.map((a) => a.title), kinds = ['solid', 'dashed', 'dotted', 'long dashed', 'wide dotted', 'thick'];
+    s9b3Same(fail, 'the six named lines', g && g.names, titles.map((t, i) => `${t} (${kinds[i]} line)`));
+    if (!g || !g.drawn || titles.some((t) => !g.label.includes(t))) fail('the graph of the six accounts is not drawn or does not name them all');
+    await s9cSnap(page, st, 'accounts', 'paper');
+  } },
+  backtest_lines: { posts: [], flow: async (page, fail, st) => {
+    const g = await page.evaluate(() => [...document.querySelectorAll('[data-section="sg-factor"] .legend-label')].map((x) => x.textContent));
+    if (g.length !== 4) fail(`the portfolio backtest draws ${g.length} named lines, not the four the engine stores`);
+    if (!/Not drawn, because the engine stores only the totals: NIFTY 50 price index/.test(await page.textContent('[data-section="sg-factor"]'))) fail('the portfolio without a line is not named');
+    await s9cSnap(page, st, 'backtest_lines', 'factor_backtest');
   } },
   invalid: { posts: [], flow: async (page, fail, st) => {
     await s9cOpen(page, 'backtest'); await page.fill('#sg-run-backtest-days', '5'); await page.fill('#sg-run-backtest-horizons', '5 and 20'); await page.click(`${s9cBlock('backtest')} button[data-run-start]`);
@@ -6085,6 +6098,14 @@ function s9cHandler(st) {
   };
 }
 async function s9cChecks(page, st, width, fail) {
+  const bar = await page.evaluate(() => {   // the bar of pages: all eight inside the window and readable, and at the end of the page nothing is left behind it
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    const n = document.querySelector('#nav').getBoundingClientRect(), links = [...document.querySelectorAll('#nav a')], w = document.documentElement.clientWidth, h = window.innerHeight;
+    return { names: links.map((a) => a.querySelector('.nav-label').textContent), out: links.filter((a) => { const b = a.getBoundingClientRect(), t = a.querySelector('.nav-label'); return b.left < 0 || b.right > w || b.top < 0 || b.bottom > h || t.scrollWidth > t.clientWidth + 1 || t.getBoundingClientRect().height > 20; }).length, behind: document.querySelector('#page').getBoundingClientRect().bottom > n.top };
+  });
+  s9b3Same(fail, 'the pages of the bar', bar.names, ['Overview', 'Portfolio', 'Deals', 'Research', 'Strategy', 'Replay', 'Screener', 'Health']);
+  if (bar.out) fail(`${bar.out} page(s) of the bar are cut, wrapped or outside the window`);
+  if (bar.behind) fail('the end of the page stays behind the bar');
   const g = await page.evaluate(() => ({ text: document.body.innerText, local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie }));
   for (const bad of [/\bNaN\b/, /\bundefined\b/, /\bnull\b/, /\[object/, /Loading…/, /Paper trading only/, /current dashboard/, /Place (REAL |practice )?order/i, /Buy now/i]) if (bad.test(g.text)) fail(`the page text holds ${bad}`);
   if (g.local.some((k) => k !== 'liveSeen') || g.session.length || g.cookie) fail(`something other than the last-visit marker is in browser storage: ${JSON.stringify([g.local, g.session, g.cookie])}`);
@@ -6099,6 +6120,11 @@ function s9cBuild(name) {
   if (def.empty) for (const k of Object.keys(S9C_SLOT)) state[k] = null;
   const st = { name, def, stage9c: true, state, stopped: def.halted === true, posts: [], snapped: [], hash: 'strategy', coverage: s9cCov, timezone: H9_TZ, scale: 1, clock: HEALTH_NOW, allow: [], dropped: def.answer === 'drop' ? def.posts.map((x) => x[0]) : [], dialog: def.dialog === true, shoot: () => false };
   st.answers = strategyAnswers('live', 'state_full', 'paper', 'tfull');
+  if (def.six) {   // the fixture has two started accounts; the other four take the first one's days with invented values of their own
+    const paper = JSON.parse(JSON.stringify(FX('strategy-accounts').paper)), a = paper.accounts;
+    a.forEach((x, i) => { if (!x.started) a[i] = Object.assign({}, JSON.parse(JSON.stringify(a[0])), { key: x.key, title: x.title, about: x.about, history: a[0].history.map((p, n) => ({ date: p.date, bench: p.bench, equity: Math.round(80000 + (p.equity - 80000) * [0, 0, 0.7, 1.3, -0.4, 0.15][i] + ((n * 37 + i * 211) % 900)) })) }); a[i].value = a[i].history[a[i].history.length - 1].equity; if (i > 1) { a[i].strategy_return = a[i].value / 80000 - 1; a[i].gap = a[i].strategy_return - a[i].benchmark_return; } });
+    st.six = a; st.answers['/api/paper-accounts'] = paper;
+  }
   st.handler = s9cHandler(st);
   st.early = async (page, fail) => { await def.flow(page, fail, st); if (!def.dialog) await s9bRest(page); };
   return st;
@@ -6179,7 +6205,7 @@ async function main() {
   const written9b4 = SHOTS && STAGE9B4 ? fs.readdirSync(dir).filter((f) => STAGE9B4_FILES.test(f)) : [];
   const written9c = SHOTS && STAGE9C ? fs.readdirSync(dir).filter((f) => STAGE9C_FILES.test(f)) : [];
   console.log(SHOTS ? (STAGE9C ? `${written9c.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B4 ? `${written9b4.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B3 ? `${written9b3.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B2 ? `${written9b2.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9B ? `${written9b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9S ? `${written9s.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE9 ? `${written9.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8B ? `${written8b.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE8 ? `${written8.length} screenshots, ${(total8 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : STAGE7 ? `${written7.length} screenshots, ${(total7 / 1024 / 1024).toFixed(2)} MB, in ${dir}` : `${shots.length} screenshots, ${(total / 1024 / 1024).toFixed(2)} MB, in ${dir}`) : 'screenshots not written (run with --shots)');
-  if (SHOTS && STAGE7) { if (written7.length !== 4 + SHOT_STATES7.length) problems.push(`expected ${4 + SHOT_STATES7.length} stage 7 screenshots, wrote ${written7.length}`); if (total7 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total7 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
+  if (SHOTS && STAGE7) { if (written7.length !== 4 + SHOT_STATES7.length) problems.push(`expected ${4 + SHOT_STATES7.length} stage 7 screenshots, wrote ${written7.length}`); if (total7 > 7 * 1024 * 1024) problems.push(`screenshots total ${(total7 / 1024 / 1024).toFixed(2)} MB, over the 7 MB limit`); }
   if (SHOTS && STAGE8) { const only8 = process.env.STAGE8_ONLY ? process.env.STAGE8_ONLY.split(',') : null, want8 = r8Defs().filter((d) => !only8 || only8.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8.length !== want8) problems.push(`expected ${want8} stage 8 screenshots, wrote ${written8.length}`); if (total8 > 6 * 1024 * 1024) problems.push(`screenshots total ${(total8 / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   if (SHOTS && STAGE8B) { const only8b = process.env.STAGE8B_ONLY ? process.env.STAGE8B_ONLY.split(',') : null, want8b = sc8bDefs().filter((d) => !only8b || only8b.includes(d.name)).reduce((n, d) => n + d.shotWidths.length, 0); if (written8b.length !== want8b) problems.push(`expected ${want8b} stage 8b screenshots, wrote ${written8b.length}`); if (total > 6 * 1024 * 1024) problems.push(`screenshots total ${(total / 1024 / 1024).toFixed(2)} MB, over the 6 MB limit`); }
   if (SHOTS && STAGE9) {

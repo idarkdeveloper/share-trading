@@ -12,7 +12,7 @@
 .ov-bottom > * { flex: 1 1 320px; }
 @media (min-width: 520px) { .ov-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1024px) { .ov-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-/* beside each other only when the content column is wide enough for both (the sidebar takes 240 px of the window) */
+/* beside each other only when the content column is wide enough for both (the page has the whole width of the window) */
 @media (min-width: 1280px) { .ov-mid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; } }
 /* six across only when each tile is wide enough for a large figure: 3 + 3 below 1600 px (2 per row from 520 px, one below) */
 @media (min-width: 1600px) { .ov-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }

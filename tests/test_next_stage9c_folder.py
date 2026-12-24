@@ -6,8 +6,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER = ROOT / "docs" / "design" / "rebuild" / "stage9c"
 ALL, TWO = [1440, 1024, 768, 390], [1440, 390]
-PICTURES = {"closed": TWO, "open": ALL, "invalid": TWO, "confirm": ALL, "running": TWO, "refused": TWO, "unknown": TWO, "finished": TWO, "failed": TWO}
-EXPECTED = sorted(f"run-{name}-{w}.jpg" for name, widths in PICTURES.items() for w in widths)
+PICTURES = {"closed": TWO, "open": ALL, "invalid": TWO, "confirm": ALL, "running": TWO, "refused": TWO, "unknown": TWO, "finished": TWO, "failed": TWO, "accounts": ALL, "backtest_lines": TWO}
+EXPECTED = sorted(f"run-{name.replace('_', '-')}-{w}.jpg" for name, widths in PICTURES.items() for w in widths)
 NO_PICTURE = {"first", "cancelled", "others", "halted"}
 
 
@@ -44,7 +44,7 @@ def test_the_folder_holds_exactly_the_expected_jpegs_and_the_readme():
 def test_the_readme_names_every_picture_and_the_known_limits():
     text = (FOLDER / "README.md").read_text(encoding="utf-8")
     for name, widths in PICTURES.items():
-        row = next(line for line in text.splitlines() if line.startswith(f"| `{name}` |"))
+        row = next(line for line in text.splitlines() if line.startswith(f"| `{name.replace('_', '-')}` |"))
         assert row.rstrip("| ").split("|")[-1].strip() == ", ".join(str(w) for w in widths), name
     assert f"`run-<state>-<width>.jpg`: {len(EXPECTED)} files" in text
     assert "## Known limits" in text and "Nothing here is approved by the owner yet." in text

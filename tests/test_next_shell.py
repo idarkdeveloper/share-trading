@@ -2072,7 +2072,7 @@ def test_the_practice_sends_under_next_are_exactly_the_nine_and_only_the_api_cli
     # the complete set of sending lists of the client, and of what each may hold
     assert re.findall(r"var ([A-Z_]+) = Object\.freeze\(\[", api) == ["POST_PATHS", "REPLAY_ACTIONS", "SETTINGS_POSTS", "PRACTICE_POSTS", "RESEARCH_POSTS", "ASK_POSTS", "TOOL_POSTS"]
     code = "\n".join(line for line in api.split("\n") if not line.strip().startswith("//"))   # (the comments explain the "/api/" rule in words)
-    assert sorted(set(re.findall(r'"(/api/[^"]*)"', code))) == sorted(set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS + RESEARCH_PATHS + ASK_PATHS)) and len(set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS + RESEARCH_PATHS + ASK_PATHS)) == 24   # (21 until part 2 added the two of the recommendations list; 23 until part 3 added the question route)
+    assert sorted(set(re.findall(r'"(/api/[^"]*)"', code))) == sorted(set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS + RESEARCH_PATHS + ASK_PATHS + TOOL_PATHS)) and len(set(POST_PATHS + SETTINGS_PATHS + PRACTICE_PATHS + RESEARCH_PATHS + ASK_PATHS + TOOL_PATHS)) == 28   # (21 until part 2 added the two of the recommendations list; 23 until part 3 added the question route; 24 until stage 9c added the four research runs)
     # the prefix: one constant, written once, used on two lines; the text /demo in no other file
     assert api.count(PRACTICE_BASE_DEF) == 1 and api.count("/demo") == 1 and api.count("PRACTICE_BASE + path") == 2 and [api.count(s) for s in PRACTICE_SENDS] == [1, 1]
     assert [k for k, t in texts.items() if "/demo" in t] == [API_CLIENT]
@@ -2560,7 +2560,7 @@ def test_the_tool_sends_under_next_are_exactly_the_four_and_only_two_files_name_
 
 TOOL_CASES = [   # (file, one line added, the rule it must fail on; None: it must pass)
     (TOOL_SERVICE, "// a run reads public prices", None),
-    ("pages/overview.js", 'var a = "/api/screener-x", b = "/api/screen-x";', None),
+    ("pages/overview.js", 'var a = "/api/screens-x", b = "/api/screen-x";', None),
     (TOOL_SERVICE, 'Api.toolPost("/api/order", choices);', "toolPost is not one of the four allowed calls"),
     (TOOL_SERVICE, 'Api.toolPost("/api/screen", {universe: "NIFTY50"});', "toolPost is not one of the four allowed calls"),
     (TOOL_SERVICE, 'Api.toolPost("/api/screen?x=1", choices);', "toolPost is not one of the four allowed calls"),

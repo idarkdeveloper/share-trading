@@ -105,7 +105,8 @@
       }).join(""))) : "";
     var chart = m.chart ? '<div data-chart-mount></div><p class="sg-note">' + esc(m.chart.title) + ", as the engine stores it. The dashed line is " + esc(m.chart.compareLabel) + ".</p>" : (started.length ? '<p class="sg-note">No value history is recorded for this account yet.</p>' : "");
     var panel = started.length ? '<div role="tabpanel" id="sg-acct-panel" aria-labelledby="sg-tab-' + F.esc(m.chosen) + '" tabindex="-1">' + gaps + chart + hold + "</div>" : chart + hold;
-    return '<p class="sg-note">' + esc(m.note) + "</p>" + (m.message ? '<p class="sg-note">' + esc(m.message) + "</p>" : "") + ctx.bar + tabs + table + panel;
+    var all = m.all ? '<div data-all-mount></div><p class="sg-note">' + esc(m.all.title) + ", as the engine stores it, each from its own first day." + (m.all.without.length ? " No line: " + esc(m.all.without.join(", ")) + "." : "") + "</p>" : "";
+    return '<p class="sg-note">' + esc(m.note) + "</p>" + (m.message ? '<p class="sg-note">' + esc(m.message) + "</p>" : "") + ctx.bar + all + table + tabs + panel;
   }
 
   // ---- the page ----------------------------------------------------------------------------------------------------------------
@@ -115,7 +116,7 @@
     var timerMs = 0, reading = false;
     var Run = deps.Run ? deps.Run.create({Service: Strategy, Model: deps.RunModel, Dialog: deps.Dialog, Toast: deps.Toast, doc: deps.doc, now: function () { return deps.now(); }, isOpen: function (key) { return isOpen(key); },
       reload: function () { if (alive) loadState(false, {fresh: true}); }}) : null;
-    var loaders = {}, stamp = {}, lastHtml = {}, charts = {}, pending = {}, paperChart = null;
+    var loaders = {}, stamp = {}, lastHtml = {}, charts = {}, pending = {}, paperChart = null, allChart = null;
     var mem = {};   // what a results section keeps between draws (rows shown so far), reset when the page is rendered
     var folds = {};   // what the person opened (data-fold key -> true), kept in memory across repaints and visits
     function isOpen(key) { return folds[key] === true; }
@@ -177,7 +178,7 @@
     function dropChart(id) { var c = charts[id]; charts[id] = null; if (c && typeof c.destroy === "function") { try { c.destroy(); } catch (e) { /* already gone */ } } }
     // The chart library's licence asks for its attribution once on a page: the first chart in page order (the paper account's, then the results') shows it.
     function logoFree(id) {
-      if (paperChart) return false;
+      if (paperChart || allChart) return false;
       for (var i = 0; i < RESULT_SLOTS.length && RESULT_SLOTS[i] !== id; i++) if (charts[RESULT_SLOTS[i]]) return false;
       return true;
     }
@@ -185,7 +186,7 @@
       dropChart(id);
       var c = pending[id], el = slot(id), mount = el && typeof el.querySelector === "function" ? el.querySelector("[data-chart-mount]") : null;
       if (!c || !mount || !deps.Chart) return;
-      try { charts[id] = deps.Chart.mount(mount, {title: c.title, points: c.points, compare: c.compare, attribution: logoFree(id)}); } catch (e) { /* the table beside it already says it */ }
+      try { charts[id] = deps.Chart.mount(mount, c.lines ? {title: c.title, lines: c.lines, attribution: logoFree(id)} : {title: c.title, points: c.points, compare: c.compare, attribution: logoFree(id)}); } catch (e) { /* the table beside it already says it */ }
     }
     function remountResultCharts() { RESULT_SLOTS.forEach(function (id) { if (pending[id]) mountResultChart(id); }); }
 
@@ -240,11 +241,14 @@
       return section("sg-paper", {state: "error", message: Model.ERROR_TEXT});
     }
     function mountChart() {
-      if (paperChart && typeof paperChart.destroy === "function") { try { paperChart.destroy(); } catch (e) { /* already gone */ } }
-      paperChart = null;
-      var el = slot("sg-paper"), mount = el && typeof el.querySelector === "function" ? el.querySelector("[data-chart-mount]") : null;
+      [allChart, paperChart].forEach(function (c) { if (c && typeof c.destroy === "function") { try { c.destroy(); } catch (e) { /* already gone */ } } });
+      paperChart = null; allChart = null;
+      var el = slot("sg-paper"), together = el && typeof el.querySelector === "function" ? el.querySelector("[data-all-mount]") : null, mount = el && typeof el.querySelector === "function" ? el.querySelector("[data-chart-mount]") : null;
+      if (together && chart && chart.all && deps.Chart) {
+        try { allChart = deps.Chart.mount(together, {title: chart.all.title, lines: chart.all.lines, attribution: true}) || null; } catch (e) { /* the table beside it already says it */ }
+      }
       if (mount && chart && chart.chart && deps.Chart) {
-        try { paperChart = deps.Chart.mount(mount, {title: chart.chart.title, points: chart.chart.points, compare: chart.chart.compare, attribution: true}) || null; } catch (e) { /* the chart is a picture of a table already shown */ }
+        try { paperChart = deps.Chart.mount(mount, {title: chart.chart.title, points: chart.chart.points, compare: chart.chart.compare, attribution: !allChart}) || null; } catch (e) { /* the chart is a picture of a table already shown */ }
       }
       remountResultCharts();   // who shows the attribution depends on whether this chart is there
     }
@@ -324,8 +328,8 @@
       RESULT_SLOTS.forEach(dropChart);
       if (Run) Run.reset();
       reading = false;
-      if (paperChart && typeof paperChart.destroy === "function") { try { paperChart.destroy(); } catch (e) { /* already gone */ } }
-      paperChart = null;
+      [allChart, paperChart].forEach(function (c) { if (c && typeof c.destroy === "function") { try { c.destroy(); } catch (e) { /* already gone */ } } });
+      paperChart = null; allChart = null;
       if (root && onClick) root.removeEventListener("click", onClick);
       if (root && onKey) root.removeEventListener("keydown", onKey);
       if (root && onToggle) root.removeEventListener("toggle", onToggle, true);
@@ -337,7 +341,7 @@
 
     function render(el) {
       teardown();
-      alive = true; root = el; mem = {}; lastHtml = {}; charts = {}; pending = {}; paperChart = null; stamp = {}; stateGood = null; stateAt = null; stateStale = false; stateRes = null; paperRes = null; paperGood = null; paperAt = null; paperBusy = false; paperStale = false; focusId = null; chart = null;
+      alive = true; root = el; mem = {}; lastHtml = {}; charts = {}; pending = {}; paperChart = null; allChart = null; stamp = {}; stateGood = null; stateAt = null; stateStale = false; stateRes = null; paperRes = null; paperGood = null; paperAt = null; paperBusy = false; paperStale = false; focusId = null; chart = null;
       var want = addr().acct; chosen = typeof want === "string" ? want : null;
       ["state", "paper"].forEach(function (k) { loaders[k] = deps.Loader.create(); });
       el.innerHTML = '<div class="sg-page"><p class="sg-lead">' + F.esc(LEAD) + "</p>" + jumpHtml() + '<div class="sg-top"><div data-slot="sg-friction"></div><div data-slot="sg-params"></div></div><div data-slot="sg-paper"></div>' +

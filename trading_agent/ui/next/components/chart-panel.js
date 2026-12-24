@@ -15,7 +15,7 @@
   var DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
   var NONE = "No data to chart";
   // The token values, used only when the page does not define the CSS variable (the one place these hex values live in script).
-  var TOKENS = {"--profit": "#5FE0AC", "--loss": "#FF9A9A", "--muted": "#9DB4BF", "--edge": "rgba(126,170,190,0.22)", "--accent": "#7AD7EE", "--warning": "#F8C257", "--text": "#E6F0F4"};
+  var TOKENS = {"--profit": "#5FE0AC", "--loss": "#FF9A9A", "--muted": "#9DB4BF", "--edge": "rgba(126,170,190,0.22)", "--accent": "#7AD7EE", "--warning": "#F8C257", "--text": "#E6F0F4", "--replay": "#C3B1FF", "--practice": "#EE82D8"};
   var mounted = typeof WeakMap === "function" ? new WeakMap() : null;
 
   var IST_SECONDS = "ist-seconds";
@@ -98,11 +98,12 @@
     return p && p.length === 3 && p.every(function (n) { return isFinite(n) && n >= 0 && n <= 255; }) ? "rgba(" + p.join(", ") + ", " + a + ")" : null;
   }
 
-  // Named lines: at most three, each {label, points, style}; a label is words (a blank one reads "Line N", N being its place in the list). Each line keeps its own
+  // Named lines: at most six, each {label, points, style}; a label is words (a blank one reads "Line N", N being its place in the list). Each line keeps its own
   // slot (its place in the given list) for its colour and legend sample, even when it has no usable points: such a line stays in the legend and the aria-label
-  // as "No data to chart" and is simply not drawn. No two lines share a style: a missing, unknown or repeated style takes the next unused of solid, dashed, dotted.
+  // as "No data to chart" and is simply not drawn. No two lines share a style: a missing, unknown or repeated style takes the next unused of solid, dashed, dotted, long dashed, wide dotted, thick.
   // The input is not changed.
-  var MAX_LINES = 3, STYLES = ["solid", "dashed", "dotted"], LINE_TOKENS = ["--accent", "--warning", "--text"];
+  var MAX_LINES = 6, STYLES = ["solid", "dashed", "dotted", "long dashed", "wide dotted", "thick"], LINE_TOKENS = ["--accent", "--warning", "--text", "--practice", "--replay", "--muted"];
+  var LW_STYLE = {"solid": 0, "dotted": 1, "dashed": 2, "long dashed": 3, "wide dotted": 4, "thick": 0};   // the chart library's own LineStyle numbers
   function cleanLines(lines) {
     if (!Array.isArray(lines)) return null;
     var out = [], used = [];
@@ -170,7 +171,7 @@
         layout: {background: {type: LW.ColorType ? LW.ColorType.Solid : "solid", color: "rgba(0,0,0,0)"}, textColor: token("--muted"), fontFamily: monoFamily(), fontSize: 11, attributionLogo: o.attribution !== false},   // the licence asks for the attribution once on a page: a page with several charts turns it off on all but one (attribution: false)
         grid: {vertLines: {visible: false}, horzLines: {color: token("--edge")}},
         // bottom room keeps the attribution logo off the line; top and bottom room keep the first and last price labels whole
-        rightPriceScale: {borderVisible: false, scaleMargins: {top: 0.12, bottom: 0.2}},
+        rightPriceScale: {borderVisible: false, entireTextOnly: true, scaleMargins: {top: 0.12, bottom: 0.2}},   // (a label that would be cut at the edge is left out)
         timeScale: Object.assign({borderVisible: false, fixLeftEdge: true, fixRightEdge: true}, clock ? {timeVisible: true, secondsVisible: false} : {}),
         localization: {priceFormatter: function (v) { return F.number(v); }}
       };
@@ -209,8 +210,8 @@
       chart = LW_().createChart(box, chartOptions());
       var LW = LW_();
       lines.filter(function (l) { return !l.empty; }).forEach(function (l) {
-        var st = LW.LineStyle ? (l.style === "dashed" ? LW.LineStyle.Dashed : l.style === "dotted" ? LW.LineStyle.Dotted : LW.LineStyle.Solid) : (l.style === "dashed" ? 2 : l.style === "dotted" ? 1 : 0);
-        chart.addSeries(LW.LineSeries, {color: token(l.token), lineWidth: 2, lineStyle: st, priceLineVisible: false, lastValueVisible: false}).setData(l.data);
+        var st = LW_STYLE[l.style];
+        chart.addSeries(LW.LineSeries, {color: token(l.token), lineWidth: l.style === "thick" ? 4 : 2, lineStyle: st, priceLineVisible: false, lastValueVisible: false}).setData(l.data);
       });
       chart.timeScale().fitContent();
       tidy(box);

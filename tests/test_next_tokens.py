@@ -285,3 +285,13 @@ def test_the_tests_catch_tampering(monkeypatch):
                 except AssertionError:
                     failed = True
         assert failed, f"no test noticed: {name}"
+
+
+def test_the_eight_pages_float_in_one_bar_at_the_bottom_with_room_kept_for_it():
+    css = _strip_comments((STYLES / "layout.css").read_text(encoding="utf-8"))
+    nav = re.search(r"(?m)^#nav \{([^}]*)\}", css).group(1)
+    assert "position: fixed" in nav and "bottom: 12px" in nav
+    assert "repeat(8, minmax(0, 104px))" in css and "repeat(4, minmax(0, 1fr))" in css   # eight in a row; two rows of four on a phone
+    assert not re.search(r"#nav[^{]*\{[^}]*display:\s*none", css), "no page is ever hidden behind a More button"
+    assert "scroll-padding-bottom: var(--dock)" in css and re.search(r"\.shell \{ padding: 12px 12px var\(--dock\)", css)   # nothing is left behind the bar
+    assert "bottom: var(--dock)" in (STYLES / "charts.css").read_text(encoding="utf-8")   # the short messages stay above it

@@ -39,7 +39,7 @@
 .drawer-body { font-size: 13px; }
 
 /* toast */
-.toast-region { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100vw - 32px)); }
+.toast-region { position: fixed; right: 16px; bottom: var(--dock); z-index: 60; display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100vw - 32px)); }
 .toast { display: flex; align-items: center; gap: 10px; padding: 4px 4px 4px 14px; color: var(--text); font-size: 13px; background: var(--panel-2);
   border: 1px solid var(--edge-strong); border-left-width: 3px; border-radius: var(--radius); }
 .toast[data-tone="profit"] { border-left-color: var(--profit); }

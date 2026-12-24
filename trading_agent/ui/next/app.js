@@ -1,4 +1,4 @@
-// The laptop shell: eight destinations, a hash router, the side navigation, the page frame, the engine's mode badge and the Stop
+// The laptop shell: eight destinations, a hash router, the bar of pages at the bottom, the page frame, the engine's mode badge and the Stop
 // button. No framework. Safety rules for this file:
 //  - the engine is read with GET only (/api/state, /api/approvals); the only POST in this file is the stop flow below (the shell's full allow-list is pinned by the source scan in the tests);
 //  - the mode badge is worked out from the saved settings only (see modeFrom) and is never guessed: when the state did not
@@ -21,12 +21,12 @@
   var DESTINATIONS = [
     {id: "overview", label: "Overview"},
     {id: "portfolio", label: "Portfolio"},
-    {id: "deals", label: "Deals and orders"},
-    {id: "research", label: "AI research"},
-    {id: "strategy", label: "Strategy lab"},
+    {id: "deals", label: "Deals and orders", bar: "Deals"},
+    {id: "research", label: "AI research", bar: "Research"},
+    {id: "strategy", label: "Strategy lab", bar: "Strategy"},
     {id: "replay", label: "Replay"},
     {id: "screener", label: "Screener"},
-    {id: "health", label: "System health"}
+    {id: "health", label: "System health", bar: "Health"}
   ];
   var HIDDEN = [{id: "gallery", label: "Component gallery"}];   // reachable by address only, not in the navigation
   var pages = Object.create(null);
@@ -131,7 +131,7 @@
       var n = Object.prototype.hasOwnProperty.call(c, d.id) ? c[d.id] : null;
       var badge = typeof n === "number" && isFinite(n) ? ' <span class="count">' + F.esc(n) + "</span>" : "";
       var here = d.id === cur ? ' aria-current="page"' : "";
-      return '<li><a href="#' + d.id + tail + '"' + here + ">" + Icons.html(d.id) + '<span class="nav-label">' + F.esc(d.label) + "</span>" + badge + "</a></li>";
+      return '<li><a href="#' + d.id + tail + '"' + here + ">" + Icons.html(d.id) + '<span class="nav-label">' + F.esc(d.bar || d.label) + "</span>" + badge + "</a></li>";
     });
     return "<ul>" + items.join("") + "</ul>";
   }

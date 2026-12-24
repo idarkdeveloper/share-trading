@@ -6,7 +6,7 @@
 //   jobLine(state, kind, resultAt, now)    -> null | {kind, text}       "Running now ..." or "The last run failed at ..."
 //   friction(stateResult, now)             -> {state, message?, gate, checks, rebalances, figures, since}
 //   params(stateResult, paperResult)       -> {rows, notes}             the settings in force, read-only, each with where it is set
-//   accounts(paperResult, chosen)          -> {state, message?, universe, note, rows, chosen, chart, holdings}
+//   accounts(paperResult, chosen)          -> {state, message?, universe, note, rows, chosen, chart, all, holdings}   (all: {title, lines, without}, every started account's own values, or null under two lines)
 // stateResult and paperResult are Loader results ({ok, data} or {ok: false, status, message}). `now` is the page's clock in ms (what Format.ist is given).
 // Units (engine facts 10 to 13): every return, gap, drawdown, weight, share and rule floor is a FRACTION (0.25 is 25 percent); `value`, `capital`, `charges_paid`
 // are rupees; the cost examples and slippage are basis points; `turnover` and `active_share` are fractions.
@@ -193,17 +193,24 @@
     if (!d || !Array.isArray(d.accounts)) return {state: "error", message: ERROR_TEXT};
     var raw = d.accounts.filter(isObj), rows = raw.map(accountRow);
     var universe = text(d.universe) || NA;
-    if (!rows.length) return {state: "empty", message: "The engine lists no paper accounts.", universe: universe, note: ACCOUNTS_NOTE, rows: [], chosen: null, chart: null, holdings: []};
+    if (!rows.length) return {state: "empty", message: "The engine lists no paper accounts.", universe: universe, note: ACCOUNTS_NOTE, rows: [], chosen: null, chart: null, all: null, holdings: []};
     var started = rows.filter(function (r) { return r.status === "Started"; });
     var pick = typeof chosen === "string" ? started.filter(function (r) { return r.key === chosen; })[0] : null;
     var key = pick ? pick.key : started.length ? started[0].key : null;
     var acct = key === null ? null : raw.filter(function (a) { return a.key === key; })[0];
     var pts = acct ? points(acct.history, "equity") : [], cmp = acct ? points(acct.history, "bench") : [];
     var chart = acct && pts.length ? {title: (text(acct.title) || "Paper account") + ": value in rupees", points: pts, compare: cmp, compareLabel: (text(acct.benchmark) || "the fund") + " held instead"} : null;
+    // one line for each account that has stored values, in the engine's order; the others are named, so a missing line is never a puzzle
+    var lines = [], without = [];
+    rows.forEach(function (r, i) {
+      var p = r.status === "Started" ? points(raw[i].history, "equity") : [];
+      if (p.length) lines.push({label: r.title, points: p}); else without.push(r.title + (r.status === "Started" ? " (no values yet)" : r.status === "Unreadable" ? " (could not be read)" : " (not started)"));
+    });
+    var all = lines.length > 1 ? {title: "All the paper accounts together: value in rupees", lines: lines, without: without} : null;
     var holdings = acct && Array.isArray(acct.holdings) ? acct.holdings.filter(isObj).map(function (h) {
       return {symbol: text(h.symbol) || NA, qty: F.number(h.qty), value: F.inr(h.value), weight: F.pct(h.weight)};
     }) : [];
-    var out = {state: "ready", universe: universe, note: ACCOUNTS_NOTE, rows: rows, chosen: key, chart: chart, holdings: holdings};
+    var out = {state: "ready", universe: universe, note: ACCOUNTS_NOTE, rows: rows, chosen: key, chart: chart, all: all, holdings: holdings};
     if (!started.length) out.message = "None of the six has started yet. The server starts each on its first run after a close.";
     return out;
   }

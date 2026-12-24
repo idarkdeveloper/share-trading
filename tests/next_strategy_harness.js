@@ -253,7 +253,7 @@ function fakeRoot() {
     let h = ""; const slot = {}; root.writes[n] = 0;
     Object.defineProperty(slot, "innerHTML", {get: () => h, set: (v) => { h = String(v); root.writes[n]++; }});
     slot.scrollIntoView = (o) => { root.scrolled.push([n, o]); };
-    slot.querySelector = (sel) => (sel === "h2" && /<h2[^>]*tabindex="-1"/.test(h) ? {focus: () => { root.focused.push(n); }} : /aria-selected="true"/.test(sel) ? (() => { const m = /data-(?:acct|h)="([^"]*)" aria-selected="true"/.exec(h); return m ? {focus: () => { root.focused.push("tab:" + m[1]); }} : null; })() : /^tr\[data-row=/.test(sel) ? (() => { const m = /data-row="(\d+)"/.exec(sel); return m && h.includes('data-row="' + m[1] + '"') ? {focus: () => { root.focused.push("row:" + m[1]); }} : null; })() : sel === "[data-chart-mount]" && /data-chart-mount/.test(h) ? {mount: n} : null);
+    slot.querySelector = (sel) => (sel === "h2" && /<h2[^>]*tabindex="-1"/.test(h) ? {focus: () => { root.focused.push(n); }} : /aria-selected="true"/.test(sel) ? (() => { const m = /data-(?:acct|h)="([^"]*)" aria-selected="true"/.exec(h); return m ? {focus: () => { root.focused.push("tab:" + m[1]); }} : null; })() : /^tr\[data-row=/.test(sel) ? (() => { const m = /data-row="(\d+)"/.exec(sel); return m && h.includes('data-row="' + m[1] + '"') ? {focus: () => { root.focused.push("row:" + m[1]); }} : null; })() : sel === "[data-chart-mount]" && /data-chart-mount/.test(h) ? {mount: n} : root.together && sel === "[data-all-mount]" && /data-all-mount/.test(h) ? {mount: "all"} : null);   // (the graph of all the accounts has its own check; the others look at the chosen account's)
     return slot;
   }
   root.querySelector = (sel) => { const m = /\[data-slot="([a-z-]+)"\]/.exec(sel); return m ? root.slots[m[1]] || null : null; };
@@ -688,7 +688,9 @@ function resultsRig(key, over) { return pageRig(Object.assign({Results: Strategy
 check("strategy page: the portfolio backtest section draws its chart in rupees, the table, the facts, the caveat and where to run it again", async () => {
   const r = resultsRig("state_factor"); await r.page.render(r.root); const h = r.root.html("sg-factor"), t = strip(h);
   assert.ok(h.includes('data-state="ready"') && /NIFTYMIDCAP150 · top 5 · 24 monthly rebalances/.test(t)); assert.strictEqual(r.mounts.filter((m) => m.destroys === 0).length, 2, "the paper chart and the portfolio chart");
-  const c = r.mounts.find((x) => /Factor portfolio/.test(x.o.title)); assert.deepStrictEqual(c.o.points.map((p) => p.v), fxb.state_factor.factor_backtest.strategy); assert.deepStrictEqual(c.o.compare.map((p) => p.v), fxb.state_factor.factor_backtest.index_fund);
+  const c = r.mounts.find((x) => /portfolios of the table/.test(x.o.title)), fb = fxb.state_factor.factor_backtest;
+  assert.deepStrictEqual(c.o.lines.map((l) => l.points.map((p) => p.v)), [fb.strategy, fb.benchmark, fb.equal_weight, fb.index_fund], "every portfolio the engine stores month by month is a line, as stored");
+  assert.ok(t.includes("Not drawn, because the engine stores only the totals: NIFTY 50 price index, no dividends (^NSEI)."));
   assert.ok(strip(r.root.html("sg-validation")).includes("These checks belong to the portfolio backtest above: run it again there.") && t.includes(fxb.state_factor.factor_backtest.caveat.slice(0, 40)));
   assert.ok(/data-row="Factor portfolio, after charges"/.test(h) && /data-tone="profit">▲ \+/.test(h)); assert.ok(h.includes('href="#research?stock=SAMPLE-') && !/<a [^>]*href="[^#]/.test(h), "symbols link to the research page only");
   assert.ok(h.indexOf('class="sg-lead-line"') < h.indexOf("data-chart-mount") && h.indexOf("data-chart-mount") < h.indexOf("<table"), "the period, the chart, then the table");
@@ -722,12 +724,25 @@ check("strategy page: engine text in the caveat, a missing-history reason and a 
   const g = resultsRig(null, {answers: {state: bad}}); await g.page.render(g.root); assert.ok(!/<img/i.test(g.root.html("sg-factor")) && g.root.html("sg-factor").includes("ValueError: &lt;img src=x onerror=alert(1)&gt;") && /data-kind="failed" data-tone="loss"/.test(g.root.html("sg-factor"))); g.page.leave();
 });
 
+check("strategy page: one graph holds a line for every started account, in the engine's order and with its stored values; an account with no line is named; under two there is no such graph", async () => {
+  const six = clone(fx.paper); six.accounts.forEach((a, i) => { if (!a.started) six.accounts[i] = {...clone(six.accounts[0]), key: a.key, title: a.title, about: a.about}; });
+  const all = StrategyModel.accounts(res(six), null).all; assert.deepStrictEqual(all.lines.map((l) => l.label), six.accounts.map((a) => a.title)); assert.strictEqual(all.lines.length, 6); assert.deepStrictEqual(all.without, []);
+  all.lines.forEach((l, i) => assert.deepStrictEqual(l.points, six.accounts[i].history.map((p) => ({t: p.date, v: p.equity}))));
+  const two = StrategyModel.accounts(res(fx.paper), null).all; assert.deepStrictEqual(two.lines.map((l) => l.label), ["Forward test", "Prediction model"]);
+  assert.deepStrictEqual(two.without, ["Residual momentum (E) (could not be read)", "Top 10 (B) (not started)", "Drawdown brake (not started)", "Cluster buying (not started)"]);
+  const quiet = clone(fx.paper); quiet.accounts[1].history = []; assert.strictEqual(StrategyModel.accounts(res(quiet), null).all, null); assert.strictEqual(StrategyModel.accounts(res(fx.paper_none), null).all, null);
+  const r = pageRig({}); r.root.together = true; await r.page.render(r.root);
+  const live = () => r.mounts.filter((m) => m.destroys === 0); assert.strictEqual(live().length, 2); assert.strictEqual(live()[0].o.lines.length, 2);
+  assert.deepStrictEqual(live().map((m) => m.o.attribution), [true, false], "the first chart shows the library's attribution, once");
+  assert.ok(strip(r.root.html("sg-paper")).includes("No line: Residual momentum (E) (could not be read), Top 10 (B) (not started)"));
+  r.root.clickTab("model"); assert.strictEqual(live().length, 2); assert.strictEqual(live()[0].o.lines.length, 2, "choosing an account leaves all the lines"); r.page.leave(); assert.strictEqual(live().length, 0);
+});
 check("strategy page: with two charts on the page the library's attribution is shown once, by the first chart that is there, and charts are destroyed when replaced or on leave", async () => {
   const live = (r) => r.mounts.filter((m) => m.destroys === 0), logos = (r) => live(r).filter((m) => m.o.attribution !== false).length;
   const a = resultsRig("state_factor"); await a.page.render(a.root);
   assert.strictEqual(live(a).length, 2); assert.strictEqual(logos(a), 1); assert.ok(/Forward test/.test(live(a).find((m) => m.o.attribution !== false).o.title), "the paper chart is first and shows it");
   const b = resultsRig(null, {answers: {state: fxb.state_factor, paper: [fx.paper_failed, fx.paper]}}); await b.page.render(b.root);
-  assert.strictEqual(live(b).length, 1); assert.strictEqual(logos(b), 1); assert.ok(/Factor portfolio/.test(live(b)[0].o.title), "no paper chart: the portfolio chart shows the attribution");
+  assert.strictEqual(live(b).length, 1); assert.strictEqual(logos(b), 1); assert.ok(/portfolios of the table/.test(live(b)[0].o.title), "no paper chart: the portfolio chart shows the attribution");
   b.root.clickAction("refresh-paper"); await settle(); assert.strictEqual(live(b).length, 2); assert.strictEqual(logos(b), 1); assert.ok(/Forward test/.test(live(b).find((m) => m.o.attribution !== false).o.title), "when the paper chart arrives it takes the attribution");
   a.root.clickTab("model"); assert.strictEqual(live(a).length, 2); assert.strictEqual(logos(a), 1); assert.strictEqual(a.mounts.filter((m) => m.destroys > 0).length >= 1, true, "the replaced chart is destroyed");
   a.page.leave(); assert.strictEqual(live(a).length, 0, "leave() destroys every chart"); b.page.leave(); assert.strictEqual(live(b).length, 0);

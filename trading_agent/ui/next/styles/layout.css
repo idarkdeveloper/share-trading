@@ -1,9 +1,13 @@
-/* The shell's layout only. Panel fills come from .glass in tokens.css; nothing here sets a background on them. The sidebar and the content are one wrapping flex row, so a narrow window stacks the
-   sidebar above the page and the page never scrolls sideways. */
+/* The shell's layout only. Panel fills come from .glass in tokens.css; nothing here sets a background on them. The eight pages are in one bar that floats over the bottom
+   edge; the page keeps that much room free under it, so nothing is ever left behind the bar and the page never scrolls sideways. */
+/* --dock: the room the bar takes, its gap to the edge included. Tab and jumps stop above it (scroll-padding), and so do the short messages (charts.css). */
+html { --dock: 92px; scroll-padding-bottom: var(--dock); }
+@media (max-width: 699px) { html { --dock: 132px; } }
 *, *::before, *::after { box-sizing: border-box; }
-.shell { display: flex; flex-wrap: wrap; gap: 12px; padding: 12px; max-width: 100%; align-items: flex-start; }
-#nav { flex: 1 1 220px; max-width: 240px; padding: 8px; border-radius: var(--radius); border: 1px solid var(--edge); }
-.content { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.shell { padding: 12px 12px var(--dock); max-width: 100%; }
+#nav { position: fixed; z-index: 30; left: 12px; right: 12px; bottom: 12px; width: fit-content; max-width: calc(100% - 24px); margin: 0 auto; padding: 5px; border-radius: 16px;
+  border: 1px solid var(--edge-strong); box-shadow: 0 6px 24px var(--ground); }
+.content { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 8px 14px;
   border-radius: var(--radius); border: 1px solid var(--edge); }
 h1 { font-size: 20px; line-height: 1.2; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
@@ -11,20 +15,30 @@ h1 { font-size: 20px; line-height: 1.2; margin: 0; font-weight: 600; letter-spac
 .head-left { flex: 1 1 auto; }
 .head-right { margin-left: auto; }
 .chip { font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--muted); }
-.brand { display: flex; align-items: center; gap: 10px; padding: 8px 8px 14px; margin-bottom: 6px; border-bottom: 1px solid var(--edge); }
+.brand { display: flex; align-items: center; gap: 10px; padding-right: 12px; border-right: 1px solid var(--edge); }
+@media (max-width: 1199px) { .brand { padding-right: 0; border-right: 0; } .brand-text { display: none; } }
 .brand-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 /* the mark of the current dashboard in a small square: the action colour with a white mark */
 .logo { display: flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius-sm); background: var(--action); color: var(--on-action); }
 .brand strong { font-size: 15px; font-weight: 600; color: var(--text); }
 .brand span { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-#nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-#nav a { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px;
-  padding: 0 10px; border-radius: var(--radius-sm); color: var(--muted); text-decoration: none; font-size: 13px; }
+/* eight equal places, the name under its icon; on a narrow window two rows of four, so every page is always in sight */
+#nav ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 104px)); gap: 2px; }
+#nav a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 56px;
+  padding: 4px 6px; border-radius: 11px; color: var(--muted); text-decoration: none; font-size: 12px; line-height: 1.2; }
 #nav a:hover { color: var(--text); background: var(--panel-2); }
-/* the page you are on: an accent bar on its left edge, the raised panel behind it and bold words, so it is not shown by colour alone */
-#nav a[aria-current="page"] { background: var(--panel-2); box-shadow: inset 2px 0 0 var(--accent); color: var(--text); font-weight: 600; }
+/* the page you are on: a line over it, the raised panel behind it and bold words, so it is not shown by colour alone */
+#nav a[aria-current="page"] { background: var(--panel-2); color: var(--text); font-weight: 600; }
+#nav a[aria-current="page"]::before { content: ""; position: absolute; top: 0; left: calc(50% - 18px); width: 36px; height: 3px; border-radius: 0 0 3px 3px; background: var(--accent); }
 #nav a[aria-current="page"] .icon { color: var(--accent); }
-#nav .count { font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; }
+#nav a .icon { flex: none; width: 20px; height: 20px; }
+#nav .count { position: absolute; top: 5px; left: calc(50% + 8px); min-width: 18px; padding: 0 4px; border-radius: 9px; background: var(--action); color: var(--on-action);
+  font-family: var(--mono); font-size: 11px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+@media (max-width: 699px) {
+  #nav { width: auto; max-width: 480px; }
+  #nav ul { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #nav a { min-height: 48px; gap: 2px; }
+}
 header button { min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: var(--radius-sm); font: inherit; font-size: 13px;
   color: var(--text); background: transparent; border: 1px solid var(--edge-strong); cursor: pointer; }
 header button:hover { background: var(--panel-2); }
@@ -68,10 +82,7 @@ main { min-width: 0; max-width: 100%; }
 .gallery .gallery-row button:hover { background: var(--panel-2); }
 .gallery .gallery-row button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* sidebar icons and the header's market status */
-#nav a { justify-content: flex-start; }
-#nav a .icon { flex: none; width: 18px; height: 18px; }
-#nav a .nav-label { flex: 1 1 auto; min-width: 0; }
+/* the header's market status */
 .mkt-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--muted); vertical-align: middle; }
 .mkt-dot[data-open="true"] { background: var(--profit); }
 .mkt-dot[data-open="false"] { background: var(--warning); }
@@ -107,6 +118,12 @@ main { min-width: 0; max-width: 100%; }
 .legend-sample[data-i="2"] { border-top-color: var(--text); }
 .legend-sample[data-style="dashed"] { border-top-style: dashed; }
 .legend-sample[data-style="dotted"] { border-top-style: dotted; }
+.legend-sample[data-i="3"] { border-top-color: var(--practice); }
+.legend-sample[data-i="4"] { border-top-color: var(--replay); }
+.legend-sample[data-i="5"] { border-top-color: var(--muted); }
+.legend-sample[data-style="long dashed"], .legend-sample[data-style="wide dotted"] { height: 2px; border-top: 0; color: var(--practice); background: repeating-linear-gradient(90deg, currentColor 0 11px, transparent 11px 17px); }
+.legend-sample[data-style="wide dotted"] { color: var(--replay); background: repeating-linear-gradient(90deg, currentColor 0 3px, transparent 3px 10px); }
+.legend-sample[data-style="thick"] { border-top-width: 4px; }
 
 /* ---- the search dialog (pages/palette.js): one box in a real dialog, opened by the header's button or Ctrl K. Every row, link and button is 44 px high or more; the marked row
    carries a bar and an outline, not a colour alone; at a narrow width the dialog fills the window and nothing scrolls sideways. ---- */

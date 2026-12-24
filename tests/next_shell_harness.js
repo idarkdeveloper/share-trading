@@ -2284,7 +2284,7 @@ check("shell: the brand reads Trading / Workstation, the tab title says Trading,
 });
 check("shell: every destination has an inline icon that is hidden from assistive tech, and the label and current page stay", () => {
   const h = A.navHtml("deals", {});
-  for (const d of A.DESTINATIONS) assert.ok(new RegExp('href="#' + d.id + '"[^>]*>(<svg class="icon"[^>]*aria-hidden="true"[^>]*>.*?</svg>)<span class="nav-label">' + d.label + "</span>").test(h), d.id);
+  for (const d of A.DESTINATIONS) assert.ok(new RegExp('href="#' + d.id + '"[^>]*>(<svg class="icon"[^>]*aria-hidden="true"[^>]*>.*?</svg>)<span class="nav-label">' + (d.bar || d.label) + "</span>").test(h), d.id);
   assert.ok(/aria-current="page"[^>]*><svg/.test(h)); assert.strictEqual((h.match(/<svg/g) || []).length, 8); assert.ok(!/<img|<i |font-face|src=|url\(/i.test(h));
 });
 check("shell: the header says NSE open or closed only when the engine says so, with a dot and the word, and the IST day", () => {

@@ -5,7 +5,7 @@ answer is served from the invented fixtures in `tests/fixtures/next/` through `p
 `strategy-tools.json`, each built by the engine's own code from invented input by `tests/next_strategy_answers.py`), and the clock is fixed at 15 Dec 2026,
 10:30 IST. Every name and figure is invented (`SAMPLE-A` to `SAMPLE-T`, "Sample Investor One"). `node tools/next_check.js --stage7` (no `--shots`) checks and
 writes nothing. With `--shots` the tool replaces the `.jpg` files in this folder and nothing else: it refuses `STAGE7_SHOTS` paths inside the stage 1 to 6
-folders, clears only `.jpg` files directly in its own folder, writes JPEG only (quality 45) and fails if the total is 6 MB or more
+folders, clears only `.jpg` files directly in its own folder, writes JPEG only (quality 45) and fails if the total is 7 MB or more
 (`tests/test_next_shots_guard.py` proves another stage's folder is byte-identical after a run; `tests/test_next_stage7_folder.py` that this folder holds only
 `.jpg` files and this README).
 

@@ -50,14 +50,14 @@
       return '<tr data-row="' + F.esc(r.label) + '"><td class="sg-name">' + esc(r.label) + "</td>" + toned(r.totalTone, r.total, "right") + toned(r.cagrTone, r.cagr, "right") +
         '<td data-align="right">' + esc(r.worst) + '</td><td data-align="right">' + esc(r.volatility) + "</td></tr>";
     }).join("")) : '<p class="sg-note">Not available.</p>';
-    var chart = m.chart ? '<div data-chart-mount></div><p class="sg-note">' + esc(m.chart.title) + ", as the engine stores it (it starts at the starting money). The dashed line is " + esc(m.chart.compareLabel) + ".</p>"
+    var chart = m.chart ? '<div data-chart-mount></div><p class="sg-note">' + esc(m.chart.title) + ", as the engine stores it (it starts at the starting money). " + (m.chart.lines ? (m.chart.without.length ? "Not drawn, because the engine stores only the totals: " + esc(m.chart.without.join(", ")) + "." : "") : "The dashed line is " + esc(m.chart.compareLabel) + ".") + "</p>"
       : '<p class="sg-note">No curve to draw.</p>';
     var tiles = '<div class="sg-tiles">' + m.facts.map(function (f) { return Metric.html({label: f.label, value: f.value, tone: "none"}); }).join("") + "</div>";
     var picks = m.picks ? '<p class="sg-note">Last picks, ' + esc(m.picks.date) + " (" + esc(m.picks.eligible) + " eligible)" + (m.picks.symbols.length ? ":</p>" : ": none, the portfolio stayed in cash.</p>") +
       (m.picks.symbols.length ? '<ul class="sg-picks">' + m.picks.symbols.map(function (s) { return "<li>" + link(s) + "</li>"; }).join("") + "</ul>" : "") : "";
     var body = '<p class="sg-lead-line">' + esc(m.period) + "</p>" + jobHtml(m.job) + chart + table + tiles + picks +
       m.assumptions.map(function (a) { return '<p class="sg-note">' + esc(a) + "</p>"; }).join("") + '<p class="sg-note sg-caveat">' + esc(m.caveat) + '</p>';
-    return {state: "ready", body: body, chart: m.chart ? {title: m.chart.title, points: m.chart.points, compare: m.chart.compare} : null};
+    return {state: "ready", body: body, chart: m.chart ? {title: m.chart.title, points: m.chart.points, compare: m.chart.compare, lines: m.chart.lines || null} : null};
   }
 
   function luckDraw(st, params, now, ui) {
