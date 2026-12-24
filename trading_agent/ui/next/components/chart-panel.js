@@ -3,6 +3,9 @@
 // series() and describe() are pure. Times never depend on the process or browser time zone: a date-only "YYYY-MM-DD" is that
 // calendar day at UTC midnight, a zoned ISO date-time goes through Format.toMs, anything else is dropped. Lightweight Charts
 // takes a number time as UTC epoch SECONDS (its UTCTimestamp; its code multiplies by 1000), so that is what series() returns.
+// Number times are dropped unless the caller says what they are: clock "ist-seconds" (the engine's 1D and 1W bars) means whole seconds the engine has ALREADY moved to
+// India time. They are drawn and worded as they stand ("15 Dec 2026, 09:15 IST") and never moved again, and the time axis then shows hours and minutes. A chart that does
+// not pass a clock draws exactly as before. `compareLabel` names the second, dashed line in the described label.
 (function () {
   "use strict";
   var isNode = typeof module !== "undefined" && module.exports;
@@ -15,8 +18,17 @@
   var TOKENS = {"--profit": "#5FE0AC", "--loss": "#FF9A9A", "--muted": "#9DB4BF", "--edge": "rgba(126,170,190,0.22)", "--accent": "#7AD7EE", "--warning": "#F8C257", "--text": "#E6F0F4"};
   var mounted = typeof WeakMap === "function" ? new WeakMap() : null;
 
+  var IST_SECONDS = "ist-seconds";
+  function two(n) { return n < 10 ? "0" + n : String(n); }
+  function istSeconds(t) {
+    if (!Number.isInteger(t) || !F.isTime(t * 1000)) return null;
+    var c = new Date(t * 1000);
+    return {time: t, label: c.getUTCDate() + " " + MONTHS[c.getUTCMonth()] + " " + c.getUTCFullYear() + ", " + two(c.getUTCHours()) + ":" + two(c.getUTCMinutes()) + " IST"};
+  }
+
   // {time: epoch seconds, label: words} for a date-only day or a zoned date-time string; null for anything else.
-  function parseTime(t) {
+  function parseTime(t, clock) {
+    if (clock === IST_SECONDS && typeof t === "number") return istSeconds(t);
     if (typeof t !== "string") return null;
     var m = DAY.exec(t);
     if (m) {
@@ -31,22 +43,24 @@
   }
 
   // Valid points, ascending, one per time (the last one given wins). The input is not changed.
-  function clean(points) {
+  function clean(points, clock) {
     var byTime = new Map();
     (Array.isArray(points) ? points : []).forEach(function (p) {
       if (p === null || typeof p !== "object" || typeof p.v !== "number" || !isFinite(p.v)) return;
-      var t = parseTime(p.t);
+      var t = parseTime(p.t, clock);
       if (t) byTime.set(t.time, {time: t.time, value: p.v, label: t.label});
     });
     return Array.from(byTime.values()).sort(function (a, b) { return a.time - b.time; });
   }
 
-  function series(points) { return clean(points).map(function (p) { return {time: p.time, value: p.value}; }); }
+  function series(points, clock) { return clean(points, clock).map(function (p) { return {time: p.time, value: p.value}; }); }
 
   function direction(list) { return list.length < 2 ? 0 : list[list.length - 1].value > list[0].value ? 1 : list[list.length - 1].value < list[0].value ? -1 : 0; }
 
-  function describe(points) {
-    var list = clean(points);
+  // The last value against the previous close (1, -1 or 0) when the caller gave one, else null: such a chart (1D) is coloured by the day's change and not by the day's first price.
+  function against(list, close) { if (!list.length || typeof close !== "number" || !isFinite(close)) return null; var v = list[list.length - 1].value; return v > close ? 1 : v < close ? -1 : 0; }
+  function describe(points, clock) {
+    var list = clean(points, clock);
     if (!list.length) return NONE;
     var a = list[0], b = list[list.length - 1];
     if (list.length === 1) return "One value: " + F.number(a.value) + " on " + a.label + ".";
@@ -114,13 +128,18 @@
     return out;
   }
 
+  // the attribution (the licence asks for it) stays visible; its link to an outside site is not a Tab stop and opens with rel="noopener noreferrer"
+  function tidy(box) {
+    try { Array.prototype.forEach.call(typeof box.querySelectorAll === "function" ? box.querySelectorAll("a") : [], function (a) { a.setAttribute("tabindex", "-1"); a.setAttribute("rel", "noopener noreferrer"); }); } catch (e) { /* the link stays as the library made it */ }
+  }
+
   // Draws the panel into `el`. Returns {update(points), destroy()}; a second mount on the same element replaces the first.
   function mount(el, options) {
     var o = options && typeof options === "object" ? options : {};
     var none = {update: function () {}, destroy: function () {}};
     if (!el) return none;
     if (mounted && mounted.has(el)) mounted.get(el)();
-    var ranges = names(o.ranges), range = ranges.indexOf(o.range) >= 0 ? o.range : null, points = o.points, compare = Array.isArray(o.compare) ? o.compare : null, chart = null, dead = false, lines = cleanLines(o.lines);   // `compare`: an optional second, dashed line (e.g. what was paid)
+    var ranges = names(o.ranges), range = ranges.indexOf(o.range) >= 0 ? o.range : null, points = o.points, compare = Array.isArray(o.compare) ? o.compare : null, clock = o.clock === IST_SECONDS ? IST_SECONDS : undefined, chart = null, dead = false, lines = cleanLines(o.lines);   // `compare`: an optional second, dashed line (e.g. what was paid)
     var title = F.shown(o.title) === F.NA ? "" : o.title;
 
     function buttonsHtml() {
@@ -152,34 +171,30 @@
         grid: {vertLines: {visible: false}, horzLines: {color: token("--edge")}},
         // bottom room keeps the attribution logo off the line; top and bottom room keep the first and last price labels whole
         rightPriceScale: {borderVisible: false, scaleMargins: {top: 0.12, bottom: 0.2}},
-        timeScale: {borderVisible: false, fixLeftEdge: true, fixRightEdge: true},
+        timeScale: Object.assign({borderVisible: false, fixLeftEdge: true, fixRightEdge: true}, clock ? {timeVisible: true, secondsVisible: false} : {}),
         localization: {priceFormatter: function (v) { return F.number(v); }}
       };
-    }
-    // the attribution (the licence asks for it) stays visible; its link to an outside site is not a Tab stop and opens with rel="noopener noreferrer"
-    function tidy(box) {
-      try { Array.prototype.forEach.call(typeof box.querySelectorAll === "function" ? box.querySelectorAll("a") : [], function (a) { a.setAttribute("tabindex", "-1"); a.setAttribute("rel", "noopener noreferrer"); }); } catch (e) { /* the link stays as the library made it */ }
     }
     function draw() {
       unchart();
       var box = el.querySelector(".chart-box");
       if (!box || dead) return;
       var drawn = lines ? lines.filter(function (l) { return !l.empty; }) : null;
-      var data = lines ? (drawn.length ? drawn[0].data : []) : series(points), sentence = lines ? (lines.length ? lines.map(function (l) { return l.label + " (" + l.style + " line): " + (l.empty ? NONE : describe(l.points)); }).join(" ") : NONE) : describe(points);
+      var data = lines ? (drawn.length ? drawn[0].data : []) : series(points, clock), sentence = lines ? (lines.length ? lines.map(function (l) { return l.label + " (" + l.style + " line): " + (l.empty ? NONE : describe(l.points)); }).join(" ") : NONE) : describe(points, clock);
       box.innerHTML = ""; box.removeAttribute("data-empty");
       var LW = typeof window !== "undefined" ? window.LightweightCharts : null;
       if (!LW || typeof LW.createChart !== "function" || !LW.LineSeries) { fallback(box, "Chart not available", sentence); return; }
       if (!data.length) { fallback(box, NONE, ""); return; }
       try {
         if (lines) { drawLines(box, sentence); return; }
-        var d = direction(data), line = token(d > 0 ? "--profit" : d < 0 ? "--loss" : "--muted");
+        var vs = against(data, o.previousClose), d = vs === null ? direction(data) : vs, line = token(d > 0 ? "--profit" : d < 0 ? "--loss" : "--muted");
         chart = LW.createChart(box, chartOptions());
         var top = withAlpha(line, 0.14), bottom = withAlpha(line, 0), s;
         if (LW.AreaSeries && top && bottom)   // a soft fill under the line, from the line's own token colour
           s = chart.addSeries(LW.AreaSeries, {lineColor: line, topColor: top, bottomColor: bottom, lineWidth: 1, priceLineVisible: false, lastValueVisible: false});
         else s = chart.addSeries(LW.LineSeries, {color: line, lineWidth: 1, priceLineVisible: false, lastValueVisible: false});
         s.setData(data);
-        var other = compare ? series(compare) : [];
+        var other = compare ? series(compare, clock) : [];
         if (other.length && LW.LineSeries) {   // the second line is drawn as given, in the muted token, dashed
           var c2 = chart.addSeries(LW.LineSeries, {color: token("--muted"), lineWidth: 1, lineStyle: LW.LineStyle ? LW.LineStyle.Dashed : 2, priceLineVisible: false, lastValueVisible: false});
           c2.setData(other);
@@ -187,7 +202,7 @@
         chart.timeScale().fitContent();
         tidy(box);
         box.setAttribute("role", "img");
-        box.setAttribute("aria-label", (title ? title + ". " : "") + sentence + (other.length ? " A dashed line shows the second series: " + describe(compare) : ""));
+        box.setAttribute("aria-label", (title ? title + ". " : "") + sentence + (vs === null ? "" : " The last value is " + (vs > 0 ? "above" : vs < 0 ? "below" : "the same as") + " the previous close.") + (other.length ? " " + (F.shown(o.compareLabel) === F.NA ? "A dashed line shows the second series: " + describe(compare, clock) : "A dashed line shows " + o.compareLabel + ".") : ""));
       } catch (e) { unchart(); fallback(box, "Chart not available", sentence); }
     }
     function drawLines(box, sentence) {
@@ -233,7 +248,18 @@
     return {update: update, destroy: destroy};
   }
 
-  var api = {series: series, describe: describe, mount: mount};
+  // The plain look every chart of the shell has, for a chart that is not a line (candle-chart.js): transparent ground, the page's faces, the token colours, the attribution on.
+  function look(LW, o) {
+    return {
+      autoSize: true,
+      layout: {background: {type: LW.ColorType ? LW.ColorType.Solid : "solid", color: "rgba(0,0,0,0)"}, textColor: token("--muted"), fontFamily: monoFamily(), fontSize: 11, attributionLogo: true, panes: {separatorColor: token("--edge"), separatorHoverColor: token("--edge"), enableResize: false}},
+      grid: {vertLines: {visible: false}, horzLines: {color: token("--edge")}},
+      rightPriceScale: {borderVisible: false},
+      timeScale: {borderVisible: false, fixLeftEdge: true, fixRightEdge: true, timeVisible: o.intraday, secondsVisible: false}
+    };
+  }
+
+  var api = {series: series, describe: describe, mount: mount, token: token, withAlpha: withAlpha, tidy: tidy, look: look};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.ChartPanel = api; }
 })();

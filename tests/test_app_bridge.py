@@ -2408,6 +2408,17 @@ def sign_block(b, offer=OFFER):
     return {"mode": o["mode"], "side": o["side"], "symbol": o["symbol"], "qty": o["qty"]}
 
 
+def test_the_price_bound_covers_the_allowed_move_and_the_limit_margin_and_is_rounded_the_safe_way():
+    s = SimpleNamespace(max_slippage_pct=0.5)
+    buy, sell = {"side": "buy", "ref_price": 100.0}, {"side": "sell", "ref_price": 100.0}
+    assert app_bridge._limit_bound(buy, "live", s) == 101.51 and app_bridge._limit_bound(sell, "live", s) == 98.5
+    assert app_bridge._limit_bound(buy, "dry", s) == 101.0 and app_bridge._limit_bound(sell, "dry", s) == 99.0
+    assert app_bridge._limit_bound(buy, "live", SimpleNamespace(max_slippage_pct=5)) == 106.05   # the server's own setting
+    for odd in (None, {}, {"side": "hold", "ref_price": 1.0}, {"side": "buy", "ref_price": None}, {"side": "buy", "ref_price": 0},
+                {"side": "buy", "ref_price": float("nan")}, {"side": "buy", "ref_price": "5"}):
+        assert app_bridge._limit_bound(odd, "live", s) is None
+
+
 def test_review_names_exactly_the_four_signed_fields_from_the_offer_book(b):
     r = b.handle(req("review", {"offer": OFFER}, at=b.now()))
     assert r["sign"] == {"mode": "dry", "side": "buy", "symbol": "SAMPLEA", "qty": 2} and list(r["sign"]) == ["mode", "side", "symbol", "qty"]
@@ -2851,6 +2862,7 @@ bridge.tick(); bridge.drain(60)
 assert app_auth.confirm_key(settings.state_dir, "pixel", app_keys.fingerprint(pub), app_keys.fingerprint) == "confirmed"
 for kind, args in (("review", {"offer": "a1b2c3d4e5f6"}), ("reject", {"offer": "a1b2c3d4e5f6"}), ("lookup", {"symbol": "ITC"}),
                    ("lookup", {"screen": "NIFTY50"}), ("lookup", {"screen": "HOLDINGS"}), ("lookup", {"screen": "DEALS"}),
+                   ("lookup", {"screen": "SP500_US"}), ("lookup", {"screen": "FTSE100_UK"}), ("lookup", {"screen": "TOPIX100_JP"}),
                    ("approve", {"offer": "a1b2c3d4e5f6", "code": "c", "at": "2026-12-14T09:00:00Z", "sig": "s"}),
                    ("stop", {"cancel_gtt": True})):
     put(kind, args)

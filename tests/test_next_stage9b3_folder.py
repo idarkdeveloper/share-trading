@@ -24,7 +24,7 @@ def _tool() -> str:
 
 def _block() -> str:
     text = _tool()
-    return text[text.index("// ===================== Stage 9b, part 3"):text.index("async function main() {")]
+    return text[text.index("// ===================== Stage 9b, part 3"):text.index("// ===================== Stage 9b, part 4")]
 
 
 def _defs() -> str:

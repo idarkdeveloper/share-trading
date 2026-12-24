@@ -122,6 +122,8 @@ main { min-width: 0; max-width: 100%; }
 .pal-btn:disabled { color: var(--muted); cursor: not-allowed; border-style: dashed; border-color: var(--edge); }
 .pal-stop { color: var(--loss); border-color: var(--loss); }
 .pal-stop:hover, .pal-stop:focus-visible { background: var(--loss); color: var(--ground); }
+.pal-markets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.pal-markets [aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .pal-label { display: block; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
 .pal-combo { display: flex; flex-wrap: wrap; gap: 8px; }
 .pal-input { flex: 1 1 200px; min-width: 0; min-height: 44px; padding: 0 12px; font: inherit; font-size: 15px; color: var(--text); background: var(--panel); border: 1px solid var(--edge-strong);

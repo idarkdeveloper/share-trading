@@ -12,6 +12,7 @@ import stat
 import urllib.request
 from typing import Any
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -106,6 +107,7 @@ class FakeApp:
         object.__setattr__(self, "_deals", [_deal(), _deal("SAMPLEB", "Beta Promoter", "insider", 2),
                                             _deal("SAMPLEA", "Gamma Mutual Fund", "bulk", 3)])
         object.__setattr__(self, "stock_error", None)
+        object.__setattr__(self, "_reports", {"dividends": None, "pnl": None, "returns": None, "skipped": []})
         object.__setattr__(self, "ann_calls", [])
 
     def __getattribute__(self, name):
@@ -117,6 +119,9 @@ class FakeApp:
         if isinstance(self._deals, BaseException):
             raise self._deals
         return self._deals
+
+    def groww_reports(self):
+        return self._reports
 
     def paper_accounts(self):
         return {"universe": "NIFTYMIDCAP150", "accounts": [{"key": "forward", "title": "Forward test", "started": False}]}
@@ -140,7 +145,7 @@ class FakeApp:
             raise self.stock_error
         return {"ticker": ticker, "name": f"{ticker} Limited", "source": "Yahoo Finance", "error": None,
                 "price": {"last": 123.5, "prev_close": 120.0, "open": 121.0, "day_low": 119.5, "day_high": 124.0,
-                          "volume": 1405079},
+                          "volume": 1405079, "at": "2026-12-11T10:00:00+00:00"},
                 "week52": {"low": 90.0, "high": 150.0},
                 "circuit": {"state": "band", "band": "10%", "lower": 108.0, "upper": 132.0},
                 "fundamentals": {"fund": False, "market_cap_cr": 199051.0, "market_cap_text": "1,99,051 Cr", "pe": 17.16,
@@ -185,6 +190,14 @@ class FakeApp:
                 "note": None, "as_of": AS_OF, "speech": "not for the phone"}
 
     def screener_data(self, universe):
+        if universe == "SP500_US":
+            def row(symbol, name, **more):
+                return {"symbol": symbol, "name": name, "industry": "Tech", "price": 210.5, "ret_6m": 12.0, "held": False, **more}
+            return {"universe": universe, "total": 503, "pending": 499, "loading": False, "error": None, "as_of": "2026-12-11",
+                    "market": {"code": "US", "name": "United States", "index": "S&P 500", "symbol": "$", "dec": 2, "open": False,
+                               "local": "03:30", "tz": "America/New_York", "note": "See https://example.invalid"},
+                    "rows": [row("AAPL.US", "Apple Inc."), row("AMZN.US", "Amazon.com"), row("evil.example.com", "https://x.invalid/a"),
+                             row("BRK-B.US", "Berkshire Hathaway", industry="api.example.com", spark=[1])]}
         return {"universe": universe, "total": 2, "pending": 1, "loading": False, "error": None,
                 "source": "https://example.invalid", "tv": {"state": "off"},
                 "rows": [{"symbol": "SAMPLEA", "name": "Sample A", "industry": "Metals", "price": 101.0, "ret_6m": 0.31,
@@ -316,7 +329,7 @@ def test_views_never_touch_groww_methods(settings, views, fake):
     # momentum and announcements are read-only too (the dashboard's stock page reads the same two): the stock file carries them
     assert set(fake.called) <= {"deals", "paper_accounts", "health", "orders", "names", "stock", "prices", "momentum",
                                 "announcements", "portfolio_sectors", "scorecard", "context", "news_today",
-                                "screener_data"}
+                                "screener_data", "groww_reports"}   # groww_reports: the reports imported by hand and free fund prices
 
 
 # -- mode ----------------------------------------------------------------------------------------------------------
@@ -630,6 +643,26 @@ def test_ideas_file_carries_the_index_closes_the_saved_stops_and_the_track_recor
         assert bad not in text, bad
 
 
+def test_ideas_file_carries_the_totals_of_the_imported_groww_reports_and_no_trade(settings, views, fake):
+    _state(settings)
+    assert views.write_ideas()["returns"] is None                     # nothing imported yet
+    object.__setattr__(fake, "_reports", {
+        "pnl": {"from": "2026-04-01", "to": "2026-12-10", "realised": 100.0, "unrealised": -40.0, "charges_total": 7.0,
+                "charges": [{"name": "STT", "amount": 7.0}], "split": [{"name": "Intraday", "pnl": 0.0, "lots": 0}], "held_cost": 500.0,
+                "held_value": 460.0, "imported_at": AS_OF, "first_buy": "2023-02-06", "gaps": [], "sales_missing_before": "2026-04-01",
+                "realised_lots": ["SECRETLOT"]},
+        "dividends": {"total": 12.5, "count": 1, "from": None, "to": None, "quarters": [], "stocks": 1, "imported_at": AS_OF,
+                      "by_stock": [{"company": "Sample A", "isin": "INE000A01011", "amount": 12.5, "count": 1}]},
+        "returns": {"available": True, "xirr": 0.051, "from": "2023-02-06", "to": "2026-12-10", "days": 1403, "bought": 900.0, "dividends": 12.5,
+                    "with_dividends": True, "benchmarks": [{"symbol": "NIFTYBEES", "label": "Nifty 50", "xirr": 0.062, "gap": -0.011}]},
+        "skipped": ["Nifty Midcap 150"]})
+    r = views.write_ideas(NOW + timedelta(seconds=app_views.SLOW_TTL_S + 1))["returns"]
+    assert r["pnl"]["realised"] == 100.0 and r["pnl"]["sales_missing_before"] == "2026-04-01" and r["skipped"] == ["Nifty Midcap 150"]
+    assert r["xirr"]["xirr"] == 0.051 and r["xirr"]["benchmarks"] == [{"label": "Nifty 50", "xirr": 0.062, "gap": -0.011}]
+    assert r["dividends"]["by_stock"] == [{"company": "Sample A", "amount": 12.5, "count": 1}]
+    assert "SECRETLOT" not in json.dumps(r) and "INE000A01011" not in json.dumps(r)
+
+
 def test_slow_reads_are_made_at_most_every_half_hour_and_a_failure_keeps_the_last_answer(settings, fake, env, monkeypatch):
     _state(settings)
     clock = [NOW]
@@ -668,7 +701,7 @@ def test_ideas_file_carries_the_live_mood_and_news_read_off_the_pass(settings, f
     waiting = []
     v._spawn = waiting.append                                         # the slow reads are handed to their own thread
     first = v.write_ideas()
-    slow = ("analysis", "nifty", "track_record", "mood", "news")
+    slow = ("analysis", "nifty", "track_record", "mood", "news", "returns")
     assert all(first[k] is None for k in slow)                        # the pass did not wait for any of them
     assert len(waiting) == len(slow) and v.write_ideas()["mood"] is None and len(waiting) == len(slow)   # nor starts one twice
     for run in waiting:
@@ -704,6 +737,33 @@ def test_a_pass_never_waits_for_the_exchange_announcements_and_a_look_up_reads_t
     assert "SAMPLEB" in fake.ann_calls
 
 
+def test_a_share_file_says_when_its_price_traded_and_whether_the_market_is_shut(settings, views, fake):
+    _state(settings)
+    friday = datetime(2026, 12, 11, 11, 0, tzinfo=IST)
+    doc = views.write_stock("SAMPLEA", friday)
+    assert doc["price_at"] == "2026-12-11T15:30:00+05:30" and doc["market_closed"] is False
+    for shut in (friday.replace(hour=18), friday + timedelta(days=2)):    # the evening, and the Sunday after
+        assert views.write_stock("SAMPLEA", shut)["market_closed"] is True
+    fake.stock_error = ConnectionError("down")                            # no price: no time for one either
+    assert views.write_stock("SAMPLEA", friday)["price_at"] is None
+
+
+def test_the_mood_and_the_news_keep_the_time_they_were_read_while_later_reads_fail(settings, fake, env, monkeypatch):
+    _state(settings)
+    clock = [NOW]
+    v = app_views.Views(settings, fake, clock=lambda: clock[0], dotenv=env)
+    v._spawn = lambda fn: fn()
+    first = v.write_ideas()
+    read_at = NOW.astimezone(IST).isoformat(timespec="seconds")
+    assert first["mood"]["read_at"] == read_at and first["news"]["read_at"] == read_at
+    monkeypatch.setattr(FakeApp, "news_today", lambda self, *a, **k: (_ for _ in ()).throw(ConnectionError("down")))
+    v._context = SimpleNamespace(fetch=lambda: (_ for _ in ()).throw(ConnectionError("down")))
+    clock[0] = NOW + timedelta(days=3)
+    later = v.write_ideas()
+    assert later["as_of"] != first["as_of"]
+    assert later["mood"]["read_at"] == read_at and later["news"]["read_at"] == read_at   # three days old, and it says so
+
+
 def test_a_screen_is_written_only_for_a_fixed_universe_with_chosen_fields(settings, views):
     _state(settings)
     doc = views.write_screen("NIFTY50")
@@ -719,6 +779,26 @@ def test_a_screen_is_written_only_for_a_fixed_universe_with_chosen_fields(settin
         with pytest.raises(ValueError):
             views.write_screen(bad)
     assert sorted(p.name for p in path.parent.iterdir()) == ["NIFTY50.json"]
+
+
+def test_a_foreign_screen_keeps_its_codes_and_names_and_says_its_market(settings, views):
+    _state(settings)
+    doc = views.write_screen("SP500_US")
+    assert [(r["symbol"], r["name"]) for r in doc["rows"]] == [
+        ("AAPL.US", "Apple Inc."), ("AMZN.US", "Amazon.com"), ("[host]", "[url]"), ("BRK-B.US", "Berkshire Hathaway")]
+    assert doc["rows"][3]["industry"] == "[host]" and "spark" not in doc["rows"][3]   # the rest is cleaned as ever
+    assert doc["market"] == {"code": "US", "name": "United States", "index": "S&P 500", "symbol": "$", "dec": 2, "open": False,
+                             "local": "03:30", "view_only": True}
+    assert doc["prices_as_of"] == "2026-12-11"
+    assert "invalid" not in json.dumps(doc)
+    assert views.write_screen("NIFTY50")["market"] is None
+
+
+def test_the_phones_screener_lists_are_exactly_the_dashboards():
+    from trading_agent.screen import UNIVERSES
+    from trading_agent.screener import DEALS, HOLDINGS
+    from trading_agent.screener_markets import UNIVERSES as FOREIGN
+    assert set(app_feed.SCREEN_UNIVERSES) == {*UNIVERSES, *FOREIGN, HOLDINGS, DEALS}
 
 
 def test_replays_are_read_from_their_files_and_nothing_is_changed(settings, views):

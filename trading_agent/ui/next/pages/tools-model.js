@@ -12,6 +12,8 @@
 //   failure(error)                  {state: "error", message}: the engine's own words for a refusal it worded (a 4xx), else a plain sentence
 //   symbol(text) / amount(text)     what the person typed, checked before anything is asked: the stock code in the engine's pattern (trimmed, upper case) or null; a positive
 //                                   finite amount or null. BAD_SYMBOL and BAD_AMOUNT are the sentences for a null.
+//                                   A US, UK or Japan stock is null too, here and in the hand-offs below: it is for viewing only (components/markets.js)
+//   viewOnly(text)                  true for a US, UK or Japan stock code, typed in any case; VIEW_ONLY is the sentence for it
 //   handoff(kind, symbol, shares)   the address that opens the practice order form filled in: "#portfolio?account=practice&buy=SYM" ("sell" likewise; with shares,
 //                                   "&shares=N"), or null when the kind is not buy or sell, the symbol is not exactly a stock code in the engine's pattern, or shares is given
 //                                   and is not a whole positive number
@@ -28,7 +30,7 @@
   function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }
   //#endregion registration
   var F = link("Format", "../components/format.js");
-  var Addr = link("Address", "../state/address.js");
+  var Addr = link("Address", "../state/address.js"), Markets = link("Markets", "../components/markets.js");
 
   var NA = F.NA, ERROR_TEXT = "Could not load this. Try again.";
   var ON_PRACTICE = "Sized on the practice account";
@@ -60,12 +62,13 @@
   function text(v) { return typeof v === "string" && F.shown(v) !== NA ? v : null; }
   function inr(v) { return F.inr(isNum(v) ? v : null); }
   function rate(v) { return isNum(v) ? F.number(v) + " bps" : NA; }
-  function exact(v) { return typeof v === "string" && SYMBOL.test(v) ? v : null; }
+  function exact(v) { return typeof v === "string" && SYMBOL.test(v) && Markets.of(v) === null ? v : null; }
   function wholeShares(v) { return isNum(v) && v > 0 && Math.floor(v) === v && v <= MAX_SHARES; }
   function stateOf(x) { return isObj(x) && x.ok === true && isObj(x.data) ? x.data : isObj(x) && x.ok === undefined ? x : null; }
 
   // ---- what the person typed ------------------------------------------------------------------------------------------------------------
-  function symbol(v) { var t = typeof v === "string" ? v.trim().toUpperCase() : ""; return SYMBOL.test(t) ? t : null; }
+  function symbol(v) { var t = typeof v === "string" ? v.trim().toUpperCase() : ""; return exact(t); }
+  function viewOnly(v) { return Markets.of(v) !== null; }
   function amount(v) {
     if (isNum(v)) return v > 0 ? v : null;
     if (typeof v !== "string") return null;
@@ -157,7 +160,7 @@
   }
 
   publish("ToolsModel", Object.freeze({NA: NA, ERROR_TEXT: ERROR_TEXT, ON_PRACTICE: ON_PRACTICE, ON_REAL: ON_REAL, ON_LIVE_PRACTICE: ON_LIVE_PRACTICE, ON_UNKNOWN: ON_UNKNOWN,
-    NO_SHARES: NO_SHARES, BAD_SYMBOL: BAD_SYMBOL, BAD_AMOUNT: BAD_AMOUNT, USE_IN_ORDER: USE_IN_ORDER, PRACTICE_BUY: PRACTICE_BUY, PRACTICE_SELL: PRACTICE_SELL,
+    NO_SHARES: NO_SHARES, BAD_SYMBOL: BAD_SYMBOL, VIEW_ONLY: Markets.VIEW_ONLY, BAD_AMOUNT: BAD_AMOUNT, USE_IN_ORDER: USE_IN_ORDER, PRACTICE_BUY: PRACTICE_BUY, PRACTICE_SELL: PRACTICE_SELL,
     SIZE_NOTE: SIZE_NOTE, COST_NOTE: COST_NOTE, NO_PRACTICE_SIZE: NO_PRACTICE_SIZE, HANDOFF_NOTE: HANDOFF_NOTE, DRAWER_NOTE: DRAWER_NOTE, USE_NOTE: USE_NOTE,
-    sizedOn: sizedOn, size: size, costs: costs, failure: failure, symbol: symbol, amount: amount, handoff: handoff, readHandoff: readHandoff, filledNote: filledNote}));
+    sizedOn: sizedOn, size: size, costs: costs, failure: failure, symbol: symbol, viewOnly: viewOnly, amount: amount, handoff: handoff, readHandoff: readHandoff, filledNote: filledNote}));
 })();

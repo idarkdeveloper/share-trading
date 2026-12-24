@@ -392,7 +392,7 @@ check("the CSV's file name and first line use the engine's day and zone, not the
   assert.strictEqual(ScreenerModel.csv({}, a, NOW).name, "screener-NIFTY50-2026-12-16.csv");
   assert.match(ScreenerModel.csv({}, a, NOW).text.split("\r\n")[0], /updated 16 Dec 2026, 01:30 IST"$/);
 });
-check("the details of a row: position, figures, the followed investor, the stock page link for NSE stocks only", () => {
+check("the details of a row: position, figures, the followed investor, the stock page link, for a US, UK or Japan row only when the row carries its own market's ending", () => {
   const a = fx().complete, list = ScreenerModel.rows(a, {sort: {key: "symbol", dir: "asc"}}).rows, i = list.findIndex((r) => r.symbol === "SAMPLE-C"), d = ScreenerModel.drawer(list[i], a, list, i);
   assert.strictEqual(d.title, "SAMPLE-C"); assert.strictEqual(d.position, "3 of 6"); assert.strictEqual(d.price.text, "₹166.84"); assert.strictEqual(d.change.text, list[i].cells.chg_1d.text);
   assert.strictEqual(d.link, "#research?stock=SAMPLE-C"); assert.strictEqual(d.linkNote, null); assert.strictEqual(d.asOf, "Prices up to 14 Dec 2026"); assert.strictEqual(d.error, null);
@@ -400,8 +400,13 @@ check("the details of a row: position, figures, the followed investor, the stock
   assert.strictEqual(d.deal, "Bought in a disclosed deal in the last 30 days by Sample Investor One " + MARKUP + ". A disclosed deal is an input to research, not a recommendation."); assert.ok(d.spark.length === 60 && d.spark.every((x) => typeof x === "number"));
   assert.strictEqual(ScreenerModel.drawer(list[0], a, list, 0).deal, null);
   const us = fx().us, ul = ScreenerModel.rows(us, {}).rows, ud = ScreenerModel.drawer(ul[0], us, ul, 0);
-  assert.strictEqual(ud.link, null); assert.strictEqual(ud.linkNote, "The stock page covers NSE stocks only."); assert.ok(!ud.figures.some((f) => f.label.includes("₹")) && !ud.figures.some((f) => f.label === "Filter flags"));
+  assert.strictEqual(ud.link, "#research?stock=" + ul[0].symbol); assert.ok(/\.US$/.test(ul[0].symbol)); assert.strictEqual(ud.linkNote, null);
+  for (const s of ["SAMPLEUS", "SAMPLEUS.L", "SAMPLEUS.BO", "", null, "../x.US", "A".repeat(18) + ".US"]) { const o = ScreenerModel.drawer(Object.assign(clone(ul[0]), {symbol: s}), us, ul, 0); assert.strictEqual(o.link, null, String(s)); assert.strictEqual(o.linkNote, "This stock has no stock page."); }
+  assert.ok(!ud.figures.some((f) => f.label.includes("₹")) && !ud.figures.some((f) => f.label === "Filter flags"));
   const odd = clone(list[0]); odd.symbol = "../x"; assert.strictEqual(ScreenerModel.drawer(odd, a, list, 0).link, null);
+  const Mk = require(path.join(dir, "components", "markets.js"));
+  for (const code of ["IN", "US", "UK", "JP", "FR", null]) for (const sym of ["AB.US", "AB.L", "AB.T", "AB.BO", "AB", ".US", "A.L.US"]) { const foreign = clone(us); foreign.market.code = code;
+    assert.strictEqual(ScreenerModel.drawer(Object.assign(clone(ul[0]), {symbol: sym}), foreign, ul, 0).link !== null, code === "IN" ? true : Mk.of(sym) !== null && Mk.of(sym) === code, code + " " + sym); }
   const wait = fx().pending, wl = ScreenerModel.rows(wait, {}).rows; assert.strictEqual(ScreenerModel.drawer(wl[0], wait, wl, 0).figures.find((f) => f.label === "Momentum score in this list").value, WAIT);
   assert.strictEqual(ScreenerModel.drawer(null, a, [], -1).position, NA);
 });
@@ -1094,13 +1099,13 @@ check("screener drawer: the line is the stored 60 closes with no colour, low or 
   const m = ScreenerModel.rows(a, {}).rows.find((x) => x.symbol === "SAMPLE-A");
   for (const f of ScreenerModel.drawer(m, a, [m], 0).figures) assert.ok(r.dtext().includes(f.value.replace(/\s+/g, " ")), f.label); r.leave();
 });
-check("screener drawer: the way on is the stock page for Indian stocks only, with a link that passes the research service's own symbol rule, and never an order", async () => {
+check("screener drawer: the way on is the stock page, for a US stock too (viewing only), with a link that passes the research service's own symbol rule, and never an order", async () => {
   const r = pageRig({answers: {NIFTY50: fx().complete}}); await r.open("#screener"); await openRow(r, "SAMPLE-A");
   const links = r.dqa("a"); assert.strictEqual(links.length, 1); assert.strictEqual(links[0].getAttribute("href"), "#research?stock=SAMPLE-A"); assert.strictEqual(squash(links[0].textContent), "Open stock page"); assert.strictEqual(links[0].getAttribute("target"), null);
   for (const c of r.dqa("button, a")) assert.ok(!/\b(buy|sell|order|trade|invest|watch|practice|execute)\b/i.test(squash(c.textContent) + " " + (c.getAttribute("aria-label") || "") + " " + (c.getAttribute("title") || "")), "an order word in a control: " + c.textContent);
   assert.strictEqual(r.dqa("form").length, 0); r.leave();
   const u = pageRig({answers: {SP500_US: fx().us}}); await u.open("#screener?u=SP500_US"); await openRow(u, "SAMPLEUS.US");
-  assert.strictEqual(u.dqa("a").length, 0, "no link for another market"); assert.ok(u.dtext().includes("The stock page covers NSE stocks only.")); assert.strictEqual(u.drawer().opts.title, "SAMPLEUS"); u.leave();
+  assert.deepStrictEqual(u.dqa("a").map((a) => [squash(a.textContent), a.getAttribute("href")]), [["Open stock page", "#research?stock=SAMPLEUS.US"]]); assert.strictEqual(u.drawer().opts.title, "SAMPLEUS"); u.leave();
   for (const sym of ["SAMPLE-A", "A&B", "M&M", "A.B", "^X", "A=B", "A B", "A/B", "a_b", "<b>", "X".repeat(20), "X".repeat(21), "A..B", "é", "A,B", "A#1"]) {
     const a = clone(fx().complete); a.rows[0].symbol = sym; const p = pageRig({answers: {NIFTY50: a}}); await p.open("#screener"); const tr = p.qa("tbody tr")[0]; tr.focus(); tr.click(); await settle();
     const has = p.dqa("a").length === 1; assert.strictEqual(has, SYM_OK(sym) === true, JSON.stringify(sym)); if (has) assert.strictEqual(p.dqa("a")[0].getAttribute("href"), Address.build("research", {stock: sym}), sym); p.leave();

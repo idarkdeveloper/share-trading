@@ -65,3 +65,41 @@
 /* the Stop button inside a confirmation (the page behind a modal dialog is inert): on the left of the actions, a loss-coloured hairline like the header's Stop */
 .dialog-actions .dialog-stop { margin-right: auto; color: var(--loss); border-color: var(--loss); }
 .dialog-actions .dialog-stop:hover { background: var(--loss); color: var(--ground); }
+
+/* candles (candle-chart.js): the height follows the number of panes; the text line names each series beside a sample of its line, so colour never carries the meaning alone */
+.candle-panel .chart-head { justify-content: flex-start; }
+.candle-panel .candle-box { height: 300px; }
+.candle-panel .candle-box[data-panes="2"] { height: 390px; }
+.candle-panel .candle-box[data-panes="3"] { height: 480px; }
+.candle-panel .candle-box[data-empty] { height: auto; }
+.candle-read { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0 0 8px; font-family: var(--mono); font-size: 12px; line-height: 1.5; color: var(--text); }
+.candle-note { margin: 4px 0 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.candle-key { display: inline-block; width: 18px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 2px solid var(--accent); }
+.candle-key[data-line="ema50"], .candle-key[data-line="macd_signal"] { border-top: 2px dashed var(--warning); }
+.candle-key[data-line="ma200"] { border-top: 2px dotted var(--text); }
+.candle-key[data-line="bb_upper"], .candle-key[data-line="bb_lower"] { border-top-color: var(--muted); }
+.candle-key[data-line="bb_mid"] { border-top: 2px dashed var(--muted); }
+
+/* the fan of resampled orders (components/fan-chart.js): the wide band is hatched, the half band is filled, the middle is a full line and the backtest a dashed one */
+.fan { margin: 10px 0 14px; }
+.fan-note { margin: 0 0 8px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.fan-title { margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
+.fan-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 24px; }
+.fan-draw { flex: 1 1 280px; min-width: 0; max-width: 480px; }
+.fan-svg { display: block; width: 100%; height: auto; }
+.fan-grid { stroke: var(--edge); stroke-width: 1; }
+.fan-text { fill: var(--muted); font-family: var(--mono); font-size: 12px; }
+.fan-hatch { stroke: var(--accent); stroke-width: 1.5; stroke-opacity: 0.55; }
+.fan-wide { stroke: var(--accent); stroke-width: 1; stroke-opacity: 0.6; }
+.fan-half { fill: var(--accent); fill-opacity: 0.32; stroke: none; }
+.fan-middle { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+.fan-own { fill: none; stroke: var(--text); stroke-width: 2; stroke-dasharray: 5 3; }
+.fan-bar { fill: var(--accent); fill-opacity: 0.6; }
+.fan-key { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 0; padding: 0; font-size: 12px; }
+.fan-key li { display: flex; align-items: center; gap: 8px; }
+.fan-mark { flex: none; }
+.fan-last { flex: 0 1 280px; border-collapse: collapse; font-size: 13px; }
+.fan-last caption { padding: 0 0 6px; text-align: left; font-weight: 600; }
+.fan-last th, .fan-last td { padding: 5px 8px 5px 0; text-align: left; font-weight: 400; border-bottom: 1px solid var(--edge); }
+.fan-last [data-align="right"] { padding-right: 0; text-align: right; font-family: var(--mono); }
+.fan-last thead th { font-size: 12px; color: var(--muted); }

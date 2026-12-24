@@ -159,7 +159,10 @@
    "held_lots": 1,
    "held_cost": 2000.0,
    "held_value": 3000.0,
-   "imported_at": "2026-12-12T09:30:00+00:00"
+   "imported_at": "2026-12-12T09:30:00+00:00",
+   "first_buy": "2025-05-01",
+   "gaps": [],
+   "sales_missing_before": null
   },
   "returns": {
    "available": true,
@@ -231,7 +234,10 @@
    "held_lots": 1,
    "held_cost": 2000.0,
    "held_value": 3000.0,
-   "imported_at": "2026-12-12T09:30:00+00:00"
+   "imported_at": "2026-12-12T09:30:00+00:00",
+   "first_buy": "2025-05-01",
+   "gaps": [],
+   "sales_missing_before": null
   },
   "returns": {
    "available": true,
@@ -290,7 +296,10 @@
    "held_lots": 0,
    "held_cost": 0,
    "held_value": 0,
-   "imported_at": "2026-12-12T09:30:00+00:00"
+   "imported_at": "2026-12-12T09:30:00+00:00",
+   "first_buy": "2026-12-10",
+   "gaps": [],
+   "sales_missing_before": null
   },
   "returns": {
    "available": false,

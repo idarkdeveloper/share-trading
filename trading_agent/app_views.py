@@ -27,12 +27,14 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import app_feed, killswitch, live_approval
+from . import app_feed, groww_hours, killswitch, live_approval
 from .app_feed import clean_text as _clean_text
 from .config import decode_dotenv, persisted_flags
 from .investors import INSTITUTION, classify_client
 from .quiver import followed_names
+from .markets import foreign_market
 from .runner import load_groww_snapshot
+from .safety import market_open
 from .state import State
 from .timezones import IST
 
@@ -120,6 +122,18 @@ def _scrub_tree(value: Any, key: str = "") -> Any:
     if isinstance(value, str):
         return ("..." + value[-4:]) if key in _ORDER_ID_KEYS else _clean_text(value)
     return value
+
+
+def _foreign_names(raw: dict[str, Any], clean: dict[str, Any]) -> dict[str, Any]:
+    """The cleaned row with its share code and company name put back when they are only that: ``AAPL.US`` and ``Amazon.com`` look
+    like host names and would be blanked. A code must be one of a foreign market's own; a name may hold no address or path."""
+    code, name = raw.get("symbol"), raw.get("name")
+    out = dict(clean)
+    if isinstance(code, str) and SYMBOL.fullmatch(code) and foreign_market(code):
+        out["symbol"] = code
+    if isinstance(name, str) and re.fullmatch(r"[^/\\@:]{1,80}", name):
+        out["name"] = name
+    return out
 
 
 def _public_offer(offer: Any) -> dict[str, Any]:
@@ -449,7 +463,7 @@ class Views:
         risk_off = r.get("regime") == "risk_off"
         why = [w for on, w in ((risk_off, "the market regime is risk-off"), (below, "Nifty is below its 200-day average"),
                                (down, "Nifty is in a downtrend")) if on]
-        return _scrub_tree({"regime": _text(r.get("regime"), 20), "score": r.get("score"), "trend": _text(r.get("trend"), 20),
+        return _scrub_tree({"read_at": self._as_of(None), "regime": _text(r.get("regime"), 20), "score": r.get("score"), "trend": _text(r.get("trend"), 20),
                             "summary": _clean_text(r.get("summary") or "", limit=500), "no_new_buys": bool(risk_off or below or down),
                             "why": why, "nifty": {"last": _num(nifty.get("last")), "ret_1d": _num(nifty.get("ret_1d")),
                                                   "above_200dma": nifty.get("above_200dma")}})
@@ -463,7 +477,27 @@ class Views:
         keep = ("symbol", "name", "title", "source", "time_ist", "published")
         rows = [{**{k: r.get(k) for k in keep}, "sentiment": r.get("tag")} for r in (got.get("items") or [])[:20]
                 if isinstance(r, dict)]
-        return _scrub_tree({"items": rows, "note": got.get("note"), "as_of": got.get("as_of")})
+        return _scrub_tree({"items": rows, "note": got.get("note"), "as_of": got.get("as_of"), "read_at": self._as_of(None)})
+
+    def _returns(self) -> dict[str, Any] | None:
+        """What the imported Groww reports say, as the dashboard works it out: the yearly return (XIRR) beside index funds given
+        the same money, realised profit, charges and dividends. Totals and company names only: no trade, date of one or
+        account detail is passed on. None until a report is imported. The reports themselves are imported on the dashboard."""
+        got = self.app.groww_reports()
+        if not isinstance(got, dict) or not (got.get("pnl") or got.get("dividends")):
+            return None
+        pnl, div, ret = (got.get(k) if isinstance(got.get(k), dict) else None for k in ("pnl", "dividends", "returns"))
+        out: dict[str, Any] = {"pnl": None, "dividends": None, "xirr": None, "skipped": got.get("skipped") or []}
+        if pnl:
+            out["pnl"] = {k: pnl.get(k) for k in ("from", "to", "realised", "unrealised", "charges_total", "charges", "split", "held_cost",
+                                                  "held_value", "imported_at", "first_buy", "gaps", "sales_missing_before")}
+        if div:
+            out["dividends"] = {k: div.get(k) for k in ("total", "count", "from", "to", "quarters", "stocks", "imported_at")}
+            out["dividends"]["by_stock"] = [{k: s.get(k) for k in ("company", "amount", "count")} for s in div.get("by_stock") or []]
+        if ret and ret.get("available"):
+            out["xirr"] = {k: ret.get(k) for k in ("xirr", "from", "to", "days", "dividends", "with_dividends")}
+            out["xirr"]["benchmarks"] = [{k: b.get(k) for k in ("label", "xirr", "gap")} for b in ret.get("benchmarks") or []]
+        return _scrub_tree(out)
 
     def _analysis(self) -> dict[str, Any] | None:
         """Your holdings by asset class, market-cap size and sector: the dashboard's own grouping, over the holdings the
@@ -530,7 +564,8 @@ class Views:
                "nifty": self._cached("nifty", SLOW_TTL_S, now, self._nifty, background=True),
                "track_record": self._cached("track record", RECORD_TTL_S, now, self._track_record, background=True),
                "mood": self._cached("mood", MOOD_TTL_S, now, self._mood, background=True),
-               "news": self._cached("news", NEWS_TTL_S, now, self._news, background=True)}
+               "news": self._cached("news", NEWS_TTL_S, now, self._news, background=True),
+               "returns": self._cached("returns", SLOW_TTL_S, now, self._returns, background=True)}
         try:
             doc["stops"] = self._stops()
         except _FAILURES:
@@ -717,6 +752,23 @@ class Views:
                     del self._ann[old]
         return rows
 
+    @staticmethod
+    def _price_time(st: Any) -> str | None:
+        block = st.get("price") if isinstance(st, dict) else None
+        try:
+            at = datetime.fromisoformat(str(block.get("at"))) if isinstance(block, dict) else None
+        except ValueError:
+            return None
+        return at.astimezone(IST).isoformat(timespec="seconds") if at is not None and at.tzinfo is not None else None
+
+    def _market_closed(self, now: datetime | None) -> bool | None:
+        """Whether NSE is shut right now (nights, weekends and its holidays); None when that cannot be told."""
+        try:
+            return not market_open((now or self.clock()).astimezone(IST), groww_hours.default_calendar(self.settings))
+        except _FAILURES as e:
+            log.warning("market hours unavailable (%s)", type(e).__name__)
+            return None
+
     def _stock_doc(self, code: str, now: datetime | None) -> dict[str, Any]:
         name = price = prev = error = None
         st: Any = None
@@ -734,6 +786,9 @@ class Views:
                                "candles": self._candles(code), "holding": self._holding(code), "claude": self._claude(code),
                                "deals": self._deals_for(code), "offer": offer if isinstance(offer, str) else None}
         doc.update(_stock_research(st))
+        # when the price traded and whether the exchange is open now: without them the phone cannot tell Friday's price from today's
+        doc["price_at"] = self._price_time(st) if price is not None else None
+        doc["market_closed"] = self._market_closed(now)
         doc["momentum"] = self._momentum(code)
         doc["announcements"] = self._announcements(code, now)
         if error:
@@ -837,9 +892,13 @@ class Views:
             raise ValueError("not a screener universe")
         got = self.app.screener_data(universe)
         rows = [{k: r.get(k) for k in self.SCREEN_FIELDS} for r in (got.get("rows") or [])[:MAX_SCREEN_ROWS] if isinstance(r, dict)]
+        market = got.get("market") if isinstance(got.get("market"), dict) else None   # a foreign list says which market it is
         doc = {"as_of": self._as_of(now), "universe": universe, "total": got.get("total"), "pending": got.get("pending"),
                "loading": bool(got.get("loading")), "error": _text(got.get("error"), 200) if got.get("error") else None,
-               "rows": _scrub_tree(rows)}
+               "prices_as_of": _text(got.get("as_of"), 10),
+               "market": ({k: market.get(k) for k in ("code", "name", "index", "symbol", "dec", "open", "local")} | {"view_only": True}
+                          if market else None),
+               "rows": [_foreign_names(r, clean) for r, clean in zip(rows, _scrub_tree(rows), strict=True)] if market else _scrub_tree(rows)}
         folder = self._app_dir() / app_feed.SCREENS_DIR
         self._app_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
         if folder.is_symlink():

@@ -3,7 +3,8 @@
 // verdict word is the engine's (validate_factor_backtest's `verdict`), mapped by StrategyModel.research. Every figure is a field the engine supplied, passed through
 // Format. A missing or non-finite value reads Not available. Engine text is kept as given; every render escapes it.
 //   portfolio(stateResult, now)             -> {state, message?, period, job, chart, table, facts, assumptions, picks, caveat}
-//   validation(stateResult, signalLab)      -> {state, message?, verdict, summary, comparison, walk, odds, resample, resampleNote, bias, trials, notServed}
+//   validation(stateResult, signalLab)      -> {state, message?, verdict, summary, comparison, walk, odds, resample, resampleNote, fan, bias, trials, notServed}
+//   (fan: {months, series, last, drops} for components/fan-chart.js, from monte_carlo.fan and drawdown_hist as sent, or null when the six lists do not fit together)
 // stateResult is a Loader result ({ok, data} or {ok: false, ...}) holding the shared state read; `now` is the page's clock in ms.
 // Units (engine facts 14 and 15): total_return, cagr, max_drawdown, volatility, return, fund_return, probability, loss_probability, the monte-carlo ranges and
 // `actual_drawdown` are FRACTIONS (0.25 is 25 percent); every curve value, `capital` and `costs_paid` is in RUPEES (the curves start at `capital`; they are drawn as
@@ -103,7 +104,7 @@
     bias.push({label: "Index changes in the window", value: changes ? F.number(changes.length) : NA});
     var out = {state: "ready", bias: bias, notServed: NOT_SERVED, job: SM.jobLine(raw, "factor_backtest", f.at, now)};   // the same line the portfolio backtest above shows: the checks belong to that run
     if (!v) {
-      return Object.assign(out, {verdict: SM.research(null, "validation"), summary: NO_RUN, comparison: NA, walk: null, odds: NA, resample: null, resampleNote: NA, trials: trials(null, signalLab)});
+      return Object.assign(out, {verdict: SM.research(null, "validation"), summary: NO_RUN, comparison: NA, walk: null, odds: NA, resample: null, resampleNote: NA, fan: null, trials: trials(null, signalLab)});
     }
     var verdict = SM.research(v.verdict, "validation"), cmpo = isObj(v.comparison) ? v.comparison : {};
     var comparison = text(cmpo.symbol) ? "Compared with " + cmpo.symbol + (text(cmpo.kind) ? " (" + cmpo.kind + (text(cmpo.note) ? ": " + cmpo.note : "") + ")" : "") : "No comparison curve was available" + (text(cmpo.note) ? " (" + cmpo.note + ")" : "");
@@ -126,7 +127,23 @@
       resample = [{label: "Resamples", value: count(mc.paths)}, {label: "Block of months", value: count(mc.block)}, {label: "Worst fall in 90% of resamples", value: range(dd.p5, dd.p95, false)},
         {label: "Final return in 90% of resamples", value: range(fr.p5, fr.p95, true)}, {label: "Ended in a loss", value: F.pct(mc.loss_probability)}, {label: "This order's worst fall", value: F.pct(mc.actual_drawdown)}];
     }
-    return Object.assign(out, {verdict: verdict, summary: text(v.summary) || NA, comparison: comparison, walk: walk, odds: odds, resample: resample, resampleNote: resample ? "" : TOO_FEW, trials: trials(v, signalLab)});
+    return Object.assign(out, {verdict: verdict, summary: text(v.summary) || NA, comparison: comparison, walk: walk, odds: odds, resample: resample, resampleNote: resample ? "" : TOO_FEW, fan: fanOf(mc), trials: trials(v, signalLab)});
+  }
+
+  // The fan is drawn only when its six lists are all numbers, of one length, and start together. Otherwise there is none and the ranges say it alone.
+  var FAN = ["p5", "p25", "p50", "p75", "p95", "actual"];
+  var LAST = [["p95", "90% of resamples, top"], ["p75", "Half of resamples, top"], ["p50", "Middle of the resamples"], ["p25", "Half of resamples, bottom"], ["p5", "90% of resamples, bottom"], ["actual", "This backtest"]];
+  function fanOf(mc) {
+    var f = mc && isObj(mc.fan) ? mc.fan : null, n = f && Array.isArray(f.p50) ? f.p50.length : 0;
+    if (n < 2 || !FAN.every(function (k) { return Array.isArray(f[k]) && f[k].length === n && f[k].every(isNum) && f[k][0] === f.p50[0]; })) return null;
+    var series = {}; FAN.forEach(function (k) { series[k] = f[k].slice(); });
+    return {months: n - 1, series: series, last: LAST.map(function (l) { return {label: l[1], value: F.number(f[l[0]][n - 1])}; }), drops: dropsOf(mc)};
+  }
+  // `at` is the backtest's own worst fall in whole-percent units, for where the line is drawn; `own` is what is printed
+  function dropsOf(mc) {
+    var h = mc.drawdown_hist;
+    if (!Array.isArray(h) || !h.length || !h.every(function (c) { return isNum(c) && c >= 0 && Math.floor(c) === c; }) || !h.some(function (c) { return c > 0; })) return null;
+    return {counts: h.slice(), own: F.pct(mc.actual_drawdown), at: isNum(mc.actual_drawdown) ? Math.abs(mc.actual_drawdown) * 100 : -1};
   }
 
   function trials(v, signalLab) {

@@ -95,6 +95,7 @@ def test_each_kind_writes_one_request_with_the_device_name(act, tmp_path):
     ("lookup", {"symbol": "M&M.NS"}, {"symbol": "M&M.NS"}),
     ("lookup", {"screen": "NIFTY50"}, {"screen": "NIFTY50"}),   # one fixed screener universe instead of one share
     ("lookup", {"screen": "HOLDINGS"}, {"screen": "HOLDINGS"}),
+    ("lookup", {"screen": "SP500_US"}, {"screen": "SP500_US"}),
 ])
 def test_every_kind_accepts_its_own_fields(act, kind, body, args):
     status, resp, _ = act.post(f"/v1/{kind}", body, act.secret)
