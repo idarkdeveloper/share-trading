@@ -20,7 +20,7 @@ import io
 import json
 import re
 import zipfile
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -269,8 +269,62 @@ def load(state_dir: Path) -> dict[str, Any]:
         return {}
 
 
+def _covers(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    return a["from"] <= b["from"] and a["to"] >= b["to"]
+
+
+def add_pnl(parts: list[dict[str, Any]], new: dict[str, Any]) -> list[dict[str, Any]]:
+    """The P&L reports to keep once ``new`` is imported, oldest first. A report whose period lies inside another's is dropped for
+    the wider one (a new download of the same period replaces the old). Two that only partly overlap are refused: a report
+    gives its charges as one sum for its whole period, so the days they share could not be counted once."""
+    if not parts:
+        return [new]
+    if not all(p.get("from") and p.get("to") for p in [*parts, new]):
+        raise ReportError("this report does not say which dates it covers, so it cannot be combined with the one already imported")
+    kept = []
+    for p in parts:
+        if _covers(new, p):
+            continue
+        if _covers(p, new):
+            raise ReportError(f"the report already imported for {p['from']} to {p['to']} covers these dates")
+        if new["from"] <= p["to"] and p["from"] <= new["to"]:
+            raise ReportError(f"its dates ({new['from']} to {new['to']}) partly overlap the report already imported ({p['from']} to "
+                              f"{p['to']}). Download one that starts after {p['to']}, ends before {p['from']}, or covers both")
+        kept.append(p)
+    return sorted([*kept, new], key=lambda p: p["from"])
+
+
+def combine_pnl(parts: list[dict[str, Any]]) -> dict[str, Any]:
+    """One report from several that do not overlap. Every sale and every charge is in exactly one of them, so those add up. The
+    shares still held come from the latest only: an earlier report's were sold since, or are in the latest too."""
+    if len(parts) == 1:
+        return dict(parts[0])
+    last = parts[-1]
+    realised = [lot for p in parts for lot in p.get("realised") or []]
+    charges: dict[str, float] = {}
+    for p in parts:
+        for name, amount in (p.get("charges") or {}).items():
+            charges[name] = round(charges.get(name, 0.0) + amount, 2)
+    gaps = []
+    for a, b in zip(parts, parts[1:], strict=False):
+        first, end = date.fromisoformat(a["to"]) + timedelta(days=1), date.fromisoformat(b["from"]) - timedelta(days=1)
+        if first <= end:
+            gaps.append({"from": first.isoformat(), "to": end.isoformat()})
+    return {"from": parts[0]["from"], "to": last["to"], "realised_pnl": round(sum(float(lot["pnl"]) for lot in realised), 2),
+            "unrealised_pnl": last.get("unrealised_pnl"), "charges": charges,
+            "charges_total": round(sum(float(p.get("charges_total") or 0.0) for p in parts), 2),
+            "realised": realised, "unrealised": last.get("unrealised") or [], "gaps": gaps}
+
+
 def save(state_dir: Path, kind: str, parsed: dict[str, Any]) -> None:
+    """Keeps a parsed report. ``pnl`` is always the combination of every P&L report imported, which are kept in ``pnl_parts``."""
     from .state import atomic_write
     data = load(state_dir)
-    data[kind] = {**parsed, "imported_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    stamped = {**parsed, "imported_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    if kind == "pnl":
+        parts = data.get("pnl_parts") or ([data["pnl"]] if data.get("pnl") else [])   # a file from before there could be several
+        parts = add_pnl(parts, stamped)
+        data["pnl_parts"] = parts
+        stamped = {**combine_pnl(parts), "imported_at": stamped["imported_at"]}
+    data[kind] = stamped
     atomic_write(path_for(state_dir), json.dumps(data))

@@ -79,7 +79,19 @@ def pnl_summary(pnl: dict[str, Any]) -> dict[str, Any]:
             "charges": [{"name": k, "amount": v} for k, v in charges],
             "split": [{"name": k, "pnl": round(v["pnl"], 2), "lots": int(v["lots"])} for k, v in split.items()],
             "held_lots": len(unrealised), "held_cost": round(sum(float(l["buy_value"]) for l in unrealised), 2),
-            "held_value": round(sum(float(l["end_value"]) for l in unrealised), 2), "imported_at": pnl.get("imported_at")}
+            "held_value": round(sum(float(l["end_value"]) for l in unrealised), 2), "imported_at": pnl.get("imported_at"),
+            "first_buy": _first_buy(pnl), "gaps": pnl.get("gaps") or [], "sales_missing_before": _sales_missing_before(pnl)}
+
+
+def _first_buy(pnl: dict[str, Any]) -> str | None:
+    return min((lot["buy_date"] for lot in [*(pnl.get("realised") or []), *(pnl.get("unrealised") or [])]), default=None)
+
+
+def _sales_missing_before(pnl: dict[str, Any]) -> str | None:
+    """The day the reports start when shares were already being bought before it, else None. A report lists only the sales of its
+    own period, so what was sold before that day (at a profit or a loss) is in none of the figures."""
+    first = _first_buy(pnl)
+    return pnl["from"] if first and pnl.get("from") and first < pnl["from"] else None
 
 
 # --------------------------------------------------------------------------- #
