@@ -23,6 +23,7 @@ import 'practice/practice_screen.dart';
 import 'search/dictation.dart';
 import 'search/search_screen.dart';
 import 'shell/app_shell.dart';
+import 'shell/shell_nav.dart';
 import 'stock/stock_screen.dart';
 import 'stop/stop_sheet.dart';
 import 'theme/glass.dart';
@@ -195,6 +196,7 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
       _code = null;
       _codeWaiting = false;
       _demo = false;
+      _tab = tabHome; // Unpair is on More: the next pairing opens on Home
     });
   }
 
@@ -205,6 +207,7 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
       child: AppShell(
         key: _shellKey,
         initialIndex: _tab,
+        onTab: (i) => setState(() => _tab = i),
         onPairAgain: _unpair,
         onSearch: _openSearch,
         pages: [
