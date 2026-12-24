@@ -155,7 +155,9 @@ class _AssistantMicState extends State<AssistantMic>
     // found before the wait: the page may have changed by the time the answer comes
     final go = ShellNavScope.maybeOf(context)?.select;
     final actions = ServicesScope.of(context).actions;
+    await _ears.stop(); // typed while it was listening: the microphone goes off
     await _voice.stop();
+    if (!mounted || turn != _turn) return;
     setState(() {
       _heard = q.length > 300 ? q.substring(0, 300) : q;
       _answer = _forClaude = null;

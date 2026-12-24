@@ -12,13 +12,18 @@ abstract class Dictation {
 
 class PhoneDictation extends Dictation {
   final SpeechToText _s = SpeechToText();
+  int _stops = 0; // counts every stop, so a listen asked for before one never opens the microphone after it
 
   @override
-  Future<void> stop() => _s.stop();
+  Future<void> stop() {
+    _stops++;
+    return _s.stop();
+  }
 
   @override
   Future<String?> listen() async {
-    if (!await _s.initialize()) return null;
+    final asked = _stops;
+    if (!await _s.initialize() || asked != _stops) return null;
     final done = Completer<String?>();
     await _s.listen(
       listenOptions: SpeechListenOptions(
@@ -31,6 +36,10 @@ class PhoneDictation extends Dictation {
         }
       },
     );
+    if (asked != _stops) {
+      await _s.stop(); // stopped while the microphone was opening
+      return null;
+    }
     return done.future.timeout(
       const Duration(seconds: 15),
       onTimeout: () => null,

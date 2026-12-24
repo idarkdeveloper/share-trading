@@ -148,3 +148,28 @@ def test_the_days_asked_for_leave_today_out_until_its_file_is_published():
     assert outlook.wanted_days(datetime(2026, 12, 23, 19, 0, tzinfo=IST))[-1] == "2026-12-22"
     days = outlook.wanted_days(datetime(2026, 12, 23, 19, 30, tzinfo=IST))
     assert days[-1] == "2026-12-23" and len(days) == 432 and days == sorted(days) and "2026-12-20" not in days
+
+
+def test_a_failed_outlook_is_asked_for_again_in_an_hour_not_on_every_pass(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+
+    from trading_agent import app_views, outlook
+    from trading_agent.timezones import IST
+    tries = []
+    monkeypatch.setattr(outlook, "build", lambda *a, **k: tries.append(1) or (_ for _ in ()).throw(ConnectionError("down")))
+    settings = SimpleNamespace(state_dir=tmp_path, app_outlook=True)
+    now = [datetime(2026, 12, 23, 20, 0, tzinfo=IST)]
+    v = app_views.Views(settings, SimpleNamespace(names=None, _held_symbols=lambda: set()), clock=lambda: now[0])
+    v._spawn = lambda fn: fn()
+    read = lambda: __import__("json").loads((tmp_path / "app" / "outlook.json").read_text())   # noqa: E731
+    for minute in range(0, 59, 5):
+        now[0] = datetime(2026, 12, 23, 20, minute, tzinfo=IST)
+        v.write_outlook()
+    assert len(tries) == 1 and read()["pending"] is True
+    now[0] += timedelta(minutes=10)
+    v.write_outlook()
+    assert len(tries) == 2
+    settings.app_outlook = False
+    v.write_outlook()
+    assert read()["off"] is True and len(tries) == 2

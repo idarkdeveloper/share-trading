@@ -11,8 +11,11 @@ import 'helpers.dart';
 class _Ears extends Dictation {
   _Ears(this.words);
   final String? words;
+  static int stops = 0;
   @override
   Future<String?> listen() async => words;
+  @override
+  Future<void> stop() async => stops++;
 }
 
 class _Voice extends Speaker {
@@ -118,9 +121,14 @@ void main() {
         'tab': null,
         'symbol': 'TATAMOTORS',
       };
+      final before = _Ears.stops;
       await t.enterText(find.byType(TextField), 'tata motors');
       await t.testTextInput.receiveAction(TextInputAction.send);
       await _wait(t);
+      expect(
+        _Ears.stops,
+        greaterThan(before),
+      ); // typing turns the microphone off
       expect(r.opened, ['TATAMOTORS']);
       expect(r.voice.said.last, 'Opening Tata Motors.');
 

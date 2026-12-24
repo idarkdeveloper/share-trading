@@ -163,6 +163,7 @@ NEWS_TTL_S = 1800        # holdings news: each read asks every holding's feed, s
 MAX_SCREEN_ROWS = 600
 MAX_ALL_ROWS = 4000      # the "ALL" list: every share in NSE's daily file (about 2,200)
 ODD_JUMP = 0.35          # a close this far from the day before is a split or bonus the file does not adjust for
+OUTLOOK_EVERY_S = 3600   # how often NSE is asked for a newer daily file, and after a failed try
 MAX_REPLAYS = 12
 RACE_POINTS = 120        # points of a replay's value curve kept for the phone
 SLOW_TTL_S = 1800        # the sector split and the index closes are read at most this often
@@ -674,7 +675,8 @@ class Views:
         self._put(app_feed.DAYS_FILE, {"as_of": self._as_of(now), "days": read_days(self.settings.state_dir)})
 
     def write_outlook(self, now: datetime | None = None) -> None:
-        """The 3-month outlook lists (``outlook``), worked out once a day behind the pass. Off without APP_OUTLOOK."""
+        """The 3-month outlook lists (``outlook``), worked out once a day behind the pass. Off without APP_OUTLOOK. NSE is
+        asked at most once an hour, after a failure too."""
         if not getattr(self.settings, "app_outlook", False):
             self._put(app_feed.OUTLOOK_FILE, {"as_of": self._as_of(now), "off": True})
             return
@@ -682,9 +684,16 @@ class Views:
         when = now or self.clock()
         with self._lock:
             hit = self._memo.get("outlook")
-        got = self._cached("outlook", 3600, now, lambda: outlook.build(Path(self.settings.state_dir), when, last=hit[1] if hit else None),
-                           background=True)
-        if not isinstance(got, dict):
+
+        def read() -> dict[str, Any]:
+            last = hit[1] if hit and isinstance(hit[1], dict) and hit[1].get("groups") else None
+            try:
+                return outlook.build(Path(self.settings.state_dir), when, last=last)
+            except _FAILURES as e:   # kept as the answer, so NSE is asked again in an hour and not on every pass
+                log.warning("outlook for the phone unavailable (%s)", type(e).__name__)
+                return last or {"failed": type(e).__name__}
+        got = self._cached("outlook", OUTLOOK_EVERY_S, now, read, background=True)
+        if not isinstance(got, dict) or not got.get("groups"):
             self._put(app_feed.OUTLOOK_FILE, {"as_of": self._as_of(now), "pending": True})
             return
         held = self.app._held_symbols()

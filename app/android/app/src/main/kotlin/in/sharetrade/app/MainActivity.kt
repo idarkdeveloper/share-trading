@@ -21,6 +21,8 @@ class MainActivity : FlutterFragmentActivity() {
     private var waiting: MethodChannel.Result? = null
     private var tts: TextToSpeech? = null
     private var voice: MethodChannel? = null
+    private var shown = false      // the app is on the screen
+    private var stops = 0          // counts every stop, so a reading asked for before one never starts after it
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,17 +47,19 @@ class MainActivity : FlutterFragmentActivity() {
         voice = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nafaniti/voice").also { ch ->
             ch.setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "speak" -> withTts(result) { t ->
-                        // only a voice that works on the phone itself: a network voice would send your figures away
-                        if (!useVoice(t)) {
+                    "speak" -> { val asked = stops; withTts(result) { t ->
+                        // The engine can take a moment to start: by then the app may be off the screen or the reading
+                        // stopped. And only a voice that works on the phone itself: a network voice would send your
+                        // figures away.
+                        if (asked != stops || !shown || !useVoice(t)) {
                             result.success(false)
                         } else {
                             // the engine's limit is 4000 characters
                             t.speak((call.arguments as String).take(3900), TextToSpeech.QUEUE_FLUSH, null, "answer")
                             result.success(true)
                         }
-                    }
-                    "stop" -> { tts?.stop(); result.success(null) }
+                    } }
+                    "stop" -> { stops++; tts?.stop(); result.success(null) }
                     "voices" -> withTts(result) { t ->
                         result.success(mapOf(
                             "chosen" to voicePrefs().getString("id", null),
@@ -129,8 +133,15 @@ class MainActivity : FlutterFragmentActivity() {
 
     // nothing is read aloud once the app is not on the screen
     override fun onStop() {
+        shown = false
+        stops++
         tts?.stop()
         super.onStop()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        shown = true
     }
 
     override fun onDestroy() {
