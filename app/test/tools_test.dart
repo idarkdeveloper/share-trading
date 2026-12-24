@@ -1,8 +1,12 @@
 import 'package:app/ask/ask_claude.dart';
+import 'package:app/data/connection_store.dart';
 import 'package:app/data/services.dart';
+import 'package:app/more/unpair.dart';
 import 'package:app/practice/practice_order.dart';
 import 'package:app/research/research_screen.dart';
 import 'package:app/screener/screener_screen.dart';
+import 'package:app/shell/app_shell.dart';
+import 'package:app/shell/shell_nav.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -33,6 +37,52 @@ Future<FakeServer> _open(
   await t.pumpAndSettle();
   return server;
 }
+
+/// The real shell with [page] on the Activity tab, so that switching tab closes it as it does in the app.
+Future<(FakeServer, AppServices)> _shell(WidgetTester t, Widget page) async {
+  final server = FakeServer(standardRoutes());
+  final sv = server.services();
+  setScreen(t, const Size(390, 1400));
+  await t.pumpWidget(
+    wrap(
+      ServicesScope(
+        services: sv,
+        child: AppShell(
+          pages: [
+            for (var i = 0; i < 5; i++)
+              i == tabActivity
+                  ? SingleChildScrollView(child: page)
+                  : Text('page $i'),
+          ],
+          onPairAgain: () {},
+        ),
+      ),
+      overlay: true,
+      size: const Size(390, 1400),
+    ),
+  );
+  await t.pumpAndSettle();
+  await _tab(t, 'Activity');
+  return (server, sv);
+}
+
+Future<void> _tab(WidgetTester t, String name) async {
+  await t.tap(find.bySemanticsLabel(RegExp('^$name')).last);
+  await _wait(t);
+}
+
+/// Not pumpAndSettle: the bar that says a request is waiting never settles.
+Future<void> _wait(WidgetTester t) async {
+  for (var i = 0; i < 8; i++) {
+    await t.pump(const Duration(milliseconds: 50));
+  }
+}
+
+bool _enabled(WidgetTester t, String label) =>
+    t
+        .widget<FilledButton>(find.widgetWithText(FilledButton, label))
+        .onPressed !=
+    null;
 
 const _old = (404, {'error': 'not found'});
 
@@ -121,6 +171,80 @@ void main() {
       find.textContaining('sample-model, cost \$0.012, 19 questions left'),
       findsOneWidget,
     );
+  });
+
+  testWidgets(
+    'an answer that comes while another tab is open is there on return',
+    (t) async {
+      final (server, _) = await _shell(t, const AskClaudeCard());
+      server.silentKinds.add('ask');
+      await t.enterText(find.byType(TextField), 'Why did it fall?');
+      await t.tap(find.text('Ask'));
+      await _wait(t);
+      await _tab(t, 'Home');
+      expect(find.byType(AskClaudeCard), findsNothing);
+      // back too early: still waiting, and it cannot be sent again
+      await _tab(t, 'Activity');
+      expect(_enabled(t, 'Claude is reading…'), isFalse);
+      await _tab(t, 'Home');
+      server.results['ask'] = {'ok': true, 'answer': 'Two sides.'};
+      server.silentKinds.clear();
+      await _wait(t);
+      await _tab(t, 'Activity');
+      expect(find.text('Two sides.'), findsOneWidget);
+      expect(find.text('Why did it fall?'), findsOneWidget);
+      expect(_enabled(t, 'Ask'), isTrue);
+      expect(server.posts, hasLength(1));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'a practice order filled while another tab is open is reported on return',
+    (t) async {
+      final (server, _) = await _shell(t, const PracticeOrderCard());
+      server.silentKinds.add('practice');
+      await t.enterText(find.byType(TextField).at(0), 'SAMPLEA');
+      await t.enterText(find.byType(TextField).at(1), '3');
+      await t.tap(find.text('Practice buy'));
+      await _wait(t);
+      await _tab(t, 'Home');
+      expect(find.byType(PracticeOrderCard), findsNothing);
+      await _tab(t, 'Activity');
+      expect(_enabled(t, 'Sending…'), isFalse);
+      await _tab(t, 'Home');
+      final reads = server.hits['/v1/practice'] ?? 0;
+      server.results['practice'] = {'ok': true, 'qty': 3, 'price': 100.0};
+      server.silentKinds.clear();
+      await _wait(t);
+      expect(server.hits['/v1/practice'] ?? 0, greaterThan(reads));
+      await _tab(t, 'Activity');
+      expect(
+        find.textContaining('Bought 3 SAMPLEA at ₹100 with practice money'),
+        findsOneWidget,
+      );
+      expect(_enabled(t, 'Practice buy'), isTrue);
+      expect(server.posts, hasLength(1));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('unpairing drops an answer, also one still on its way', (
+    t,
+  ) async {
+    final (server, sv) = await _shell(t, const AskClaudeCard());
+    server.silentKinds.add('ask');
+    await t.enterText(find.byType(TextField), 'Why did it fall?');
+    await t.tap(find.text('Ask'));
+    await _wait(t);
+    await unpairThisPhone(sv, ConnectionStore());
+    server.results['ask'] = {'ok': true, 'answer': 'Two sides.'};
+    server.silentKinds.clear();
+    await _wait(t);
+    expect(sv.job('ask ').result, isNull);
+    expect(sv.job('ask ').sent, isNull);
+    expect(find.text('Two sides.'), findsNothing);
+    await t.pumpWidget(const SizedBox());
   });
 
   testWidgets('an older server is named as the reason, on all three', (
@@ -229,11 +353,12 @@ void main() {
           },
         ),
     );
+    final sv = server.services();
     setScreen(t, const Size(390, 1400));
     await t.pumpWidget(
       wrap(
         ServicesScope(
-          services: server.services(),
+          services: sv,
           child: ScreenerScreen(onOpenStock: (_) {}),
         ),
         overlay: true,
@@ -253,6 +378,13 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('BIGCO'), findsOneWidget);
     expect(find.text('TINYCO'), findsNothing);
+    // the next answer has no sizes: the menu goes, and the size picked before must not empty the list
+    final body = server.routes['/v1/screener']!.$2 as Map;
+    ((body['rows'] as List).first as Map).remove('cap');
+    await sv.screen('ALL').refresh();
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Company size'), findsNothing);
+    expect(find.text('TINYCO'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 }

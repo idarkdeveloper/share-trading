@@ -7,6 +7,7 @@ import '../home/holdings_math.dart' show HoldingSort;
 import '../more/settings.dart';
 import '../stop/stop_controller.dart';
 import 'action_client.dart';
+import 'action_job.dart';
 import '../more/app_update.dart';
 import '../more/watchlist.dart';
 import 'cache.dart';
@@ -112,6 +113,17 @@ class AppServices {
     universe,
     () => _store('/v1/screener', query: {'universe': universe}),
   );
+
+  final Map<String, ActionJob> _jobs = {};
+
+  /// The request a card is waiting for or last had answered, kept while its page is closed.
+  ActionJob job(String name) => _jobs.putIfAbsent(name, ActionJob.new);
+
+  void clearJobs() {
+    for (final j in _jobs.values) {
+      j.clear();
+    }
+  }
 
   ViewStore stock(String symbol) => _stocks.putIfAbsent(
     symbol,

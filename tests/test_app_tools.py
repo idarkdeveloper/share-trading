@@ -122,6 +122,34 @@ def test_ask_claude_refusals_failures_and_the_daily_limit(tools, caplog):
     assert tools.run("ask", {"question": "q", "symbol": None})["refused"] == app_tools.ASK_LIMIT and len(c.sent) == n
 
 
+def test_the_reply_to_a_sell_is_about_that_sell_not_the_newest_order(tools, monkeypatch):
+    tools.run("practice", buy(qty=5))
+    broker = tools.app.demo.practice_broker
+    real = broker.orders
+    monkeypatch.setattr(type(broker), "orders", lambda self: [*real(), {"symbol": "OTHER", "side": "buy", "qty": 99,
+                                                                      "filled_avg_price": 1.0, "fees": 0, "status": "filled"}])
+    r = tools.run("practice", {**buy(qty=2), "side": "sell"})
+    assert r["ok"] is True and (r["qty"], r["price"], r["symbol"]) == (2, 100.0, "SAMPLEA")
+
+
+def test_the_daily_limit_survives_a_restart_and_a_damaged_file_does_not_stop_it(india):
+    q, t = {"question": "private words", "symbol": None}, [1_800_000_000.0]
+
+    def tools():
+        return app_tools.Tools(india, None, client=FakeClaude(), clock=lambda: t[0])
+    one = tools()
+    for _ in range(app_tools.ASKS_PER_DAY):
+        assert one.run("ask", q)["ok"]
+    path = india.state_dir / "app_asks.json"
+    assert "private words" not in path.read_text()
+    assert tools().run("ask", q)["refused"] == app_tools.ASK_LIMIT
+    t[0] += 86400
+    assert tools().run("ask", q)["left_today"] == app_tools.ASKS_PER_DAY - 1
+    for bad in ("{not json", "5", '[NaN, "x", null, 9e99]', "\xff"):
+        path.write_bytes(bad.encode("latin-1"))
+        assert tools().run("ask", q)["left_today"] == app_tools.ASKS_PER_DAY - 1, bad
+
+
 def test_research_size_and_costs(tools):
     r = tools.run("research", {"tool": "size", "symbol": "SAMPLEA", "amount": 100000, "risk": 1})
     assert r["ok"] and r["qty"] >= 1 and r["price"] == 100.0 and r["stop"] < 100 and r["charges"] > 0
@@ -245,7 +273,7 @@ def test_every_nse_share_comes_from_the_daily_files(settings):
             book["NEWCO"] = [5, 5, 5, 5, 10]
         (folder / f"2026-11-{i:02d}.json").write_text(json.dumps(book))
     app = SimpleNamespace(names=SimpleNamespace(_nse_names=lambda: {"TINY": "Tiny Ltd"}), _held_symbols=lambda: {"TINY"},
-                          _cap_classes=lambda: {"TINY": "small"})
+                          _cap_classes=lambda: {"TINY": "small", "BIG": "large", "MIDDLE": "mid"})
     doc = app_views.Views(settings, app, clock=lambda: NOW).write_screen("ALL")
     rows = {r["symbol"]: r for r in doc["rows"]}
     assert set(rows) == {"TINY", "SPLIT", "NEWCO"} and doc["prices_as_of"] == "2026-11-23" and doc["pending"] == 0
@@ -253,6 +281,31 @@ def test_every_nse_share_comes_from_the_daily_files(settings):
     assert t["name"] == "Tiny Ltd" and t["price"] == 33 and t["held"] is True and t["cap"] == "small" and t["turnover_cr"] == 3.3
     assert t["chg_1d"] == pytest.approx(3.12, abs=0.01) and t["ret_1m"] == pytest.approx((33 / 12 - 1) * 100, abs=0.01)
     assert "chg_1d" not in rows["SPLIT"] and "chg_1d" not in rows["NEWCO"]   # a split is not a 90% fall
+
+
+def test_no_size_is_sent_when_one_size_list_cannot_be_read(settings, monkeypatch):
+    from trading_agent import screen
+    from trading_agent.ui import App
+    folder = settings.state_dir / "cache" / "nse_bhav"
+    folder.mkdir(parents=True)
+    (folder / "2026-11-02.json").write_text(json.dumps({s: [1, 1, 1, 10, 5] for s in ("BIG", "MIDDLE", "TINY", "NONE")}))
+    members, down = {"NIFTY100": "BIG", "NIFTYMIDCAP150": "MIDDLE", "NIFTYSMALLCAP250": "TINY"}, {"NIFTYMIDCAP150"}
+
+    def load(name):
+        if name in down:
+            raise OSError("no answer")
+        return [{"symbol": members[name]}]
+    monkeypatch.setattr(screen, "load_universe", load)
+    real = App(settings, dotenv=None)
+    app = SimpleNamespace(names=None, _held_symbols=set, _cap_classes=real._cap_classes,
+                          screener_data=lambda u: {"rows": [{"symbol": "BIG"}, {"symbol": "MIDDLE"}], "total": 2})
+    views = app_views.Views(settings, app, clock=lambda: NOW)
+    for universe in ("ALL", "NIFTY500"):
+        rows = views.write_screen(universe)["rows"]
+        assert rows and all("cap" not in r for r in rows), universe
+    down.clear()
+    assert {r["symbol"]: r.get("cap") for r in views.write_screen("ALL")["rows"]} == {
+        "BIG": "large", "MIDDLE": "mid", "TINY": "small", "NONE": None}
 
 
 def test_with_no_daily_file_the_list_says_so(settings):

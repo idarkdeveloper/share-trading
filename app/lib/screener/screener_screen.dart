@@ -276,15 +276,15 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
     builder: (context, _) {
       final s = _store.state;
       final all = rowsAt(s.data, 'rows');
+      // an older server does not say, and then no size may be offered, nor one picked before still apply
+      final sized = all.any((r) => strAt(r, 'cap') != null);
       final rows = screenRows(
         all,
         sort: _sort,
         filters: _filters,
         query: _query,
-        size: _size,
+        size: sized ? _size : null,
       );
-      // an older server does not say, and then no size may be offered
-      final sized = all.any((r) => strAt(r, 'cap') != null);
       final pending = (numAt(s.data, 'pending') ?? 0).toInt();
       final market = ForeignMarket.of(s.data);
       final pricesFrom = dayWords(strAt(s.data, 'prices_as_of'), _sv!.now());

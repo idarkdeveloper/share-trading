@@ -42,8 +42,20 @@ class Tools:
                  clock: Callable[[], float] = time.time):
         self.settings, self.views, self._app, self._client, self._clock = settings, views, app, client, clock
         self._lock = threading.Lock()
-        # shortcut: the count is in memory, so a restart starts the day again; save it if the bridge ever restarts often
-        self._asked: deque[float] = deque()
+        self._asks_path = Path(settings.state_dir) / "app_asks.json"   # when each question was asked, never the question
+        self._asked: deque[float] = deque(self._saved_asks())
+
+    def _saved_asks(self) -> list[float]:
+        """The saved times, so a restart does not start the day's limit again. A file that cannot be read counts as none."""
+        try:
+            saved = json.loads(self._asks_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError, RecursionError) as e:
+            log.warning("question times not read (%s)", type(e).__name__)
+            return []
+        now = self._clock()
+        return sorted(float(t) for t in saved if isinstance(t, (int, float)) and 0 < t <= now) if isinstance(saved, list) else []
 
     @property
     def app(self) -> Any:
@@ -74,8 +86,7 @@ class Tools:
         killswitch.refuse(self.settings.state_dir, f"place a practice {side}")
         demo = self.app.demo
         if side == "sell":
-            demo.practice_sell(symbol, qty)
-            order = demo.practice_broker.orders()[-1]
+            order = demo.practice_sell(symbol, qty)["order"]
         else:
             order = demo.paper_order(symbol, "buy", qty=qty, override_filters=args["anyway"])
         try:
@@ -97,6 +108,10 @@ class Tools:
             if len(self._asked) >= ASKS_PER_DAY:
                 return _refuse(ASK_LIMIT)
             self._asked.append(now)
+            try:   # before the question goes out: it is paid for even if the bridge stops while it waits
+                app_feed._write_private(self._asks_path, list(self._asked), indent=None)
+            except OSError as e:
+                log.warning("question times not saved (%s)", type(e).__name__)
         from .agent import Usage, make_client
         data = self._data(args.get("symbol"))
         prompt = f"DATA (JSON):\n{json.dumps(data, ensure_ascii=False, default=str)}\n\nQUESTION:\n{args['question']}"

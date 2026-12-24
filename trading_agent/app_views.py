@@ -884,7 +884,7 @@ class Views:
     # -- the screener, one universe at a time, only when the phone asks ---------------------------------------------
     SCREEN_FIELDS = ("symbol", "name", "industry", "price", "chg_1d", "ret_1w", "ret_1m", "ret_6m", "ret_1y", "market_cap_cr",
                      "pe", "div_yield", "pct_from_high", "above_200", "rsi", "rel_volume", "mom_score", "mom_eligible",
-                     "held", "deal", "cap", "turnover_cr")
+                     "held", "deal", "turnover_cr")
 
     def _all_shares(self) -> dict[str, Any]:
         """Every NSE share, from the exchange's own daily files the breadth job keeps: the last close, the change over a day,
@@ -933,7 +933,9 @@ class Views:
             caps = {} if isinstance(got.get("market"), dict) else self.app._cap_classes()
         except _FAILURES:
             caps = {}
-        rows = [{k: r.get(k) for k in self.SCREEN_FIELDS} | {"cap": caps.get(r.get("symbol"))}
+        # a size list that could not be read would make its shares look "outside the top 500": then no size is sent at all
+        sized = {"large", "mid", "small"} <= set(caps.values())
+        rows = [{k: r.get(k) for k in self.SCREEN_FIELDS} | ({"cap": caps.get(r.get("symbol"))} if sized else {})
                 for r in (got.get("rows") or [])[:MAX_ALL_ROWS if everything else MAX_SCREEN_ROWS] if isinstance(r, dict)]
         if everything:   # most columns are not in the daily file: leave them out rather than send 2,000 rows of nulls
             rows = [{k: v for k, v in r.items() if v is not None} for r in rows]

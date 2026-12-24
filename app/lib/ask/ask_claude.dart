@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/action_client.dart';
+import '../data/action_job.dart';
 import '../data/json_read.dart';
 import '../data/services.dart';
 import '../shell/app_shell.dart';
@@ -43,9 +44,21 @@ class AskClaudeCard extends StatefulWidget {
 
 class _AskClaudeCardState extends State<AskClaudeCard> {
   final _text = TextEditingController();
-  var _asking = false;
-  String? _problem, _question;
-  Json? _answer;
+  String? _problem;
+  ActionJob? _job;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_job != null) return;
+    // kept by the services: a question is paid for, so its answer waits while another page is open
+    final job = _job = ServicesScope.of(context)
+        .job('ask ${widget.symbol ?? ''}');
+    // back on the page with no answer: the question is there to send again
+    if (job.waiting || (job.result != null && _answerOf(job) == null)) {
+      _text.text = job.sent?['question'] as String? ?? '';
+    }
+  }
 
   @override
   void dispose() {
@@ -53,38 +66,44 @@ class _AskClaudeCardState extends State<AskClaudeCard> {
     super.dispose();
   }
 
+  Json? _answerOf(ActionJob job) => switch (job.result) {
+    Done(:final body) when strAt(body, 'answer') != null => body,
+    _ => null,
+  };
+
   Future<void> _ask(String raw) async {
+    final job = _job!;
     // the server takes one line of text
     final q = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (q.isEmpty) {
+      job.forget();
       setState(() => _problem = 'Type a question first.');
       return;
     }
     FocusScope.of(context).unfocus();
-    setState(() {
-      _asking = true;
-      _question = q;
-      _problem = _answer = null;
-    });
-    final r = await ServicesScope.of(context).actions.send('ask', {
+    setState(() => _problem = null);
+    await job.send(ServicesScope.of(context).actions, 'ask', {
       'question': q,
       'symbol': widget.symbol,
     }, waitFor: const Duration(seconds: 120));
-    if (!mounted) return;
-    setState(() {
-      _asking = false;
-      if (r is Done && strAt(r.body, 'answer') != null) {
-        _answer = r.body;
-        _text.clear();
-      } else {
-        _problem = r is Done ? 'No answer came back.' : problemWords(r);
-      }
-    });
+    if (mounted && _answerOf(job) != null) _text.clear();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final a = _answer;
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _job!,
+    builder: (context, _) => _card(_job!),
+  );
+
+  Widget _card(ActionJob job) {
+    final a = _answerOf(job), r = job.result, asking = job.waiting;
+    final problem =
+        _problem ??
+        (r == null || a != null
+            ? null
+            : r is Done
+            ? 'No answer came back.'
+            : problemWords(r));
     final cost = numAt(a, 'cost_usd'), left = numAt(a, 'left_today');
     return Glass(
       child: Column(
@@ -108,12 +127,12 @@ class _AskClaudeCardState extends State<AskClaudeCard> {
           ),
           const SizedBox(height: 12),
           FilledButton(
-            onPressed: _asking ? null : () => _ask(_text.text),
-            child: Text(_asking ? 'Claude is reading…' : 'Ask'),
+            onPressed: asking ? null : () => _ask(_text.text),
+            child: Text(asking ? 'Claude is reading…' : 'Ask'),
           ),
-          if (_asking) const Busy(),
-          if (_problem != null) Problem(_problem!),
-          if (a == null && !_asking) ...[
+          if (asking) const Busy(),
+          if (problem != null) Problem(problem),
+          if (a == null && !asking) ...[
             const SizedBox(height: 8),
             for (final s in widget.symbol == null ? _general : _aboutShare)
               TextButton(
@@ -129,7 +148,7 @@ class _AskClaudeCardState extends State<AskClaudeCard> {
           if (a != null) ...[
             const SizedBox(height: 16),
             Text(
-              _question ?? '',
+              job.sent?['question'] as String? ?? '',
               style: const TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
