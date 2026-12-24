@@ -175,9 +175,9 @@ class _PairingScreenState extends State<PairingScreen> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: const Color(0xFF3A1620),
+              color: Tokens.bar,
               border: Border.all(color: Tokens.loss, width: 2),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(Tokens.radius),
             ),
             child: const Text(
               mismatchWarning,

@@ -70,9 +70,9 @@ List<ChartBar> chartBars(List<Json> rows) {
 }
 
 // the app's colours, as the page needs them
-const _up = '#5FE0AC',
-    _down = '#FF9A9A',
-    _muted = '#C9B8BF',
+const _up = '#4FE0B0',
+    _down = '#FF9D7E',
+    _muted = '#A5BDD4',
     _amber = '#F8C257';
 
 /// The whole page the web view loads: Lightweight Charts (inlined, so nothing is fetched), your candles as data, a volume
@@ -103,27 +103,28 @@ String buildChartHtml({
           'time': b.time,
           'value': b.volume,
           'color': b.close >= b.open
-              ? 'rgba(95,224,172,0.40)'
-              : 'rgba(255,154,154,0.40)',
+              ? 'rgba(79,224,176,0.40)'
+              : 'rgba(255,157,126,0.40)',
         },
   ]);
   final lineColor = up ? _up : _down;
-  final rgb = up ? '95,224,172' : '255,154,154';
+  final rgb = up ? '79,224,176' : '255,157,126';
   final areaTop = 'rgba($rgb,0.35)', areaBottom = 'rgba($rgb,0.02)';
   return '''<!doctype html>
 <html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}#c{position:absolute;left:0;top:0;right:0;bottom:0}</style>
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}#c{position:absolute;left:0;top:18px;right:0;bottom:0}#l{position:absolute;left:0;top:0;right:0;height:18px;font:12px sans-serif;color:$_muted;white-space:nowrap;overflow:hidden}</style>
 <script>$libJs</script></head>
-<body><div id="c"></div>
+<body><div id="l"></div><div id="c"></div>
 <script>
 const chart = LightweightCharts.createChart(document.getElementById('c'), {
   autoSize: true,
   layout: { background: { type: 'solid', color: 'transparent' }, textColor: '$_muted', fontSize: 11 },
-  grid: { vertLines: { color: 'rgba(255,225,232,0.06)' }, horzLines: { color: 'rgba(255,225,232,0.06)' } },
+  grid: { vertLines: { color: 'rgba(29,60,92,0.7)' }, horzLines: { color: 'rgba(29,60,92,0.7)' } },
   rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.28 } },
   timeScale: { borderVisible: false, fixLeftEdge: true, fixRightEdge: true },
-  crosshair: { mode: 0 },
+  crosshair: { mode: 1 },
+  trackingMode: { exitMode: 0 },
   handleScroll: { vertTouchDrag: false },
   handleScale: { axisPressedMouseMove: false }
 });
@@ -132,7 +133,15 @@ series.setData($price);
 const vol = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol', lastValueVisible: false, priceLineVisible: false });
 chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
 vol.setData($volume);
-${average == null || !average.isFinite || average <= 0 ? '' : "series.createPriceLine({ price: $average, color: '$_amber', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Your average' });"}
+${average == null || !average.isFinite || average <= 0 ? '' : "series.createPriceLine({ price: $average, color: '$_amber', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'You' });"}
+const days = ${jsonEncode([
+    for (final b in bars) [b.time, b.open, b.high, b.low, b.close],
+  ])};
+const say = (d) => { document.getElementById('l').textContent = d[0] + '   O ' + d[1].toFixed(2) + '   H ' + d[2].toFixed(2) + '   L ' + d[3].toFixed(2) + '   C ' + d[4].toFixed(2); };
+const byDay = new Map(days.map((d) => [d[0], d]));
+const key = (t) => typeof t === 'string' ? t : [t.year, String(t.month).padStart(2, '0'), String(t.day).padStart(2, '0')].join('-');
+if (days.length) say(days[days.length - 1]);
+chart.subscribeCrosshairMove((p) => { const d = p.time && byDay.get(key(p.time)); if (days.length) say(d || days[days.length - 1]); });
 chart.timeScale().fitContent();
 </script></body></html>''';
 }

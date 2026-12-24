@@ -49,7 +49,7 @@ class _WatchRowState extends State<WatchRow> {
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: InkWell(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(Tokens.radius),
             onTap: widget.onTap,
             child: OnCard(
               child: ConstrainedBox(

@@ -17,8 +17,8 @@ const dockItems = [
   _Item('Activity', Icons.receipt_long_outlined),
 ];
 
-/// The floating bar: Home, Markets, Portfolio, Intelligence, Activity, each with its name under its icon (an icon alone is guesswork). The
-/// active one has a rose line above it and rose, bolder words. A flat bar across the bottom edge, in five equal slots.
+/// The bottom bar: Home, Markets, Portfolio, Intelligence, Activity, each with its name under its icon (an icon alone is guesswork). The
+/// active one has a sky line above it and sky, bolder words. A flat bar across the bottom edge, in five equal slots.
 class FloatingDock extends StatelessWidget {
   const FloatingDock({
     super.key,

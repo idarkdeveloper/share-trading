@@ -41,11 +41,10 @@ class ModeBadge extends StatelessWidget {
     label:
         '${stopped ? 'STOPPED. $text' : text}${doubt == null ? '' : '. $doubt'}',
     child: ExcludeSemantics(
-      // its own dark card: this sits at the very top, over the brightest part of the glow
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: Tokens.glassDense,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(Tokens.radius),
         ),
         child: Padding(
           padding: const EdgeInsets.all(6),

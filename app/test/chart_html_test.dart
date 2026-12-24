@@ -104,11 +104,11 @@ void main() {
       final down = chartBars([row('2026-03-01', 110), row('2026-03-02', 100)]);
       expect(
         buildChartHtml(bars: down, candles: false, libJs: '', average: null),
-        contains("lineColor: '#FF9A9A'"),
+        contains("lineColor: '#FF9D7E'"),
       );
       expect(
         buildChartHtml(bars: bars, candles: false, libJs: '', average: null),
-        contains("lineColor: '#5FE0AC'"),
+        contains("lineColor: '#4FE0B0'"),
       );
     });
   });

@@ -70,6 +70,13 @@ HoldingsSummary summarize(List<Json> holdings) {
   );
 }
 
+/// What one holding made or lost today in rupees, or null when its value or its change is not known.
+double? dayRupees(Json h) {
+  final v = numAt(h, 'value')?.toDouble();
+  final p = numAt(h, 'day_change_pct')?.toDouble();
+  return v == null || p == null || p <= -1 ? null : v - v / (1 + p);
+}
+
 /// A holding's share of the total, as a fraction, or null when it has no value or the total is not known.
 double? weightOf(Json h, HoldingsSummary s) {
   final v = numAt(h, 'value')?.toDouble();

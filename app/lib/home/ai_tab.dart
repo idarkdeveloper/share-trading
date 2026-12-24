@@ -512,7 +512,7 @@ class _Briefing extends StatelessWidget {
   }
 }
 
-/// A bar split into every holding's share, biggest first: the top three in shades of rose, the rest in greys, with a
+/// A bar split into every holding's share, biggest first: the top three in shades of blue, the rest in greys, with a
 /// hairline between neighbours.
 class _ShareBar extends StatelessWidget {
   const _ShareBar(this.parts);
@@ -527,10 +527,10 @@ class _ShareBar extends StatelessWidget {
     int flex(double f) => (f * 1000).round().clamp(1, 1000);
     Color shade(int i) => i < 3
         ? Tokens.accent.withValues(alpha: _top[i])
-        : Color.fromRGBO(255, 225, 232, _rest[(i - 3) % 3]);
+        : Color.fromRGBO(165, 189, 212, _rest[(i - 3) % 3]);
     return ExcludeSemantics(
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(Tokens.radius),
         child: SizedBox(
           height: 10,
           child: Row(
@@ -548,7 +548,7 @@ class _ShareBar extends StatelessWidget {
                 Expanded(
                   flex: flex(1 - used),
                   child: const ColoredBox(
-                    color: Color.fromRGBO(255, 225, 232, 0.08),
+                    color: Color.fromRGBO(165, 189, 212, 0.08),
                   ),
                 ),
             ],
@@ -723,7 +723,7 @@ class _MoverRow extends StatelessWidget {
       label: '$label: $symbol, ${spokenChange(c)}',
       child: ExcludeSemantics(
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(Tokens.radius),
           onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 64),
@@ -865,7 +865,7 @@ class _InsightsState extends State<_Insights> {
           else
             DecoratedBox(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(Tokens.radius),
                 border: Border.all(color: Tokens.edge),
               ),
               child: Material(

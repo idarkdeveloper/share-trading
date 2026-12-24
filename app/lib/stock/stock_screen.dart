@@ -277,7 +277,7 @@ class _StockScreenState extends State<StockScreen>
     return DecoratedBox(
       decoration: BoxDecoration(
         color: c.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(Tokens.radius),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -551,7 +551,7 @@ class _StockScreenState extends State<StockScreen>
         label: usable ? r : '$r, no data',
         child: ExcludeSemantics(
           child: InkWell(
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(Tokens.radius),
             onTap: usable ? () => setState(() => _range = r) : null,
             child: Container(
               constraints: const BoxConstraints(minHeight: Tokens.minTouch),
@@ -559,7 +559,7 @@ class _StockScreenState extends State<StockScreen>
               decoration: r == range
                   ? BoxDecoration(
                       color: Tokens.action,
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(Tokens.radius),
                     )
                   : null,
               child: Text(
@@ -589,7 +589,7 @@ class _StockScreenState extends State<StockScreen>
         label: '$m chart',
         child: ExcludeSemantics(
           child: InkWell(
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(Tokens.radius),
             onTap: () => setState(() => _candles = m == 'Candles'),
             child: Container(
               constraints: const BoxConstraints(
@@ -601,14 +601,14 @@ class _StockScreenState extends State<StockScreen>
               decoration: BoxDecoration(
                 border: Border.all(color: on ? Tokens.accent : Tokens.edge),
                 color: on ? Tokens.accent : Colors.transparent,
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(Tokens.radius),
               ),
               child: Text(
                 m,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: Tokens.text,
+                  color: on ? Tokens.onAction : Tokens.text,
                 ),
               ),
             ),

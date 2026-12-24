@@ -46,9 +46,9 @@ void main() {
       find.textContaining(RegExp(r'Fresh · as of .*13:58 IST')),
       findsOneWidget,
     );
-    expect(find.text('Holdings'), findsOneWidget);
+    expect(find.text('Pushing you up'), findsOneWidget);
     expect(find.text('Claude recommends'), findsOneWidget);
-    expect(find.text('SAMPLEA'), findsWidgets);
+    expect(find.textContaining('SAMPLEA'), findsWidgets);
   });
 
   testWidgets('a stale feed says Stale with the reason, in words', (t) async {

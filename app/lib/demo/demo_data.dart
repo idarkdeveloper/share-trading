@@ -484,7 +484,12 @@ Map<String, dynamic> _holding(String s) => {
   'pl': 100,
   'pl_pct': 0.11,
   'day_change': 12,
-  'day_change_pct': 0.012,
+  'day_change_pct': const {
+    'SAMPLEA': 0.012,
+    'SAMPLEB': -0.021,
+    'SAMPLEF': 0.004,
+    'SAMPLEG': -0.007,
+  }[s],
   'trend': [1, 2, 3, 2, 4, 3, 5],
 };
 

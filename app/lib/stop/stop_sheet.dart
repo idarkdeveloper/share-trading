@@ -224,7 +224,7 @@ class _Outcome extends StatelessWidget {
   }
 }
 
-/// The Stop control: on dense glass so its words pass the contrast rule on the bare glow.
+/// The Stop control: on dense glass so its words pass the contrast rule on any page.
 class StopButton extends StatelessWidget {
   const StopButton({super.key});
   @override
@@ -245,7 +245,7 @@ class StopChip extends StatelessWidget {
     label: 'Stop all trading',
     child: ExcludeSemantics(
       child: InkWell(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(Tokens.radius),
         onTap: onTap,
         child: Container(
           constraints: const BoxConstraints(
@@ -256,7 +256,7 @@ class StopChip extends StatelessWidget {
           decoration: BoxDecoration(
             color: Tokens.glassDense,
             border: Border.all(color: Tokens.loss),
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(Tokens.radius),
           ),
           // centred but no larger than it needs: a tall bar must not stretch it
           child: Center(

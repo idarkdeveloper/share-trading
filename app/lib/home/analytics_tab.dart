@@ -139,11 +139,14 @@ class _ChipRow<T> extends StatelessWidget {
       child: ExcludeSemantics(
         child: Material(
           color: on ? Tokens.action : Colors.transparent,
-          shape: StadiumBorder(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
             side: BorderSide(color: on ? Colors.transparent : Tokens.edge),
           ),
           child: InkWell(
-            customBorder: const StadiumBorder(),
+            customBorder: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
+            ),
             onTap: () {
               if (!on) {
                 HapticFeedback.selectionClick().catchError((_) {});
@@ -668,7 +671,7 @@ class _MonthTile extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: color.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(Tokens.radius),
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),

@@ -449,7 +449,7 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
   }
 
   OutlineInputBorder _border(Color c) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(16),
+    borderRadius: BorderRadius.circular(Tokens.radius),
     borderSide: BorderSide(color: c),
   );
 
@@ -546,11 +546,14 @@ class _Pill extends StatelessWidget {
     child: ExcludeSemantics(
       child: Material(
         color: on ? Tokens.action : Colors.transparent,
-        shape: StadiumBorder(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
           side: BorderSide(color: on ? Colors.transparent : Tokens.edge),
         ),
         child: InkWell(
-          customBorder: const StadiumBorder(),
+          customBorder: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
+          ),
           onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: Tokens.minTouch),

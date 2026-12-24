@@ -12,17 +12,14 @@ import '../widgets/age_words.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/store_view.dart';
 import 'agent_status.dart';
-import 'day_summary.dart';
-import 'holding_tile.dart';
 import 'holdings_math.dart';
 import 'idea_row.dart';
 import 'market_strip.dart';
 import 'portfolio_card.dart';
+import 'zero_line.dart';
 
-const _shown = 4;
-
-/// Home, top to bottom: the portfolio card, what is waiting for you, today at a glance,
-/// Claude's latest recommendation, what the trading agent is doing, and your biggest holdings.
+/// Home, top to bottom: what you own and today's change, what moved it (the zero line), the indices, Claude's latest
+/// recommendation and what the trading agent is doing. An order that waits for you is a strip pinned at the bottom.
 /// Look only: nothing here places an order.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.onOpenStock});
@@ -70,14 +67,16 @@ class HomeScreen extends StatelessWidget {
                 state: p,
                 holdings: holdings,
                 onAnalyse: () => openPortfolio(section: sectionAnalytics),
+                movers: (hidden) => ZeroLine(
+                  hidden: hidden,
+                  holdings: holdings,
+                  problem: strAt(p.data, 'error'),
+                  onOpenStock: onOpenStock,
+                  onViewAll: () => openPortfolio(sort: HoldingSort.today),
+                ),
               ),
               MarketStrip(rowsAt(p.data, 'indices')),
               _IdeasRow(count: recs.length),
-              _Banner(offers: rowsAt(sv.offers.state.data, 'open')),
-              DaySummaryCard(
-                holdings: holdings,
-                onTap: () => openPortfolio(sort: HoldingSort.today),
-              ),
               _Ideas(
                 recs: recs,
                 holdings: holdings,
@@ -85,23 +84,23 @@ class HomeScreen extends StatelessWidget {
                 state: sv.ideas.state,
               ),
               const AgentStatusCard(),
-              _Holdings(
-                holdings: holdings,
-                problem: strAt(p.data, 'error'),
-                onViewAll: openPortfolio,
-                onOpenStock: onOpenStock,
-              ),
             ],
             const SizedBox(height: dockClearance),
           ];
           // One short page of a dozen cards: build all of it at once rather than lazily as you scroll
-          return SingleChildScrollView(
+          final page = SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: children,
             ),
+          );
+          return Column(
+            children: [
+              Expanded(child: page),
+              _Banner(offers: rowsAt(sv.offers.state.data, 'open')),
+            ],
           );
         },
       ),
@@ -210,146 +209,42 @@ class _Banner extends StatelessWidget {
     if (offers.isEmpty) return const SizedBox.shrink();
     final n = offers.length;
     final nav = ShellNavScope.maybeOf(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Material(
-        color: Tokens.action,
-        borderRadius: BorderRadius.circular(Tokens.radius),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(Tokens.radius),
-          // one goes straight to its review; with more, the list in Activity shows them all
-          onTap: () => n > 1 && nav != null
-              ? nav.select(tabActivity, sectionOrders)
-              : Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        ApproveScreen(offerId: strAt(offers.first, 'id') ?? ''),
-                  ),
+    return Material(
+      color: Tokens.action,
+      child: InkWell(
+        // one goes straight to its review; with more, the list in Activity shows them all
+        onTap: () => n > 1 && nav != null
+            ? nav.select(tabActivity, sectionOrders)
+            : Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      ApproveScreen(offerId: strAt(offers.first, 'id') ?? ''),
                 ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 52),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      n == 1
-                          ? '1 order is waiting for you'
-                          : '$n orders are waiting for you',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: Tokens.onAction,
-                      ),
+              ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    n == 1
+                        ? '1 order is waiting for you'
+                        : '$n orders are waiting for you',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Tokens.onAction,
                     ),
                   ),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: Tokens.onAction,
-                  ),
-                ],
-              ),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: Tokens.onAction),
+              ],
             ),
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Your biggest holdings as rows of one card; each opens out in place. "View all" goes to the Portfolio tab.
-class _Holdings extends StatelessWidget {
-  const _Holdings({
-    required this.holdings,
-    required this.onViewAll,
-    required this.onOpenStock,
-    this.problem,
-  });
-
-  /// The server's reason when it could not read the holdings: an empty list then does not mean "none".
-  final String? problem;
-  final List<Json> holdings;
-  final VoidCallback onViewAll;
-  final void Function(String) onOpenStock;
-
-  @override
-  Widget build(BuildContext context) {
-    final shown = holdings.take(_shown).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 20, bottom: 10),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Holdings',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: Tokens.text,
-                  ),
-                ),
-              ),
-              if (holdings.length > _shown)
-                TextButton(
-                  onPressed: onViewAll,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'View all ${holdings.length}',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: Tokens.accentText,
-                        ),
-                      ),
-                      const Icon(
-                        Icons.chevron_right_rounded,
-                        size: 22,
-                        color: Tokens.accentText,
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-        Glass(
-          padding: holdings.isEmpty
-              ? const EdgeInsets.all(16)
-              : EdgeInsets.zero,
-          child: holdings.isEmpty
-              ? Text(
-                  problem == null
-                      ? 'No holdings to show.'
-                      : 'The holdings could not be read: $problem',
-                  style: const TextStyle(fontSize: 14, color: Tokens.muted),
-                )
-              : Column(
-                  children: [
-                    for (var i = 0; i < shown.length; i++) ...[
-                      if (i > 0)
-                        const Divider(
-                          height: 1,
-                          thickness: 1,
-                          color: Tokens.edge,
-                        ),
-                      HoldingTile(
-                        shown[i],
-                        flat: true,
-                        onOpen: strAt(shown[i], 'symbol') == null
-                            ? null
-                            : () => onOpenStock(strAt(shown[i], 'symbol')!),
-                      ),
-                    ],
-                  ],
-                ),
-        ),
-      ],
     );
   }
 }
@@ -429,9 +324,17 @@ class _Ideas extends StatelessWidget {
                   if (nav != null)
                     Material(
                       color: Tokens.action,
-                      shape: const StadiumBorder(),
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: BorderRadius.all(
+                          Radius.circular(Tokens.radius),
+                        ),
+                      ),
                       child: InkWell(
-                        customBorder: const StadiumBorder(),
+                        customBorder: const RoundedRectangleBorder(
+                          borderRadius: BorderRadius.all(
+                            Radius.circular(Tokens.radius),
+                          ),
+                        ),
                         onTap: () => nav.select(tabIntelligence),
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(
@@ -461,11 +364,18 @@ class _Ideas extends StatelessWidget {
                         final on = w.has(first);
                         return Material(
                           color: Colors.transparent,
-                          shape: const StadiumBorder(
+                          shape: const RoundedRectangleBorder(
+                            borderRadius: BorderRadius.all(
+                              Radius.circular(Tokens.radius),
+                            ),
                             side: BorderSide(color: Tokens.edge),
                           ),
                           child: InkWell(
-                            customBorder: const StadiumBorder(),
+                            customBorder: const RoundedRectangleBorder(
+                              borderRadius: BorderRadius.all(
+                                Radius.circular(Tokens.radius),
+                              ),
+                            ),
                             onTap: () => w.toggle(first),
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(

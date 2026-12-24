@@ -163,11 +163,14 @@ class _AnnouncementsState extends State<Announcements> {
     child: ExcludeSemantics(
       child: Material(
         color: on ? Tokens.action : Tokens.solid,
-        shape: StadiumBorder(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
           side: BorderSide(color: on ? Colors.transparent : Tokens.edge),
         ),
         child: InkWell(
-          customBorder: const StadiumBorder(),
+          customBorder: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
+          ),
           onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(

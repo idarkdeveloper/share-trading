@@ -12,7 +12,7 @@ class StatusPill extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
     decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: BorderRadius.circular(Tokens.radius),
       border: Border.all(color: color.withAlpha(140)),
     ),
     child: Text(

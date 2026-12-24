@@ -74,7 +74,7 @@ class HomeHeader extends StatelessWidget {
                   DecoratedBox(
                     decoration: BoxDecoration(
                       color: ModeBadge.colorFor(badge).withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(Tokens.radius),
                       border: Border.all(
                         color: ModeBadge.colorFor(badge)
                             .withValues(alpha: 0.45),

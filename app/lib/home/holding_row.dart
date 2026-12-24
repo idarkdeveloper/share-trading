@@ -93,7 +93,7 @@ class _HoldingTableRowState extends State<HoldingTableRow> {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: Tokens.glassDense,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(Tokens.radius),
           border: Border.all(color: Tokens.edge),
         ),
         child: Padding(

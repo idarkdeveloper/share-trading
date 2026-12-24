@@ -20,7 +20,7 @@ import 'analytics_tab.dart';
 import 'holding_row.dart';
 import 'holdings_math.dart';
 
-const double _radius = 18;
+const double _radius = Tokens.radius;
 
 /// Every holding, in three tabs. Holdings: a summary (value, invested, today, total return, how many are up and down), a
 /// search, a sort, a list or grid, a period for the change, then one row each that opens out in place. Analytics: where
@@ -583,7 +583,7 @@ class _Controls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     OutlineInputBorder border(Color c) => OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(Tokens.radius),
       borderSide: BorderSide(color: c),
     );
     return LayoutBuilder(
@@ -618,7 +618,7 @@ class _Controls extends StatelessWidget {
             onSelected: onSort,
             color: Tokens.solid,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(Tokens.radius),
               side: const BorderSide(color: Tokens.edge),
             ),
             itemBuilder: (_) => [
@@ -656,7 +656,7 @@ class _Controls extends StatelessWidget {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: Tokens.glassDense,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(Tokens.radius),
                   border: Border.all(color: Tokens.edge),
                 ),
                 child: const Padding(
@@ -685,7 +685,7 @@ class _Controls extends StatelessWidget {
               backgroundColor: Tokens.glassDense,
               side: const BorderSide(color: Tokens.edge),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(Tokens.radius),
               ),
             ),
             icon: Icon(
@@ -740,11 +740,14 @@ class _PeriodChips extends StatelessWidget {
       child: ExcludeSemantics(
         child: Material(
           color: on ? Tokens.action : Colors.transparent,
-          shape: StadiumBorder(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
             side: BorderSide(color: on ? Colors.transparent : Tokens.edge),
           ),
           child: InkWell(
-            customBorder: const StadiumBorder(),
+            customBorder: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
+            ),
             onTap: () {
               if (!on) onChanged(p);
             },

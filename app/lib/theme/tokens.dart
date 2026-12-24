@@ -5,36 +5,27 @@ import 'package:material_ui/material_ui.dart';
 /// The look, as named values. Same numbers as trading_agent/ui/next/styles/tokens.css.
 class Tokens {
   Tokens._();
-  // The phone's look (owner's mockup, 2026-12-23): a near-black ground with only a faint rose tint at the very top, dark
-  // neutral cards with a thin cool edge, and a rose accent. Text sits on a darker ground than before, so every contrast
-  // theme_test.dart checks only improves.
-  static const Color ground = Color(0xFF0B0A0D);
-  static const Color glowTop = Color.fromRGBO(150, 50, 84, 0.20);
-  static const Color glowMid = Color.fromRGBO(84, 32, 58, 0.08);
+  // Look 1, "Zero line" (owner's pick, 2026-12-24): one deep blue ground, flat panels with thin lines, square corners.
+  // Gains are mint and losses coral; sky blue is only for what you can tap.
+  static const Color ground = Color(0xFF0C2540);
+  static const Color glass = Color(0xFF0F2B49);
+  static const Color glassDense = bar;
+  static const Color edge = Color(0xFF1D3C5C);
+  static const Color solid = glass;
 
-  /// What the faint tint settles into: almost nothing, so the lower screen is the plain ground.
-  static const Color wash = Color.fromRGBO(60, 26, 44, 0.04);
-  static const Color glass = Color.fromRGBO(24, 21, 28, 0.90);
-  static const Color glassDense = Color.fromRGBO(16, 14, 19, 0.95);
-  static const Color edge = Color.fromRGBO(255, 255, 255, 0.10);
-  static const Color solid = Color(0xFF16141A);
-
-  /// The bottom bar's own ground: a shade above the page so the bar reads as a separate strip.
-  static const Color bar = Color(0xFF100E14);
-  static const Color text = Color(0xFFF6EEF0);
-  static const Color muted = Color(0xFFC9B8BF);
-  static const Color accent = Color(0xFFC0436A);
-  static const Color accentText = Color(
-    0xFFF4A6BC,
-  ); // violet used as text, on cards only
-  static const Color onAccent = Color(0xFFFFFFFF);
+  /// The darker ground of the bottom bar and the charts.
+  static const Color bar = Color(0xFF081B30);
+  static const Color text = Color(0xFFEEF5FC);
+  static const Color muted = Color(0xFFA5BDD4);
+  static const Color accent = Color(0xFF8FD0FF);
+  static const Color accentText = accent;
+  static const Color onAccent = Color(0xFF071A2E);
   static const Color action = accent;
   static const Color onAction = onAccent;
-  static const Color profit = Color(0xFF5FE0AC);
-  static const Color loss = Color(0xFFFF9A9A);
+  static const Color profit = Color(0xFF4FE0B0);
+  static const Color loss = Color(0xFFFF9D7E);
   static const Color warning = Color(0xFFF8C257);
-  static const double blur = 18;
-  static const double radius = 22;
+  static const double radius = 6;
   static const double minTouch = 44;
 }
 
@@ -46,6 +37,10 @@ double contrast(Color a, Color b) {
 }
 
 const List<FontFeature> tabular = [FontFeature.tabularFigures()];
+
+const _square = RoundedRectangleBorder(
+  borderRadius: BorderRadius.all(Radius.circular(Tokens.radius)),
+);
 
 ThemeData buildTheme() {
   const scheme = ColorScheme.dark(
@@ -59,13 +54,26 @@ ThemeData buildTheme() {
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: Colors.transparent,
-    fontFamily: 'Inter',
-    // words on the page are the light rose; the accent itself is only for fills, and too dark to read as text
+    fontFamily: 'Saira',
+    // Saira has no arrows or triangles; Inter draws those
+    fontFamilyFallback: const ['Inter'],
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(foregroundColor: Tokens.accentText),
+      style: TextButton.styleFrom(
+        foregroundColor: Tokens.accentText,
+        shape: _square,
+      ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(foregroundColor: Tokens.accentText),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: Tokens.accentText,
+        shape: _square,
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(shape: _square),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(shape: _square),
     ),
     textTheme: const TextTheme(
       bodyMedium: TextStyle(

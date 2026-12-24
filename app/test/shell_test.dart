@@ -228,7 +228,7 @@ void main() {
   );
 
   testWidgets(
-    'mode and offers are read every minute while open, not while away, and everything on return',
+    'mode, offers and portfolio are read every half minute while open, not while away, and everything on return',
     (t) async {
       final server = FakeServer(standardRoutes());
       await t.pumpWidget(_shell(server.services()));
@@ -237,11 +237,11 @@ void main() {
       final m = hits('/v1/mode'),
           o = hits('/v1/offers'),
           p = hits('/v1/portfolio');
-      await t.pump(const Duration(minutes: 1));
+      await t.pump(const Duration(seconds: 30));
       await t.pumpAndSettle();
       expect(
         (hits('/v1/mode'), hits('/v1/offers'), hits('/v1/portfolio')),
-        (m + 1, o + 1, p),
+        (m + 1, o + 1, p + 1),
       );
       for (final s in [
         AppLifecycleState.inactive,
@@ -262,7 +262,7 @@ void main() {
       await t.pumpAndSettle();
       expect(
         (hits('/v1/mode'), hits('/v1/offers'), hits('/v1/portfolio')),
-        (m + 2, o + 2, p + 1),
+        (m + 2, o + 2, p + 2),
       );
     },
   );

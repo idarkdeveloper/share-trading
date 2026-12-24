@@ -33,6 +33,16 @@ flutter:
     - family: MaterialSymbolsRounded
       fonts:
         - asset: assets/fonts/MaterialSymbolsRounded-subset.ttf
+    # Saira Semi Condensed (SIL Open Font License, licence beside the file)
+    - family: Saira
+      fonts:
+        - asset: assets/fonts/SairaSemiCondensed-Regular.ttf
+        - asset: assets/fonts/SairaSemiCondensed-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/SairaSemiCondensed-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/SairaSemiCondensed-Bold.ttf
+          weight: 700
     - family: Inter
       fonts:
         - asset: assets/fonts/Inter-Regular.ttf

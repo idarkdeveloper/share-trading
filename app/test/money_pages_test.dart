@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:app/data/services.dart';
 import 'package:app/demo/demo_data.dart';
-import 'package:app/home/day_summary.dart';
+import 'package:app/home/zero_line.dart';
 import 'package:app/home/feed_cards.dart';
 import 'package:app/home/home_screen.dart';
 import 'package:app/home/portfolio_screen.dart';
@@ -653,9 +653,7 @@ void main() {
       },
     );
 
-    testWidgets('Today at a glance fits at 360 wide with text at 1.5', (
-      t,
-    ) async {
+    testWidgets('the zero line fits at 360 wide with text at 1.5', (t) async {
       const size = Size(360, 900);
       setScreen(t, size);
       await t.pumpWidget(
@@ -667,7 +665,8 @@ void main() {
             ),
             child: ListView(
               children: [
-                DaySummaryCard(
+                ZeroLine(
+                  onOpenStock: (_) {},
                   holdings: [
                     for (var i = 0; i < 40; i++)
                       {
@@ -682,7 +681,7 @@ void main() {
           size: size,
         ),
       );
-      expect(find.text('Today at a glance'), findsOneWidget);
+      expect(find.text('Pulling you down'), findsOneWidget);
       expect(t.takeException(), isNull);
     });
   });

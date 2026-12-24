@@ -2,7 +2,6 @@ import 'package:app/home/holdings_math.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:app/data/services.dart';
-import 'package:app/home/holding_tile.dart';
 import 'package:app/home/home_screen.dart';
 import 'package:app/shell/shell_nav.dart';
 import 'package:app/widgets/performance_chart.dart';
@@ -45,10 +44,6 @@ Future<({FakeServer srv, AppServices sv, List<String> opened})> _open(
 
 /// The chart's read-out while a finger is on it: "₹1,250 · 6 Oct" (other lines on the card also contain " · ").
 final _tip = RegExp(r'₹[\d,]+ · \d+ Oct');
-
-Finder _plain(String s) => find.byWidgetPredicate(
-  (w) => w is Text && (w.data ?? w.textSpan?.toPlainText() ?? '') == s,
-);
 
 void main() {
   group('the portfolio card', () {
@@ -203,54 +198,44 @@ void main() {
     );
 
     testWidgets(
-      'Today at a glance counts the holdings, names the best and weakest, and opens the list',
+      'the zero line puts what fell left and what rose right, biggest first',
       (t) async {
-        final h = [_h('AAA', -0.01), _h('BBB', 0.02), _h('CCC', 0.005)];
+        final h = [
+          _h('AAA', -0.01),
+          _h('BBB', 0.02),
+          _h('CCC', 0.005),
+          _h('DDD', 0),
+        ];
         final picked = <(int, int?)>[];
         final r = await _open(
           t,
           onSelect: (i, [s]) => picked.add((i, s)),
           routes: standardRoutes(portfolio: samplePortfolio(holdings: h)),
         );
-        expect(find.text('Today at a glance'), findsOneWidget);
-        expect(find.text('2 of 3 holdings are up today.'), findsOneWidget);
+        expect(find.text('2 up, 1 down, 1 unchanged'), findsOneWidget);
+        double y(String s) => t.getTopLeft(find.textContaining(s).first).dy;
+        double x(String s) => t.getTopLeft(find.textContaining(s).first).dx;
+        expect(y('AAA'), lessThan(y('BBB')));
+        expect(y('BBB'), lessThan(y('CCC')));
         expect(
-          find.text('Best BBB ▲ +2.00% · Weakest AAA ▼ −1.00%'),
-          findsOneWidget,
-        );
-        expect(_plain('2 gainers'), findsOneWidget);
-        expect(_plain('1 losers'), findsOneWidget);
-        await t.tap(find.text('Today at a glance'));
-        await t.pumpAndSettle();
+          x('AAA'),
+          greaterThan(x('BBB')),
+        ); // names sit across from their bars
+        expect(find.textContaining('DDD'), findsNothing);
+        // the eye hides every rupee figure here too
+        final money = RegExp(r'BBB {2}\+₹');
+        expect(find.textContaining(money), findsOneWidget);
+        await t.tap(find.byIcon(Icons.visibility_outlined));
+        await t.pump();
+        expect(find.textContaining(money), findsNothing);
+        await t.tap(find.textContaining('BBB').first);
+        expect(r.opened, ['BBB']);
+        await t.ensureVisible(find.text('View all 4'));
+        await t.tap(find.text('View all 4'));
         expect(picked, [(tabPortfolio, sectionHoldings)]);
         expect(r.sv.nextHoldingSort, HoldingSort.today);
       },
     );
-
-    testWidgets('a holding opens out to its details and on to the stock page', (
-      t,
-    ) async {
-      final r = await _open(t);
-      expect(find.text('Quantity'), findsNothing);
-      // (an idea row further down also says SAMPLEA, so aim at the holding's own row)
-      final symbol = find.descendant(
-        of: find.byType(HoldingTile).first,
-        matching: find.text('SAMPLEA'),
-      );
-      await t.tap(symbol);
-      await t.pumpAndSettle();
-      expect(find.text('Quantity'), findsOneWidget);
-      expect(find.text('Average price'), findsOneWidget);
-      expect(
-        find.text('Invested'),
-        findsNWidgets(2),
-      ); // the card's, and this holding's
-      await t.tap(find.text('Open SAMPLEA'));
-      expect(r.opened, ['SAMPLEA']);
-      await t.tap(symbol);
-      await t.pumpAndSettle();
-      expect(find.text('Quantity'), findsNothing); // closes again
-    });
   });
 
   group('the agent status card', () {
@@ -342,23 +327,6 @@ void main() {
         expect(find.text('SAMPLEA is in your watchlist'), findsOneWidget);
       },
     );
-
-    testWidgets('the holdings sit in one card, and a row still opens out', (
-      t,
-    ) async {
-      final r = await _open(t);
-      expect(find.byType(HoldingTile), findsWidgets);
-      await t.tap(
-        find.descendant(
-          of: find.byType(HoldingTile).first,
-          matching: find.text('SAMPLEA'),
-        ),
-      );
-      await t.pumpAndSettle();
-      expect(find.text('Quantity'), findsOneWidget);
-      await t.tap(find.text('Open SAMPLEA'));
-      expect(r.opened, ['SAMPLEA']);
-    });
 
     testWidgets('the watchlist is no longer a section of Home', (t) async {
       await _open(t);

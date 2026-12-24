@@ -13,8 +13,7 @@ import 'home_header.dart';
 import 'shell_nav.dart';
 import 'top_bar.dart';
 
-/// Ground, mode badge, the five tabs and the floating dock. One blurred layer at most over another:
-/// the dock floats over the ground and the screens, and the cards on the screens sit under it.
+/// Ground, mode badge, the five tabs and the bar beneath them.
 class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
@@ -25,7 +24,7 @@ class AppShell extends StatefulWidget {
     this.initialIndex = 0,
     this.initialSection = 0,
     this.onTab,
-    this.rereadEvery = const Duration(minutes: 1),
+    this.rereadEvery = const Duration(seconds: 30),
   });
   final List<Widget> pages; // Home, Markets, Portfolio, Intelligence, Activity
   final VoidCallback onPairAgain;
@@ -36,7 +35,7 @@ class AppShell extends StatefulWidget {
   /// asking for a place it believes is already open would change nothing.
   final void Function(int tab, int section)? onTab;
 
-  /// How often the mode and the offers are read again while the app is open.
+  /// How often the mode, the offers and the portfolio are read again while the app is open.
   final Duration rereadEvery;
 
   @override
@@ -68,7 +67,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  /// The mode says whether orders can be placed and the offers what waits: neither may quietly grow old on the screen.
+  /// The mode says whether orders can be placed and the offers what waits: neither may quietly grow old on the screen, and the
+  /// prices should move while the market does.
   void _startReading() {
     _reread?.cancel();
     _reread = Timer.periodic(widget.rereadEvery, (_) {
@@ -76,6 +76,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       final sv = ServicesScope.of(context);
       sv.mode.refresh();
       sv.offers.refresh();
+      sv.portfolio.refresh();
     });
   }
 
@@ -139,56 +140,54 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             final m = sv.mode.state.data;
             final doubt = modeDoubt(sv.mode.state, sv.now());
             final updateReady = sv.update?.available ?? false;
-            return Stack(
+            return Column(
               children: [
-                SafeArea(
-                  child: Column(
-                    children: [
-                      // Home opens with a greeting and the mode in words; the other tabs keep the plain top bar
-                      if (_i == 0)
-                        HomeHeader(
-                          badge: strAt(m, 'badge') ?? 'unknown',
-                          modeText: strAt(m, 'text') ?? 'Mode not known',
-                          portfolio: sv.portfolio.state,
-                          doubt: doubt,
-                          onSettings: widget.onSettings,
-                          updateReady: updateReady,
-                          onSearch: widget.onSearch,
-                          onStop: () => showStopSheet(context),
-                        )
-                      else
-                        TopBar(
-                          title: dockItems[_i].label,
-                          onSettings: widget.onSettings,
-                          updateReady: updateReady,
-                          doubt: doubt,
-                          badge: strAt(m, 'badge') ?? 'unknown',
-                          modeText: strAt(m, 'text') ?? 'Mode not known',
-                          onSearch: widget.onSearch,
-                          onStop: () => showStopSheet(context),
-                        ),
-                      Expanded(
-                        child: ShellNavScope(
-                          select: _select,
-                          sections: _sections,
-                          child: KeyedSubtree(
-                            key: ValueKey(_i),
-                            child: widget.pages[_i],
+                Expanded(
+                  child: SafeArea(
+                    bottom: false,
+                    child: Column(
+                      children: [
+                        // Home opens with a greeting and the mode in words; the other tabs keep the plain top bar
+                        if (_i == 0)
+                          HomeHeader(
+                            badge: strAt(m, 'badge') ?? 'unknown',
+                            modeText: strAt(m, 'text') ?? 'Mode not known',
+                            portfolio: sv.portfolio.state,
+                            doubt: doubt,
+                            onSettings: widget.onSettings,
+                            updateReady: updateReady,
+                            onSearch: widget.onSearch,
+                            onStop: () => showStopSheet(context),
+                          )
+                        else
+                          TopBar(
+                            title: dockItems[_i].label,
+                            onSettings: widget.onSettings,
+                            updateReady: updateReady,
+                            doubt: doubt,
+                            badge: strAt(m, 'badge') ?? 'unknown',
+                            modeText: strAt(m, 'text') ?? 'Mode not known',
+                            onSearch: widget.onSearch,
+                            onStop: () => showStopSheet(context),
+                          ),
+                        Expanded(
+                          child: ShellNavScope(
+                            select: _select,
+                            sections: _sections,
+                            child: KeyedSubtree(
+                              key: ValueKey(_i),
+                              child: widget.pages[_i],
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: FloatingDock(
-                    index: _i,
-                    onSelect: _select,
-                    waiting: sv.openOffers,
-                  ),
+                FloatingDock(
+                  index: _i,
+                  onSelect: _select,
+                  waiting: sv.openOffers,
                 ),
               ],
             );
@@ -199,5 +198,5 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 }
 
-/// Space the last row needs so the dock never hides it.
-const dockClearance = 96.0;
+/// Space under the last row of a page.
+const dockClearance = 24.0;

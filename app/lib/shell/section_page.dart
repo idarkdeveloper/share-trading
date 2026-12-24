@@ -42,7 +42,7 @@ class SectionPage extends StatelessWidget {
     label: 'Show ${sections[i].$1}',
     child: ExcludeSemantics(
       child: InkWell(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(Tokens.radius),
         onTap: onTap,
         child: Container(
           constraints: const BoxConstraints(
@@ -54,7 +54,7 @@ class SectionPage extends StatelessWidget {
           decoration: BoxDecoration(
             color: on ? Tokens.action : Colors.transparent,
             border: Border.all(color: on ? Tokens.action : Tokens.edge),
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(Tokens.radius),
           ),
           child: Text(
             sections[i].$1,

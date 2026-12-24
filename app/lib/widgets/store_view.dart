@@ -17,7 +17,7 @@ class StoreBuilder extends StatelessWidget {
   );
 }
 
-/// The freshness line on its own small card, for places where it would sit on the bare glow.
+/// The freshness line on its own small card, for places where it would sit on the bare page.
 Widget freshnessChip(ViewState s) => Align(
   alignment: Alignment.centerLeft,
   child: OnCard(child: freshnessOf(s)),

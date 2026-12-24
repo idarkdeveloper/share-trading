@@ -268,7 +268,7 @@ class MoreScreen extends StatelessWidget {
                       style: TextStyle(fontSize: 14, color: Tokens.text),
                     ),
                     Text(
-                      'Solid panels instead of glass',
+                      'No movement when figures change or things open',
                       style: TextStyle(fontSize: 12, color: Tokens.muted),
                     ),
                   ],
@@ -298,7 +298,7 @@ class MoreScreen extends StatelessWidget {
                   label: 'Lock after $m minutes',
                   child: ExcludeSemantics(
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(Tokens.radius),
                       onTap: () => st.setLockMinutes(m),
                       child: Container(
                         constraints: const BoxConstraints(
@@ -315,7 +315,7 @@ class MoreScreen extends StatelessWidget {
                                 ? Tokens.action
                                 : Tokens.edge,
                           ),
-                          borderRadius: BorderRadius.circular(999),
+                          borderRadius: BorderRadius.circular(Tokens.radius),
                         ),
                         child: Center(
                           widthFactor: 1,
