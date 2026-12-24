@@ -1378,3 +1378,12 @@ def test_the_graph_gets_the_money_invested_on_the_days_it_was_saved(settings, vi
         {"date": "2026-12-10", "value": 910.0, "cash": 1.0, "invested": 1000.0}]
     (app_feed.app_dir(settings.state_dir) / app_feed.DAYS_FILE).write_text('{"as_of": "x", "error": "OSError"}')
     assert len(app_feed.load_history(settings.state_dir, "all")) == 2
+
+
+def test_practice_sends_its_value_by_day(settings, views):
+    (settings.state_dir).mkdir(parents=True, exist_ok=True)
+    (settings.state_dir / "state.json").write_text(json.dumps({"seen": {}, "runs": [], "recommendations": [], "practice_equity": [
+        {"at": "2026-12-10T10:00:00+00:00", "equity": 100.0}, {"at": "2026-12-10T12:00:00+00:00", "equity": 101.5},
+        {"at": "2026-12-11T10:00:00+00:00", "equity": 99.0}, {"at": None, "equity": 5.0}, {"at": "2026-12-12T10:00:00+00:00"}, 7]}),
+        encoding="utf-8")
+    assert views.write_practice()["equity"] == [{"date": "2026-12-10", "value": 101.5}, {"date": "2026-12-11", "value": 99.0}]

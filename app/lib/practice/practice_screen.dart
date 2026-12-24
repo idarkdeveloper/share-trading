@@ -9,6 +9,7 @@ import '../theme/tokens.dart';
 import '../widgets/age_words.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/on_card.dart';
+import '../widgets/performance_chart.dart';
 import '../widgets/figure_text.dart';
 import '../widgets/status_pill.dart';
 import '../widgets/store_view.dart';
@@ -95,6 +96,15 @@ class _Portfolio extends StatelessWidget {
     final pl = formatSigned(numAt(d, 'pl'));
     final plPct = formatSigned(numAt(d, 'pl_pct'), percent: true);
     final positions = rowsAt(d, 'positions');
+    final points = [
+      for (final e in rowsAt(d, 'equity'))
+        if (numAt(e, 'value') != null)
+          ChartPoint(numAt(e, 'value')!.toDouble(), strAt(e, 'date') ?? ''),
+    ];
+    // the last saved day can be today: the change is from the saved day before it
+    final day = points.length >= 2 && numAt(d, 'value') != null
+        ? points.last.value - points[points.length - 2].value
+        : null;
     return Glass(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -131,6 +141,32 @@ class _Portfolio extends StatelessWidget {
               size: 14,
               color: toneColor(pl.tone),
             ),
+            if (day != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  'Since the day before: ${formatSigned(day).text}',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: toneColor(formatSigned(day).tone),
+                  ),
+                ),
+              ),
+            if (points.length >= 2)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Semantics(
+                  label:
+                      'Practice value by day, ${points.last.value >= points.first.value ? 'up' : 'down'} since ${points.first.label}. Drag along it to read values.',
+                  child: PerformanceChart(
+                    points: points,
+                    color: points.last.value >= points.first.value
+                        ? Tokens.profit
+                        : Tokens.loss,
+                    format: formatInr,
+                  ),
+                ),
+              ),
             const SizedBox(height: 6),
             Text(
               'Cash ${formatInr(numAt(d, 'cash'))}  ·  started with ${formatInr(numAt(d, 'starting_cash'))}',
@@ -154,23 +190,52 @@ class _Portfolio extends StatelessWidget {
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          '${strAt(p, 'symbol') ?? 'Unknown'}  ×${qtyText(numAt(p, 'qty'))}',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            color: Tokens.text,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              '${strAt(p, 'symbol') ?? 'Unknown'}  ×${qtyText(numAt(p, 'qty'))}',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: Tokens.text,
+                              ),
+                            ),
+                            Text(
+                              'Bought at ${formatInr(numAt(p, 'avg_price'))}  ·  now ${numAt(p, 'price') == null ? 'no price' : formatInr(numAt(p, 'price'))}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Tokens.muted,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      FigureText(
-                        // an older server sends 0 for a share it has no price for: that is not "no change"
-                        numAt(p, 'price') == null
-                            ? 'no price'
-                            : formatSigned(numAt(p, 'pl')).text,
-                        size: 14,
-                        color: numAt(p, 'price') == null
-                            ? Tokens.muted
-                            : toneColor(formatSigned(numAt(p, 'pl')).tone),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          FigureText(
+                            // an older server sends 0 for a share it has no price for: that is not "no change"
+                            numAt(p, 'price') == null
+                                ? 'no price'
+                                : formatSigned(numAt(p, 'pl')).text,
+                            size: 14,
+                            align: Alignment.centerRight,
+                            color: numAt(p, 'price') == null
+                                ? Tokens.muted
+                                : toneColor(formatSigned(numAt(p, 'pl')).tone),
+                          ),
+                          if (numAt(p, 'price') != null)
+                            Text(
+                              '${formatInr(numAt(p, 'value'))}  ·  ${formatSigned(numAt(p, 'pl_pct'), percent: true).text}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Tokens.muted,
+                              ),
+                            ),
+                        ],
                       ),
                     ],
                   ),

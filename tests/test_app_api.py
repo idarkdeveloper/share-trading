@@ -645,3 +645,18 @@ def test_stock_reads_its_file_once(api, monkeypatch):
     monkeypatch.setattr(app_api, "_read_json_object", lambda p: (calls.append(p), real(p))[1])
     assert api.get("/v1/stock?symbol=SAMPLEA", api.secret)[0] == 200
     assert len(calls) == 1
+
+
+def test_search_finds_a_company_by_part_of_its_name_best_first():
+    from trading_agent.app_api import _match
+    rows = [{"symbol": "TATAMOTORS", "name": "Tata Motors Limited"}, {"symbol": "TATAMTRDVR", "name": "Tata Motors Limited DVR"},
+            {"symbol": "TCS", "name": "Tata Consultancy Services Limited"}, {"symbol": "HDFCBANK", "name": "HDFC Bank Limited"},
+            {"symbol": "MOTHERSON", "name": "Samvardhana Motherson International Limited"}, {"symbol": "ITC", "name": "ITC Limited"},
+            {"symbol": "ITCHOTELS", "name": "ITC Hotels Limited"}]
+    find = lambda q: [m["symbol"] for m in _match(rows, q)]   # noqa: E731
+    assert find("tata mot") == ["TATAMOTORS", "TATAMTRDVR"]            # each typed word starts a word of the name
+    assert find("hdfc bank") == ["HDFCBANK"] and find("hdfc bank ltd") == ["HDFCBANK"]
+    assert find("itc") == ["ITC", "ITCHOTELS"]                         # the code itself comes first
+    assert find("tata motors") == ["TATAMOTORS", "TATAMTRDVR"]         # the whole name, then one that starts with it
+    assert find("consultancy") == ["TCS"] and find("mot") == ["MOTHERSON", "TATAMOTORS", "TATAMTRDVR"]
+    assert find("zzz") == [] and find("(") == []

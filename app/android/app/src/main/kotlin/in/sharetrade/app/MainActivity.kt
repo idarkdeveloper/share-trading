@@ -7,16 +7,21 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.Locale
 import kotlin.concurrent.thread
 
 // the fingerprint prompt needs a FragmentActivity
 class MainActivity : FlutterFragmentActivity() {
     private var waiting: MethodChannel.Result? = null
+    private var tts: TextToSpeech? = null
+    private var voice: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,10 +43,50 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+        voice = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nafaniti/voice").also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "speak" -> speak(call.arguments as String, result)
+                    "stop" -> { tts?.stop(); result.success(null) }
+                    else -> result.notImplemented()
+                }
+            }
+        }
     }
+
+    // Android's own text-to-speech, started the first time something is read; the text never leaves the phone
+    private fun speak(text: String, result: MethodChannel.Result) {
+        val say = { t: TextToSpeech ->
+            t.speak(text.take(3900), TextToSpeech.QUEUE_FLUSH, null, "answer")   // the engine's limit is 4000 characters
+            result.success(true)
+        }
+        tts?.let { say(it); return }
+        var made: TextToSpeech? = null
+        made = TextToSpeech(applicationContext) { status ->
+            val t = made
+            if (status != TextToSpeech.SUCCESS || t == null) {
+                result.success(false)
+                return@TextToSpeech
+            }
+            val indian = Locale("en", "IN")
+            if (t.isLanguageAvailable(indian) >= TextToSpeech.LANG_AVAILABLE) t.language = indian
+            t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) = ended()
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) = ended()
+                override fun onStop(id: String?, interrupted: Boolean) = ended()
+            })
+            tts = t
+            say(t)
+        }
+    }
+
+    private fun ended() = runOnUiThread { voice?.invokeMethod("done", null) }
 
     override fun onDestroy() {
         if (InstallReceiver.heard === heard) InstallReceiver.heard = null
+        tts?.shutdown()
         super.onDestroy()
     }
 

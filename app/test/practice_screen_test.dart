@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:app/data/services.dart';
 import 'package:app/practice/practice_screen.dart';
+import 'package:app/widgets/performance_chart.dart';
 
 import 'fakes.dart';
 import 'helpers.dart';
@@ -59,6 +60,23 @@ void main() {
     expect(find.textContaining('×66'), findsOneWidget);
     expect(find.textContaining('66.0'), findsNothing);
     expect(find.text('no price'), findsOneWidget);
+  });
+
+  testWidgets('the practice card draws its value by day and fuller rows', (
+    t,
+  ) async {
+    final d = samplePractice()
+      ..['equity'] = [
+        {'date': '2026-12-10', 'value': 100000},
+        {'date': '2026-12-11', 'value': 103000},
+        {'date': '2026-12-12', 'value': 104500},
+      ];
+    await _open(t, standardRoutes()..['/v1/practice'] = (200, d));
+    expect(find.byType(PerformanceChart), findsOneWidget);
+    expect(find.text('Since the day before: ▲ +₹1,500'), findsOneWidget);
+    expect(find.textContaining('Bought at ₹90'), findsOneWidget);
+    expect(find.textContaining('▲ +11.00%'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('no practice figure is shown next to a Groww label', (t) async {

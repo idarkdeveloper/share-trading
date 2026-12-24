@@ -621,9 +621,22 @@ class Views:
                "orders": [{k: (v if v is None or isinstance(v, _SCALARS) else None) for k, v in o.items()} for o in orders],
                "priced_at": min((t for t in (self._file_time(d) if stored or not from_nse else None,   # the older one
                                             f"{nse_day}T15:30:00+05:30" if from_nse else None) if t), default=None),
-               "accounts": _scrub_tree(self.app.paper_accounts())}
+               "equity": self._practice_days(), "accounts": _scrub_tree(self.app.paper_accounts())}
         self._put(app_feed.PRACTICE_FILE, doc)
         return doc
+
+    def _practice_days(self) -> list[dict[str, Any]]:
+        """The practice account's value at the end of each day the engine recorded it, oldest first (the last 400)."""
+        days: dict[str, float] = {}
+        try:
+            points = self._state().data.get("practice_equity") or []
+        except _FAILURES:
+            return []
+        for p in points:
+            at, value = (p.get("at"), _num(p.get("equity"))) if isinstance(p, dict) else (None, None)
+            if isinstance(at, str) and len(at) >= 10 and value is not None:
+                days[at[:10]] = value   # the day's last point
+        return [{"date": d, "value": v} for d, v in sorted(days.items())][-400:]
 
     def _nse_closes(self) -> tuple[str, dict[str, Any]]:
         """(day, {symbol: [open, high, low, close, volume]}) of the newest NSE daily file on disk, or ("", {})."""

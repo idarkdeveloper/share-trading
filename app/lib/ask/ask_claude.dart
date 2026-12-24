@@ -5,10 +5,12 @@ import '../data/action_client.dart';
 import '../data/action_job.dart';
 import '../data/json_read.dart';
 import '../data/services.dart';
+import '../search/dictation.dart';
 import '../shell/app_shell.dart';
 import '../theme/glass.dart';
 import '../theme/tokens.dart';
 import '../widgets/form_parts.dart';
+import 'voice.dart';
 
 const _general = [
   'Which holding is my biggest risk, and why?',
@@ -35,8 +37,12 @@ class AskScreen extends StatelessWidget {
 /// One question to Claude, answered from the server's saved figures. The answer is words: nothing here can place or
 /// change an order.
 class AskClaudeCard extends StatefulWidget {
-  const AskClaudeCard({super.key, this.symbol});
+  const AskClaudeCard({super.key, this.symbol, this.dictation, this.speaker});
   final String? symbol;
+
+  /// The phone's speech to text and its reading voice; given by a test, else the phone's own.
+  final Dictation? dictation;
+  final Speaker? speaker;
 
   @override
   State<AskClaudeCard> createState() => _AskClaudeCardState();
@@ -46,6 +52,46 @@ class _AskClaudeCardState extends State<AskClaudeCard> {
   final _text = TextEditingController();
   String? _problem;
   ActionJob? _job;
+  late final Dictation _ears = widget.dictation ?? PhoneDictation();
+  late final Speaker _voice = widget.speaker ?? PhoneSpeaker();
+  bool _listening = false, _reading = false;
+
+  Future<void> _dictate() async {
+    setState(() {
+      _listening = true;
+      _problem = null;
+    });
+    final heard = await _ears.listen();
+    if (!mounted) return;
+    setState(() {
+      _listening = false;
+      // the words go into the box to be read before they are sent: a question costs money
+      if (heard == null || heard.trim().isEmpty) {
+        _problem = 'Nothing was heard. Check the microphone permission, or type the question.';
+      } else {
+        _text.text = heard;
+      }
+    });
+  }
+
+  Future<void> _read(String text) async {
+    if (_reading) {
+      await _voice.stop();
+      if (mounted) setState(() => _reading = false);
+      return;
+    }
+    _voice.onDone = () {
+      if (mounted) setState(() => _reading = false);
+    };
+    setState(() => _reading = true);
+    final ok = await _voice.speak(text);
+    if (mounted && !ok) {
+      setState(() {
+        _reading = false;
+        _problem = 'This phone has no voice to read with. Install one in Android\'s text-to-speech settings.';
+      });
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -62,6 +108,8 @@ class _AskClaudeCardState extends State<AskClaudeCard> {
 
   @override
   void dispose() {
+    if (_reading) _voice.stop();
+    _voice.onDone = null;
     _text.dispose();
     super.dispose();
   }
@@ -126,9 +174,23 @@ class _AskClaudeCardState extends State<AskClaudeCard> {
             formatters: [LengthLimitingTextInputFormatter(480)],
           ),
           const SizedBox(height: 12),
-          FilledButton(
-            onPressed: asking ? null : () => _ask(_text.text),
-            child: Text(asking ? 'Claude is reading…' : 'Ask'),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: asking ? null : () => _ask(_text.text),
+                  child: Text(asking ? 'Claude is reading…' : 'Ask'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.outlined(
+                tooltip: _listening ? 'Listening' : 'Speak your question',
+                onPressed: asking || _listening ? null : _dictate,
+                icon: Icon(
+                  _listening ? Icons.hearing_rounded : Icons.mic_none_rounded,
+                ),
+              ),
+            ],
           ),
           if (asking) const Busy(),
           if (problem != null) Problem(problem),
@@ -167,7 +229,17 @@ class _AskClaudeCardState extends State<AskClaudeCard> {
                 ),
               ),
             ),
-            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => _read(strAt(a, 'answer')!),
+                icon: Icon(
+                  _reading ? Icons.stop_rounded : Icons.volume_up_rounded,
+                ),
+                label: Text(_reading ? 'Stop reading' : 'Read aloud'),
+              ),
+            ),
+            const SizedBox(height: 4),
             Hint(
               [
                 'Answered by ${strAt(a, 'model') ?? 'Claude'}',

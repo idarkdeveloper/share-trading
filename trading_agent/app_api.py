@@ -144,14 +144,40 @@ def _symbol(query: str) -> str | None:
 
 
 def _match(rows: Any, text: str) -> list[dict[str, str]]:
-    """Up to MAX_MATCHES {symbol, name}: symbols that start with ``text`` first, then names that contain it."""
-    needle = text.lower()
+    """Up to MAX_MATCHES {symbol, name}, best first, scored as the dashboard's search is (``instruments.search``): the
+    code itself, the whole name, a code that starts with the text, a name that starts with it, every typed word starting
+    a word of the name ("tata mot", "hdfc bank"), then the text anywhere in the name."""
     clean = [(r["symbol"], r["name"]) for r in rows if isinstance(r, dict) and isinstance(r.get("symbol"), str)
              and isinstance(r.get("name"), str)] if isinstance(rows, list) else []
-    first = [(s, n) for s, n in clean if s.lower().startswith(needle)]
-    seen = {s for s, _ in first}
-    rest = [(s, n) for s, n in clean if s not in seen and needle in n.lower()]
-    return [{"symbol": s, "name": n} for s, n in (first + rest)[:MAX_MATCHES]]
+    code, plain = text.upper().replace(" ", ""), text.lower()
+    q = _norm_name(text)
+    words = q.split()
+    scored = []
+    for k, (s, n) in enumerate(clean):
+        name = _norm_name(n)
+        if s.upper() == code:
+            score = 100
+        elif q and name == q:
+            score = 95
+        elif s.upper().startswith(code):
+            score = 80
+        elif q and name.startswith(q):
+            score = 75
+        elif words and all(re.search(r"\b" + re.escape(w), name) for w in words):
+            score = 60
+        elif plain in n.lower():
+            score = 40
+        else:
+            continue
+        scored.append((-score, k, s, n))
+    return [{"symbol": s, "name": n} for _, _, s, n in sorted(scored)[:MAX_MATCHES]]
+
+
+def _norm_name(text: str) -> str:
+    """A company name as people type it: lower case, no punctuation, none of the words every name carries."""
+    t = re.sub(r"[^a-z0-9& ]+", " ", text.lower())
+    t = re.sub(r"\b(limited|ltd|the|india|of|and|co|company|corporation|corp)\b", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datetime] | None = None,
