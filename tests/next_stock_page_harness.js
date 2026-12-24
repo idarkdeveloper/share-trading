@@ -198,7 +198,10 @@ check("ranges: the eight of the engine; 1D names the previous close and draws In
   const lw = fakeLW(), r = await opened("SAMPLE-A", {lw, answers: {candles: (t, k) => (k === "1D" ? FX.candles_day : Object.assign(clone(FX.candles_daily), {note: "An engine note (invented)."}))}}), rg = (x) => btn(r, '[data-range="' + x + '"]');
   eq(r.root().querySelectorAll("button[data-range]").map(words), ["1D", "1W", "1M", "3M", "6M", "1Y", "5Y", "All"]); assert.ok(words(r.sec("chart")).includes("An engine note (invented)."));
   await r.press(rg("1D")); eq(r.of("candles")[1], ["candles", "SAMPLE-A", "1D", "NSE"]); assert.strictEqual(rg("1D").getAttribute("aria-pressed"), "true"); assert.strictEqual(r.dom.doc.activeElement, rg("1D"));
-  const c = lw.charts[lw.charts.length - 1]; assert.strictEqual(c.series[0].data[0].time, FX.candles_day.bars[0].time); assert.strictEqual(c.opts.timeScale.timeVisible, true); assert.ok(words(r.sec("chart")).includes("Previous close " + F.inr(FX.candles_day.prev_close)) && words(r.sec("chart")).includes("15 Dec 2026")); r.stop();
+  const c = lw.charts[lw.charts.length - 1]; assert.strictEqual(c.series[0].data[0].time, FX.candles_day.bars[0].time); assert.strictEqual(c.opts.timeScale.timeVisible, true); assert.ok(words(r.sec("chart")).includes("Previous close " + F.inr(FX.candles_day.prev_close)) && words(r.sec("chart")).includes("15 Dec 2026"));
+  const bars = FX.candles_day.bars, end = bars[bars.length - 1].close, hue = (x) => x.series[0].o.lineColor || x.series[0].o.color, token = require(path.join(dir, "components", "chart-panel.js")).token;
+  assert.ok(end > FX.candles_day.prev_close && end < bars[0].close, "the fixture's day ends over the previous close and under its first price"); assert.strictEqual(hue(c), token("--profit"), "1D: the colour is the day's change");
+  await r.press(rg("6M")); assert.ok(!lw.charts[lw.charts.length - 1].box.attrs["aria-label"].includes("previous close"), "no other range is measured from it"); r.stop();
 });
 check("ranges: pressing back to the range on show drops the one in flight; an empty range keeps the buttons and gives the engine's words", async () => {
   const r = await opened("SAMPLE-A", {answers: {candles: (t, k) => (k === "1D" ? FX.candles_day_none : FX.candles_daily)}}), rg = (x) => btn(r, '[data-range="' + x + '"]');

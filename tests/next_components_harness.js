@@ -1670,6 +1670,19 @@ check("chart clock: number times are dropped as before unless the caller says is
     const c = lw.charts[1]; assert.strictEqual(c.opts.timeScale.timeVisible, true); assert.strictEqual(c.series[0].data[0].time, at); assert.strictEqual(c.series[1].data.length, 2); assert.ok(c.box.attrs["aria-label"].endsWith("A dashed line shows the previous close, 1.5."));
   });
 });
+check("chart: with `previousClose` the line's colour and one more sentence say how the last value stands against it, not against the first value drawn", () => {
+  const at = Date.UTC(2026, 11, 15, 9, 15) / 1000, falling = [{t: at, v: 110}, {t: at + 300, v: 109}], rising = [{t: at, v: 105}, {t: at + 300, v: 106}];
+  const lw = fakeLW(), green = C.token("--profit"), red = C.token("--loss"), muted = C.token("--muted"); lw.LineStyle = {Dashed: 2};
+  const drawn = (points, previousClose) => { C.mount(chartShell(), Object.assign({points, clock: "ist-seconds"}, previousClose === undefined ? {} : {previousClose})); const c = lw.charts[lw.charts.length - 1], o = c.series[0].o; return [o.lineColor || o.color, c.box.attrs["aria-label"]]; };
+  withWindow({LightweightCharts: lw}, () => {
+    assert.strictEqual(drawn(falling)[0], red, "no base: as before"); assert.strictEqual(drawn(rising)[0], green, "no base: as before");
+    let r = drawn(falling, 108); assert.strictEqual(r[0], green, "under the first price, over the base"); assert.ok(r[1].startsWith("The value falls from 110") && r[1].endsWith(" The last value is above the previous close."), r[1]);
+    r = drawn(rising, 108); assert.strictEqual(r[0], red, "over the first price, under the base"); assert.ok(r[1].endsWith(" The last value is below the previous close."), r[1]);
+    r = drawn(falling, 109); assert.strictEqual(r[0], muted); assert.ok(r[1].endsWith(" The last value is the same as the previous close."), r[1]);
+    assert.strictEqual(drawn(falling.slice(0, 1), 108)[0], green, "one price is enough against a base");
+    for (const bad of [null, NaN, Infinity, "108"]) { r = drawn(falling, bad); assert.strictEqual(r[0], red, String(bad)); assert.ok(!r[1].includes("previous close"), r[1]); }
+  });
+});
 check("candle chart: the engine's series as they came, hollow up and filled down, five toggles, the bar under the pointer in words, the attribution on", () => {
   const K = require(path.join(dir, "candle-chart.js")), S = require(path.join(dir, "..", "pages", "stock-model.js")), {createDom} = require("./next_screener_dom.js");
   const FX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "next", "stock-page.json"), "utf8")), res = (k) => ({ok: true, data: FX[k]});

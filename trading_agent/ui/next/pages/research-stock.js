@@ -353,6 +353,7 @@
       else if (mount && deps.Chart) {
         var opts = {points: c.points, ranges: full ? FULL_RANGES : RANGES, range: dr.range, onRange: onRange}, prev = full && dr.range === "1D" ? c.previousClose : null;
         if (full && c.clock) opts.clock = c.clock;
+        if (prev) opts.previousClose = prev.value;   // the line is green above it and red below it, as the change in the price section is
         if (prev && c.points.length) { opts.compare = [{t: c.points[0].t, v: prev.value}, {t: c.points[c.points.length - 1].t, v: prev.value}]; opts.compareLabel = "the previous close, " + prev.text; }
         dr.chart = deps.Chart.mount(mount, opts);
       }

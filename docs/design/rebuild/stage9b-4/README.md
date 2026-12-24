@@ -86,11 +86,11 @@ Found by this check or in these pictures, and fixed:
 - "Export JSON" of the investor deals saved nothing when the factor screen was on the page too: the first section took the press. Each section now answers its own button only.
 - The insider trades and fund deals tables were cut at the drawer's edge with no cue that they scroll.
 - The change in money broke inside its brackets, and the figures of a similar stock stood above its name.
+- On 1D the line was red when the last price was under the day's first price, even when the stock was up from yesterday. The owner chose (2026-12-24) to compare it with the previous close, as the price section does (`day`). The other ranges are coloured as before, by their first price.
 
 Left as they are:
 
 - Following a link to a similar stock and coming back reads the first stock again. The page is drawn again at each address, so the copy kept for a minute is gone.
-- On 1D the line is red when the last price is under the day's first price, even when it is above the dashed previous close and the price section shows a gain (`day`).
 - The lowest price on the axis of `day` is cut in half, and the lowest one of `candles` touches the line under it. The chart library places them.
 - The price axis of the plain line chart has figures without a currency sign, for an Indian stock too. The candles have the sign.
 - The volume of a US, UK or Japan stock is grouped the Indian way (6,54,321).

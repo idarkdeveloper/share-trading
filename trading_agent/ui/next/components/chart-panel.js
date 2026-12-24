@@ -57,6 +57,8 @@
 
   function direction(list) { return list.length < 2 ? 0 : list[list.length - 1].value > list[0].value ? 1 : list[list.length - 1].value < list[0].value ? -1 : 0; }
 
+  // The last value against the previous close (1, -1 or 0) when the caller gave one, else null: such a chart (1D) is coloured by the day's change and not by the day's first price.
+  function against(list, close) { if (!list.length || typeof close !== "number" || !isFinite(close)) return null; var v = list[list.length - 1].value; return v > close ? 1 : v < close ? -1 : 0; }
   function describe(points, clock) {
     var list = clean(points, clock);
     if (!list.length) return NONE;
@@ -185,7 +187,7 @@
       if (!data.length) { fallback(box, NONE, ""); return; }
       try {
         if (lines) { drawLines(box, sentence); return; }
-        var d = direction(data), line = token(d > 0 ? "--profit" : d < 0 ? "--loss" : "--muted");
+        var vs = against(data, o.previousClose), d = vs === null ? direction(data) : vs, line = token(d > 0 ? "--profit" : d < 0 ? "--loss" : "--muted");
         chart = LW.createChart(box, chartOptions());
         var top = withAlpha(line, 0.14), bottom = withAlpha(line, 0), s;
         if (LW.AreaSeries && top && bottom)   // a soft fill under the line, from the line's own token colour
@@ -200,7 +202,7 @@
         chart.timeScale().fitContent();
         tidy(box);
         box.setAttribute("role", "img");
-        box.setAttribute("aria-label", (title ? title + ". " : "") + sentence + (other.length ? " " + (F.shown(o.compareLabel) === F.NA ? "A dashed line shows the second series: " + describe(compare, clock) : "A dashed line shows " + o.compareLabel + ".") : ""));
+        box.setAttribute("aria-label", (title ? title + ". " : "") + sentence + (vs === null ? "" : " The last value is " + (vs > 0 ? "above" : vs < 0 ? "below" : "the same as") + " the previous close.") + (other.length ? " " + (F.shown(o.compareLabel) === F.NA ? "A dashed line shows the second series: " + describe(compare, clock) : "A dashed line shows " + o.compareLabel + ".") : ""));
       } catch (e) { unchart(); fallback(box, "Chart not available", sentence); }
     }
     function drawLines(box, sentence) {
