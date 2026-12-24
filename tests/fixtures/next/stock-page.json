@@ -16,7 +16,8 @@
    "day_high": 113.62,
    "volume": 654321,
    "change": 4.5,
-   "change_pct": 0.041666666666666664
+   "change_pct": 0.041666666666666664,
+   "at": null
   },
   "week52": {
    "low": 81.0,
@@ -252,7 +253,8 @@
    "day_high": 113.52,
    "volume": 654321,
    "change": 4.300000000000011,
-   "change_pct": 0.03977798334875127
+   "change_pct": 0.03977798334875127,
+   "at": null
   },
   "week52": {
    "low": 81.07,
@@ -488,7 +490,8 @@
    "day_high": 251.0,
    "volume": 12000,
    "change": 2.0,
-   "change_pct": 0.008064516129032258
+   "change_pct": 0.008064516129032258,
+   "at": null
   },
   "week52": {
    "low": 200.0,
@@ -584,7 +587,8 @@
    "day_high": 113.62,
    "volume": 654321,
    "change": 4.5,
-   "change_pct": 0.041666666666666664
+   "change_pct": 0.041666666666666664,
+   "at": null
   },
   "week52": {
    "low": 81.0,
@@ -781,7 +785,8 @@
    "day_high": 113.62,
    "volume": 654321,
    "change": 4.5,
-   "change_pct": 0.041666666666666664
+   "change_pct": 0.041666666666666664,
+   "at": null
   },
   "week52": {
    "low": 81.0,
@@ -982,7 +987,8 @@
    "day_high": 44.44,
    "volume": 654321,
    "change": -3.0,
-   "change_pct": -0.06818181818181818
+   "change_pct": -0.06818181818181818,
+   "at": null
   },
   "week52": {
    "low": 33.0,
@@ -1210,7 +1216,8 @@
    "day_high": null,
    "volume": null,
    "change": null,
-   "change_pct": null
+   "change_pct": null,
+   "at": null
   },
   "week52": {
    "low": null,
@@ -1354,7 +1361,8 @@
    "day_high": null,
    "volume": null,
    "change": null,
-   "change_pct": null
+   "change_pct": null,
+   "at": null
   },
   "week52": {
    "low": null,
@@ -1425,7 +1433,8 @@
    "day_high": 214.52,
    "volume": 654321,
    "change": 2.4000000000000057,
-   "change_pct": 0.011428571428571456
+   "change_pct": 0.011428571428571456,
+   "at": null
   },
   "financial_currency": "USD",
   "week52": {
@@ -1599,7 +1608,8 @@
    "day_high": 73.22,
    "volume": 654321,
    "change": 0.5999999999999943,
-   "change_pct": 0.008344923504867792
+   "change_pct": 0.008344923504867792,
+   "at": null
   },
   "financial_currency": "EUR",
   "week52": {
@@ -1773,7 +1783,8 @@
    "day_high": 2930.01,
    "volume": 654321,
    "change": -51.0,
-   "change_pct": -0.017580144777662874
+   "change_pct": -0.017580144777662874,
+   "at": null
   },
   "financial_currency": "JPY",
   "week52": {
