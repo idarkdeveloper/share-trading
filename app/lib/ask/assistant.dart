@@ -64,6 +64,9 @@ class _AssistantMicState extends State<AssistantMic>
   bool _open = false, _muted = false, _picking = false;
   _Now _now = _Now.idle;
   String? _heard, _answer;
+
+  /// A question the assistant could not answer, waiting for your yes before it goes to Claude (which costs money).
+  String? _forClaude;
   int _turn = 0;
   ({String? chosen, List<VoiceOption> voices})? _voices;
 
@@ -107,7 +110,7 @@ class _AssistantMicState extends State<AssistantMic>
     setState(() {
       _open = true;
       _picking = false;
-      _heard = _answer = null;
+      _heard = _answer = _forClaude = null;
     });
     _set(_Now.listening);
     final heard = await _ears.listen();
@@ -133,7 +136,7 @@ class _AssistantMicState extends State<AssistantMic>
     await _voice.stop();
     setState(() {
       _heard = q.length > 300 ? q.substring(0, 300) : q;
-      _answer = null;
+      _answer = _forClaude = null;
       _picking = false; // the answer is shown where the voice list was
       _text.clear();
     });
@@ -144,21 +147,11 @@ class _AssistantMicState extends State<AssistantMic>
     }, waitFor: const Duration(seconds: 30));
     if (!mounted || turn != _turn) return;
     final body = r is Done ? r.body : null;
-    var said = strAt(body, 'say');
-    var ok = said != null;
+    final said = strAt(body, 'say');
     if (boolAt(body, 'ask_claude')) {
-      _set(_Now.claude);
-      final c = await actions.send('ask', {
-        'question': _heard,
-        'symbol': null,
-      }, waitFor: const Duration(seconds: 120));
-      if (!mounted || turn != _turn) return;
-      final answer = c is Done ? strAt(c.body, 'answer') : null;
-      // Claude's answer; else why there is none, and the assistant's own words stay
-      said =
-          answer ??
-          '${c is Done ? 'Claude gave no answer.' : problemWords(c)} $said';
-      ok = answer != null;
+      // a misheard sentence must not cost money: it is shown, and goes to Claude only on your yes
+      setState(() => _forClaude = _heard);
+      return _set(_Now.idle);
     }
     setState(
       () => _answer =
@@ -166,17 +159,43 @@ class _AssistantMicState extends State<AssistantMic>
     );
     if (said == null) return _set(_Now.idle);
     final symbol = strAt(body, 'symbol'), page = _pages[strAt(body, 'tab')];
-    if (ok && symbol != null) {
+    if (symbol != null) {
       widget.onOpenStock(symbol);
-    } else if (ok && page != null && go != null) {
+    } else if (page != null && go != null) {
       go(page.$1, page.$2);
     }
+    await _read(said, turn);
+  }
+
+  Future<void> _read(String said, int turn) async {
     if (_muted) return _set(_Now.idle);
     _voice.onDone = () {
       if (turn == _turn) _set(_Now.idle);
     };
     _set(_Now.speaking);
     if (!await _voice.speak(said) && turn == _turn) _set(_Now.idle);
+  }
+
+  /// Your yes: the waiting question goes to Claude. It is paid for and counts towards the day's questions.
+  Future<void> _askClaude() async {
+    final q = _forClaude;
+    if (q == null) return;
+    final turn = ++_turn;
+    final actions = ServicesScope.of(context).actions;
+    setState(() => _forClaude = null);
+    _set(_Now.claude);
+    final c = await actions.send('ask', {
+      'question': q,
+      'symbol': null,
+    }, waitFor: const Duration(seconds: 120));
+    if (!mounted || turn != _turn) return;
+    final answer = c is Done ? strAt(c.body, 'answer') : null;
+    setState(
+      () => _answer =
+          answer ?? (c is Done ? 'Claude gave no answer.' : problemWords(c)),
+    );
+    if (answer == null) return _set(_Now.idle);
+    await _read(answer, turn);
   }
 
   Future<void> _pick() async {
@@ -403,7 +422,28 @@ class _AssistantMicState extends State<AssistantMic>
             ),
           ),
         ),
-      if (_answer != null)
+      if (_forClaude != null) ...[
+        const Text(
+          'The assistant has no answer for that. Send it to Claude? It costs a few US cents.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 14.5, height: 1.4, color: Tokens.text),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            OutlinedButton(
+              onPressed: () => setState(() => _forClaude = null),
+              child: const Text('No'),
+            ),
+            const SizedBox(width: 12),
+            FilledButton(
+              onPressed: _askClaude,
+              child: const Text('Send to Claude'),
+            ),
+          ],
+        ),
+      ] else if (_answer != null)
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 220),
           child: SingleChildScrollView(
@@ -426,7 +466,7 @@ class _AssistantMicState extends State<AssistantMic>
           switch (_now) {
             _Now.listening =>
               'Pause when you are done, or tap the mic to stop.',
-            _Now.claude => 'The assistant has no answer, so this one goes to Claude. It costs a few US cents.',
+            _Now.claude => 'Claude is reading…',
             _Now.thinking => 'Working it out…',
             _ => 'Ask about your portfolio, the news or any share. Tap the microphone or type.',
           },

@@ -131,7 +131,7 @@ void main() {
   );
 
   testWidgets(
-    'a question it cannot answer goes on to Claude, and says it costs',
+    'a question it cannot answer goes to Claude only after you say yes',
     (t) async {
       final r = await _open(t, 'why did metals fall this month');
       r.srv.results['research'] = {
@@ -148,6 +148,12 @@ void main() {
       };
       await t.tap(find.bySemanticsLabel(_mic));
       await _wait(t);
+      // nothing is sent to Claude, and nothing is paid, until you say yes
+      expect(r.srv.posts.map((p) => p.$1), ['/v1/research']);
+      expect(find.textContaining('Send it to Claude?'), findsOneWidget);
+      expect(r.voice.said, isEmpty);
+      await t.tap(find.text('Send to Claude'));
+      await _wait(t);
       expect(r.srv.posts.map((p) => p.$1), ['/v1/research', '/v1/ask']);
       expect(r.srv.posts.last.$2, {
         'question': 'why did metals fall this month',
@@ -158,6 +164,23 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets('saying No sends nothing to Claude', (t) async {
+    final r = await _open(t, 'wy did mettle fall');
+    r.srv.results['research'] = {
+      'ok': true,
+      'intent': 'unknown',
+      'say': 'I did not understand that.',
+      'ask_claude': true,
+    };
+    await t.tap(find.bySemanticsLabel(_mic));
+    await _wait(t);
+    await t.tap(find.text('No'));
+    await _wait(t);
+    expect(r.srv.posts.map((p) => p.$1), ['/v1/research']);
+    expect(find.textContaining('Send it to Claude?'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets(
     'the voice can be chosen and tested, and answers can be silenced',
