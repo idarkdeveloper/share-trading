@@ -80,6 +80,12 @@ def test_price_block_and_change():
 
 
 def test_missing_modules_do_not_break_anything():
+    timed = full_result()
+    timed["price"] = {**timed.get("price", {}), "regularMarketTime": 1766138400}   # Friday 19 Dec 2025, 15:30 IST
+    assert sp.parse_price(timed)["at"] == "2025-12-19T10:00:00+00:00"
+    for odd in (None, 0, -5, 1e30, "x"):
+        timed["price"]["regularMarketTime"] = odd
+        assert sp.parse_price(timed)["at"] is None
     assert sp.parse_price({})["last"] is None and sp.parse_price({})["change"] is None
     # summaryDetail / financialData fill in when the price module is missing
     p = sp.parse_price({"summaryDetail": {"open": raw(10.0), "previousClose": raw(9.0), "dayLow": raw(9.5), "dayHigh": raw(10.5)},

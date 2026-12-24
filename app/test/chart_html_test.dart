@@ -1,0 +1,137 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:app/stock/chart_html.dart';
+
+Map<String, dynamic> row(
+  String d,
+  num c, {
+  num? v = 1000,
+  num? o,
+  num? h,
+  num? l,
+}) => {
+  'd': d,
+  'o': o ?? c - 1,
+  'h': h ?? c + 2,
+  'l': l ?? c - 2,
+  'c': c,
+  'v': v,
+};
+
+void main() {
+  group('chartBars', () {
+    test('sorts oldest first and keeps one bar per day (the last wins)', () {
+      final b = chartBars([
+        row('2026-03-02', 12),
+        row('2026-03-01', 10),
+        row('2026-03-02', 13),
+      ]);
+      expect(b.map((e) => e.time), ['2026-03-01', '2026-03-02']);
+      expect(b.last.close, 13);
+    });
+
+    test('drops rows with no real date or a missing or odd price', () {
+      final b = chartBars([
+        row('not a date', 5),
+        row('2026-03-01', 10),
+        {'d': '2026-03-02', 'o': 1, 'h': 2, 'l': 0, 'c': null},
+        {'d': '2026-03-03', 'o': 1, 'h': double.nan, 'l': 0, 'c': 1},
+        {'o': 1, 'h': 2, 'l': 0, 'c': 1},
+      ]);
+      expect(b.map((e) => e.time), ['2026-03-01']);
+    });
+
+    test('a missing or negative volume stays missing, never 0', () {
+      final b = chartBars([
+        row('2026-03-01', 10, v: null),
+        row('2026-03-02', 10, v: -5),
+        row('2026-03-03', 10, v: 7),
+      ]);
+      expect(b.map((e) => e.volume), [null, null, 7]);
+    });
+
+    test('nothing in, nothing out', () => expect(chartBars(const []), isEmpty));
+  });
+
+  group('buildChartHtml', () {
+    final bars = chartBars([row('2026-03-01', 100), row('2026-03-02', 110)]);
+    String page({bool candles = true, double? avg}) => buildChartHtml(
+      bars: bars,
+      candles: candles,
+      libJs: '/*LIB*/var LightweightCharts;',
+      average: avg,
+    );
+
+    test(
+      'inlines the library and the data, and loads nothing from the network',
+      () {
+        final h = page();
+        expect(h, contains('/*LIB*/'));
+        expect(h, contains('"time":"2026-03-02"'));
+        expect(h, contains('"close":110.0'));
+        // outside the inlined library, the page references no address, script file or link
+        expect(h, isNot(contains('http')));
+        expect(h, isNot(contains('src=')));
+        expect(h, isNot(contains('<a ')));
+        expect(h, isNot(contains('fetch(')));
+      },
+    );
+
+    test('candles or an area line', () {
+      expect(page(candles: true), contains('addCandlestickSeries'));
+      expect(page(candles: true), isNot(contains('addAreaSeries')));
+      expect(page(candles: false), contains('addAreaSeries'));
+      expect(page(candles: false), contains('"value":110.0'));
+    });
+
+    test('volume bars are always there, coloured by the day\'s direction', () {
+      final h = page();
+      expect(h, contains('addHistogramSeries'));
+      expect(h, contains('"value":1000.0'));
+    });
+
+    test(
+      'your average becomes a dashed price line, only when there is one',
+      () {
+        expect(page(avg: 444), contains('createPriceLine({ price: 444.0'));
+        expect(page(avg: 444), contains('lineStyle: 2'));
+        expect(page(), isNot(contains('createPriceLine')));
+        expect(page(avg: double.nan), isNot(contains('createPriceLine')));
+        expect(page(avg: -3), isNot(contains('createPriceLine')));
+      },
+    );
+
+    test('a falling chart is drawn in the loss colour, a rising one in the profit colour', () {
+      final down = chartBars([row('2026-03-01', 110), row('2026-03-02', 100)]);
+      expect(
+        buildChartHtml(bars: down, candles: false, libJs: '', average: null),
+        contains("lineColor: '#FF9A9A'"),
+      );
+      expect(
+        buildChartHtml(bars: bars, candles: false, libJs: '', average: null),
+        contains("lineColor: '#5FE0AC'"),
+      );
+    });
+  });
+
+  test('ChartSpec compares by what it draws', () {
+    final a = ChartSpec(
+      rows: [row('2026-03-01', 1)],
+      candles: true,
+      average: 5,
+    );
+    final b = ChartSpec(
+      rows: [row('2026-03-01', 1)],
+      candles: true,
+      average: 5,
+    );
+    expect(a, b);
+    expect(
+      a == ChartSpec(rows: [row('2026-03-01', 1)], candles: false, average: 5),
+      isFalse,
+    );
+    expect(
+      a == ChartSpec(rows: [row('2026-03-01', 1)], candles: true, average: 6),
+      isFalse,
+    );
+  });
+}

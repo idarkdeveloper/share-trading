@@ -105,6 +105,14 @@ def period_label(iso: str) -> str:
     return datetime.fromisoformat(iso).strftime("%b '%y")
 
 
+def _iso_time(v: float | None) -> str | None:
+    """Unix seconds as an ISO time in UTC, or None when missing or out of range."""
+    try:
+        return datetime.fromtimestamp(v, tz=timezone.utc).isoformat(timespec="seconds") if v and v > 0 else None
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 def parse_price(result: dict[str, Any]) -> dict[str, Any]:
     """Open, previous close, day range, volume and the last price. The ``price`` module wins; summaryDetail and
     financialData fill the gaps when Yahoo leaves it out. Change is computed from the last price and previous close."""
@@ -126,6 +134,7 @@ def parse_price(result: dict[str, Any]) -> dict[str, Any]:
             "prev_close": prev, "day_low": first((pr, "regularMarketDayLow"), (sd, "dayLow"), (sd, "regularMarketDayLow")),
             "day_high": first((pr, "regularMarketDayHigh"), (sd, "dayHigh"), (sd, "regularMarketDayHigh")),
             "volume": None if vol is None else int(vol), "change": change, "change_pct": change_pct,
+            "at": _iso_time(_raw(pr, "regularMarketTime")) if last is not None else None,   # when ``last`` traded
             "name": name if isinstance(name, str) and name.strip() else None}
 
 

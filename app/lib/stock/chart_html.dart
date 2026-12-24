@@ -1,0 +1,138 @@
+import 'dart:convert';
+
+import '../data/json_read.dart';
+
+/// What the chart is asked to draw: the candle rows from the stock feed, line or candles, and your average cost.
+class ChartSpec {
+  const ChartSpec({required this.rows, required this.candles, this.average});
+  final List<Json> rows;
+  final bool candles;
+
+  /// Your average cost, drawn as a dashed line, or null.
+  final double? average;
+
+  // rows are compared by their ends, not by identity: a refresh with the same candles must not reload the chart
+  String get _signature => rows.isEmpty
+      ? ''
+      : '${rows.length}|${rows.first['d']}|${rows.first['c']}|${rows.last['d']}|${rows.last['c']}';
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChartSpec &&
+      other.candles == candles &&
+      other.average == average &&
+      other._signature == _signature;
+
+  @override
+  int get hashCode => Object.hash(candles, average, _signature);
+}
+
+class ChartBar {
+  const ChartBar(
+    this.time,
+    this.open,
+    this.high,
+    this.low,
+    this.close,
+    this.volume,
+  );
+  final String time;
+  final double open, high, low, close;
+  final double? volume;
+}
+
+final _isoDay = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+/// The rows the chart can draw: a real date, and finite open, high, low and close. Oldest first, one per day (the chart
+/// refuses repeated or out-of-order days). A missing volume stays missing.
+List<ChartBar> chartBars(List<Json> rows) {
+  final byDay = <String, ChartBar>{};
+  for (final r in rows) {
+    final d = strAt(r, 'd');
+    final o = numAt(r, 'o'),
+        h = numAt(r, 'h'),
+        l = numAt(r, 'l'),
+        c = numAt(r, 'c');
+    if (d == null || !_isoDay.hasMatch(d)) continue;
+    if ([o, h, l, c].any((x) => x == null || !x.isFinite)) continue;
+    final v = numAt(r, 'v');
+    byDay[d] = ChartBar(
+      d,
+      o!.toDouble(),
+      h!.toDouble(),
+      l!.toDouble(),
+      c!.toDouble(),
+      v != null && v.isFinite && v >= 0 ? v.toDouble() : null,
+    );
+  }
+  final days = byDay.keys.toList()..sort();
+  return [for (final d in days) byDay[d]!];
+}
+
+// the app's colours, as the page needs them
+const _up = '#5FE0AC',
+    _down = '#FF9A9A',
+    _muted = '#C9B8BF',
+    _amber = '#F8C257';
+
+/// The whole page the web view loads: Lightweight Charts (inlined, so nothing is fetched), your candles as data, a volume
+/// histogram under the price, and your average cost as a dashed line. It has no links and loads nothing from the network.
+String buildChartHtml({
+  required List<ChartBar> bars,
+  required bool candles,
+  required String libJs,
+  double? average,
+}) {
+  final up = bars.isEmpty || bars.last.close >= bars.first.close;
+  final price = jsonEncode([
+    for (final b in bars)
+      candles
+          ? {
+              'time': b.time,
+              'open': b.open,
+              'high': b.high,
+              'low': b.low,
+              'close': b.close,
+            }
+          : {'time': b.time, 'value': b.close},
+  ]);
+  final volume = jsonEncode([
+    for (final b in bars)
+      if (b.volume != null)
+        {
+          'time': b.time,
+          'value': b.volume,
+          'color': b.close >= b.open
+              ? 'rgba(95,224,172,0.40)'
+              : 'rgba(255,154,154,0.40)',
+        },
+  ]);
+  final lineColor = up ? _up : _down;
+  final rgb = up ? '95,224,172' : '255,154,154';
+  final areaTop = 'rgba($rgb,0.35)', areaBottom = 'rgba($rgb,0.02)';
+  return '''<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}#c{position:absolute;left:0;top:0;right:0;bottom:0}</style>
+<script>$libJs</script></head>
+<body><div id="c"></div>
+<script>
+const chart = LightweightCharts.createChart(document.getElementById('c'), {
+  autoSize: true,
+  layout: { background: { type: 'solid', color: 'transparent' }, textColor: '$_muted', fontSize: 11 },
+  grid: { vertLines: { color: 'rgba(255,225,232,0.06)' }, horzLines: { color: 'rgba(255,225,232,0.06)' } },
+  rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.28 } },
+  timeScale: { borderVisible: false, fixLeftEdge: true, fixRightEdge: true },
+  crosshair: { mode: 0 },
+  handleScroll: { vertTouchDrag: false },
+  handleScale: { axisPressedMouseMove: false }
+});
+const series = ${candles ? "chart.addCandlestickSeries({ upColor: '$_up', downColor: '$_down', wickUpColor: '$_up', wickDownColor: '$_down', borderVisible: false })" : "chart.addAreaSeries({ lineColor: '$lineColor', topColor: '$areaTop', bottomColor: '$areaBottom', lineWidth: 2 })"};
+series.setData($price);
+const vol = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol', lastValueVisible: false, priceLineVisible: false });
+chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
+vol.setData($volume);
+${average == null || !average.isFinite || average <= 0 ? '' : "series.createPriceLine({ price: $average, color: '$_amber', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Your average' });"}
+chart.timeScale().fitContent();
+</script></body></html>''';
+}
