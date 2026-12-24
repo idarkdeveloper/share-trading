@@ -8,6 +8,9 @@
 //                        a figure is shown in the currency the engine sent with it, never in this one
 //   NOTE                 the engine's own sentence that these stocks are for viewing only
 //   VIEW_ONLY            the short sentence the forms show
+//   CHOICES              the four buttons of the market picker, [key, words]; "IN" is India, the one chosen on every open, and is never sent
+//   EMPTY_SEARCH         what an empty foreign search list says: the engine answers an empty list for a failed search too
+//   rows(foreign)        the lines that say which market a stock is in, from {name, exchange, currency}: [{label, value}]
 (function () {
   "use strict";
   //#region registration
@@ -24,6 +27,9 @@
   var NOTE = "US, UK and Japan stocks are for viewing only: no orders, practice or real.";
   var VIEW_ONLY = "View only: no orders for US, UK or Japan stocks.";
 
+  var CHOICES = Object.freeze([Object.freeze(["IN", "India"]), Object.freeze(["US", "US"]), Object.freeze(["UK", "UK"]), Object.freeze(["JP", "Japan"])]);
+  var EMPTY_SEARCH = "No match, or the search could not be reached. You can still look up the code.";
+
   function code(v) { return typeof v === "string" ? v.trim().toUpperCase() : ""; }
   function info(key) { return KEYS.indexOf(key) >= 0 ? Object.assign({}, MARKETS[key]) : null; }
   function of(v) {
@@ -34,6 +40,7 @@
     var c = code(text), m = info(code(key));
     return c === "" || m === null || c.indexOf(".") >= 0 ? c : c + m.suffix;   // (a code that is foreign already has its dot)
   }
+  function rows(f) { return [{label: "Market", value: f.name}, {label: "Exchange", value: f.exchange}, {label: "Prices in", value: f.currency === "GBp" ? "GBp (pence)" : f.currency}]; }
 
-  publish("Markets", Object.freeze({KEYS: KEYS, of: of, qualify: qualify, info: info, NOTE: NOTE, VIEW_ONLY: VIEW_ONLY}));
+  publish("Markets", Object.freeze({KEYS: KEYS, of: of, qualify: qualify, info: info, NOTE: NOTE, VIEW_ONLY: VIEW_ONLY, CHOICES: CHOICES, EMPTY_SEARCH: EMPTY_SEARCH, rows: rows}));
 })();

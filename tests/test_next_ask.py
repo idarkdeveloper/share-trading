@@ -208,9 +208,10 @@ def test_the_ask_model_and_service_are_loaded_once_before_the_pages_that_will_us
     for banned in ("/api/", "/demo", "fetch(", "XMLHttpRequest", "localStorage", "sessionStorage", "document.cookie", "eval(", "new Function", "new Date", "Date.now", "askPost", "AskService", "PracticeService",
                    "practicePost", "ApprovalsService", "settingsPost", "researchPost", "Claude", "₹"):
         assert banned not in model, banned
+    assert "not in the new dashboard yet" not in model, "US, UK and Japan stocks have a page now (part 4, task 9)"
     # the sentences the plan fixes are written once each, in the model
     for words in ('"Search a share or page, or ask"', '"Share search is unavailable right now."', '"No answer came in time. Asking only reads, so nothing was changed. You can ask again."',
-                  '"About today, not the replay day."', '"US, UK and Japan stock pages are not in the new dashboard yet."', '"A local model read this sentence. The figures are the engine\'s own."',
+                  '"About today, not the replay day."', '"A local model read this sentence. The figures are the engine\'s own."',
                   '"This browser has no speech input. Type your question."', '"No on-device English voice was found, so answers are text only."', '"Live account"', '"Practice account"', '"Not it?"',
                   '"Open stock page"', '"Position size"', '"Practice buy"', '"Read aloud"', '"Stop reading"', '"Asking…"'):
         assert model.count(words) == 1, words

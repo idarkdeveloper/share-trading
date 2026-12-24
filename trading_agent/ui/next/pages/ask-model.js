@@ -45,7 +45,7 @@
   var BUTTON = "Search a share or page, or ask";
   var PLACEHOLDER = "Type a share, a page or a question";
   var SEARCHING = "Searching…", NO_MATCH = "No match", UNAVAILABLE = "Share search is unavailable right now.";
-  var SEARCH_SCOPE = "Finds shares listed in India and this dashboard's pages.";
+  var SEARCH_SCOPE = "Finds shares of the market you pick, and this dashboard's pages.";
   var AS_TYPED = "as typed", ASK_PREFIX = "Ask: ";
   var OPEN_STOCK = "Open stock page", POSITION_SIZE = "Position size", PRACTICE_BUY = "Practice buy";
   var ACTIONS_NOTE = "Three links. Practice buy opens the practice order form with this stock filled in. Nothing is sent from here.";
@@ -58,7 +58,7 @@
   var NO_SAY = "The engine sent no sentence with this answer.";
   var LIVE_HEADING = "Live account", PRACTICE_HEADING = "Practice account";
   var REPLAY_NOTE = "About today, not the replay day.";
-  var FOREIGN_NOTE = "US, UK and Japan stock pages are not in the new dashboard yet.";
+  var FOREIGN_NOTE = Markets.NOTE;   // a US, UK or Japan stock has a page to read and nothing else
   var MODEL_NOTE = "A local model read this sentence. The figures are the engine's own.";
   var NOT_IT = "Not it?";
   var NEWS_LOADING = "Reading today's news…", NEWS_NONE = "No headlines to show.";
@@ -130,14 +130,14 @@
   function rows(text, destinations, shares) {
     var t = typeof text === "string" ? text.trim() : "", n = count(t), out = [], note = null;
     if (n === 0) return {rows: out, note: null};
-    var sh = isObj(shares) ? shares : {}, state = sh.state, wanted = shareQuery(t) !== null;
+    var sh = isObj(shares) ? shares : {}, state = sh.state, wanted = shareQuery(t) !== null, market = Markets.KEYS.indexOf(sh.market) >= 0 ? sh.market : null;
     var pages = pageRows(t.toLowerCase(), destinations);
     var found = wanted && state === "ready" ? shareRows(sh.matches) : [];
     pages.forEach(function (p) { if (p.rank <= 1) out.push(p.row); });
     found.forEach(function (r) { out.push(r); });
     pages.forEach(function (p) { if (p.rank > 1) out.push(p.row); });
     // a valid code that matched no share (or could not be looked for): offered as typed, once the search has answered
-    var typed = typedSymbol(t);
+    var typed = typedSymbol(market === null ? t : Markets.qualify(t, market));
     if (typed !== null && wanted && (state === "ready" || state === "failed") && found.length === 0)
       out.push({kind: "typed", symbol: typed, label: typed + " " + AS_TYPED});
     var matched = pages.length > 0 || found.length > 0, settled = !wanted || state === "ready" || state === "failed";
@@ -146,6 +146,7 @@
     if (note === null) {
       if (wanted && state === "searching") note = SEARCHING;
       else if (wanted && state === "failed") note = UNAVAILABLE;
+      else if (market !== null && wanted && state === "ready" && found.length === 0) note = Markets.EMPTY_SEARCH;   // (a failed foreign search reads as an empty list)
       else if (!matched && settled) note = NO_MATCH;
     }
     return {rows: out, note: note};
@@ -153,10 +154,11 @@
   // nothing typed yet: the one fixed row (a read of today's headlines; it asks no question)
   function emptyRows() { return [{kind: "news", label: NEWS_ROW}]; }
   function found(n) { return typeof n !== "number" || n < 1 ? "" : n === 1 ? "1 result" : n + " results"; }
-  // a share's second step: three links and nothing else
+  // a share's second step: three links and nothing else; a US, UK or Japan share has one, its stock page
   function actions(symbol) {
     var s = exact(symbol);
-    if (s === null || isForeign(s) || !Addr) return [];
+    if (s === null || !Addr) return [];
+    if (isForeign(s)) return [{key: "open", label: OPEN_STOCK, href: stockHref(s)}];
     return [{key: "open", label: OPEN_STOCK, href: stockHref(s)}, {key: "size", label: POSITION_SIZE, href: href("research", {size: s})},
       {key: "buy", label: PRACTICE_BUY, href: href("portfolio", {account: "practice", buy: s})}];
   }
@@ -209,7 +211,7 @@
     var out = [];
     (Array.isArray(list) ? list : []).forEach(function (m) {
       var sym = isObj(m) ? exact(m.symbol) : null;
-      if (sym === null || isForeign(sym) || out.length >= MAX_ALTERNATIVES) return;
+      if (sym === null || out.length >= MAX_ALTERNATIVES) return;
       var name = str(m.name);
       out.push({label: name === null ? sym : sym + " · " + name, href: stockHref(sym)});
     });
@@ -224,6 +226,7 @@
     if (intent === "open_stock" || intent === "open_chart" || intent === "open_size") {
       var sym = exact(args.ticker);
       if (sym !== null && isForeign(sym)) v.notes.push(FOREIGN_NOTE);
+      if (sym !== null && isForeign(sym) && intent === "open_size") v.links = actions(sym).map(function (a) { return {label: a.label, href: a.href}; });   // no size is worked out for it: only its page
       else if (sym !== null) v.open = intent === "open_size" ? href("research", {size: sym}) : stockHref(sym);
       if (intent !== "open_size" && v.open !== null) { v.links = alternatives(args.alternatives); if (v.links.length) v.linksLabel = NOT_IT; }
     } else if (intent === "open_tab") {

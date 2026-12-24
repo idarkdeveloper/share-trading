@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: planned 2026-12-23, after Part 3 was built and merged (PR #111). Tasks 1 to 5 are built (2026-12-23); see "Found while building (Tasks 1 to 5)". Tasks 6 to 12 are not started. The calls below (R1 to R12) are mine; the owner can change any of them during the build. The owner has answered the two open decisions: D1, both candles and indicators; D2, yes, on a button press only.
+Status: planned 2026-12-23, after Part 3 was built and merged (PR #111). Tasks 1 to 11 are built (2026-12-23); see the two "Found while building" lists. Task 12 is not started. The calls below (R1 to R12) are mine; the owner can change any of them during the build. The owner has answered the two open decisions: D1, both candles and indicators; D2, yes, on a button press only.
 
 **Goal:** the last of stage 9b's four parts (`2026-12-22-rebuild-9b-practice-side.md`). After it, today's dashboard has nothing in these areas that the new shell lacks, except what "What Part 4 does not do" lists.
 
@@ -223,59 +223,59 @@ Order: Task 1 first. Tasks 2 to 5 before 6 to 9. Tasks 10 and 11 depend on nothi
 
 **Files:** new `pages/stock-sections.js`; `pages/research-stock.js`, `styles/research.css`, `index.html`, `tests/next_stock_harness.js`, `tests/test_next_research.py` (script order).
 
-- [ ] The sections of R8, handed in as `deps.More`, so the older rigs draw as before.
-- [ ] Financials with the quarterly or yearly choice; shareholding with the quarter choice; both as tables with bars, a loss marked in words.
-- [ ] A similar stock opens its drawer and changes the address; Back returns.
-- [ ] News labels and "Read again" (R7).
-- [ ] D2: "Show my holding" reads `PortfolioService` once per press and draws the engine's `qty`, `avg_price`, `value`, `pl`, `pl_pct` for the matching code, headed "Your Groww holding (read-only)"; Live view only; "You do not hold this in Groww." only when the read was good.
-- [ ] Nothing here sends; every engine text is escaped; outside links keep the http and https rule.
+- [x] The sections of R8, handed in as `deps.More`, so the older rigs draw as before.
+- [x] Financials with the quarterly or yearly choice; shareholding with the quarter choice; both as tables with bars, a loss marked in words.
+- [x] A similar stock opens its drawer and changes the address; Back returns.
+- [x] News labels and "Read again" (R7).
+- [x] D2: "Show my holding" reads `PortfolioService` once per press and draws the engine's `qty`, `avg_price`, `value`, `pl`, `pl_pct` for the matching code, headed "Your Groww holding (read-only)"; Live view only; "You do not hold this in Groww." only when the read was good.
+- [x] Nothing here sends; every engine text is escaped; outside links keep the http and https rule.
 
 ### Task 7: The exchange switch and the ranges
 
 **Files:** `pages/research-stock.js`, `components/chart-panel.js`, `styles/research.css`, the harnesses.
 
-- [ ] R6, with the late-answer test in both directions; the one minute memory is kept per code and exchange.
-- [ ] The eight ranges and the clock option (R9); the engine's notes under the chart; the previous close named for 1D.
-- [ ] BSE announcements with the engine's sentence when BSE refused the server.
-- [ ] Every other chart of the shell draws the same (`tests/next_components_harness.js`).
+- [x] R6, with the late-answer test in both directions; the one minute memory is kept per code and exchange.
+- [x] The eight ranges and the clock option (R9); the engine's notes under the chart; the previous close named for 1D.
+- [x] BSE announcements with the engine's sentence when BSE refused the server.
+- [x] Every other chart of the shell draws the same (`tests/next_components_harness.js`).
 
 ### Task 8: Candles and indicators (only what D1 keeps)
 
 **Files:** new `components/candle-chart.js`, `styles/charts.css`, `pages/research-stock.js`, `index.html`, `tests/test_next_components.py`, `tests/next_components_harness.js`.
 
-- [ ] The vendored chart library, already loaded; the engine's own series only, nothing worked out in the page. Colours read from the tokens.
-- [ ] Line or Candles; five on and off buttons (averages, Bollinger, RSI, MACD, volume) with `aria-pressed`, shown for candles; only volume for 1D and 1W, and a line that says why.
-- [ ] A text line gives the bar under the pointer, and the last bar otherwise; the chart has a described label. Up and down differ by more than colour (hollow and filled).
-- [ ] The library's attribution stays visible. Nothing is remembered. If the library is missing, the line chart's fallback is used.
+- [x] The vendored chart library, already loaded; the engine's own series only, nothing worked out in the page. Colours read from the tokens.
+- [x] Line or Candles; five on and off buttons (averages, Bollinger, RSI, MACD, volume) with `aria-pressed`, shown for candles; only volume for 1D and 1W, and a line that says why.
+- [x] A text line gives the bar under the pointer, and the last bar otherwise; the chart has a described label. Up and down differ by more than colour (hollow and filled).
+- [x] The library's attribution stays visible. Nothing is remembered. If the library is missing, the line chart's fallback is used.
 
 ### Task 9: US, UK and Japan stocks
 
 **Files:** `pages/research-stock.js`, `pages/palette.js`, `pages/ask-model.js`, `pages/ask-panel.js`, `pages/screener-model.js`, `styles/research.css`, `styles/layout.css`; `tests/next_ask_harness.js` (142 to 144, 204 to 211), `tests/next_ask_page_harness.js` (316 to 321, 475 to 477, 763), `tests/test_next_ask.py` (213), `tests/next_screener_harness.js`.
 
-- [ ] The picker (R2) in both places. In the look-up it is handed in as `deps.Markets`, so the Live baseline holds without being remade.
-- [ ] The foreign card and drawer: market name, exchange, currency, "View only", the engine's note, the sections of R8.
-- [ ] "US, UK and Japan stock pages are not in the new dashboard yet." goes. A foreign share's second step in the search has one link, "Open stock page", and the note. An Ask answer about one opens its page. The pinned tests change with it, on purpose.
-- [ ] The Screener's drawer links to the page for foreign rows (`linkNote` today); its one pinned link text does not change. The mapping from the Screener's code to the engine's ending is taken from the row, never guessed: no ending, no link.
-- [ ] A test walks every control of the foreign card, drawer and search step: none leads to size, a practice order or an approval.
+- [x] The picker (R2) in both places. In the look-up it is handed in as `deps.Markets`, so the Live baseline holds without being remade.
+- [x] The foreign card and drawer: market name, exchange, currency, "View only", the engine's note, the sections of R8.
+- [x] "US, UK and Japan stock pages are not in the new dashboard yet." goes. A foreign share's second step in the search has one link, "Open stock page", and the note. An Ask answer about one opens its page. The pinned tests change with it, on purpose.
+- [x] The Screener's drawer links to the page for foreign rows (`linkNote` today); its one pinned link text does not change. The mapping from the Screener's code to the engine's ending is taken from the row, never guessed: no ending, no link.
+- [x] A test walks every control of the foreign card, drawer and search step: none leads to size, a practice order or an approval.
 
 ### Task 10: The fan chart
 
 **Files:** new `components/fan-chart.js`; `pages/strategy-backtest-model.js`, `pages/strategy-results.js`, `styles/charts.css`, `styles/strategy.css`, `index.html`, `tests/test_next_components.py`, `tests/next_components_harness.js`, `tests/next_strategy_harness.js`.
 
-- [ ] R10. The model checks that all six lists have the same length, are numbers and start together; otherwise no fan, and the ranges stay.
-- [ ] No inline colour: classes and tokens only. Readable at 390 px. The legend names every band and line; the table gives the last month.
-- [ ] It adds no second chart of the library, so the attribution rule (`logoFree`) is untouched.
-- [ ] The section's markup changes only when a fan is there; a result without one is byte-identical.
+- [x] R10. The model checks that all six lists have the same length, are numbers and start together; otherwise no fan, and the ranges stay.
+- [x] No inline colour: classes and tokens only. Readable at 390 px. The legend names every band and line; the table gives the last month.
+- [x] It adds no second chart of the library, so the attribution rule (`logoFree`) is untouched.
+- [x] The section's markup changes only when a fan is there; a result without one is byte-identical.
 
 ### Task 11: Export JSON and Open in Screener
 
 **Files:** new `components/file-save.js`; `pages/strategy-results.js`, `pages/strategy-tools-model.js`, `pages/strategy.js`, `index.html`; `tests/next_strategy_harness.js`, `tests/test_next_strategy.py`, `tests/test_next_components.py`.
 
-- [ ] R12. The saved text parses back to exactly the object of the state; the address of the file is released after use and when the page is left.
-- [ ] A source test: `createObjectURL` stands only in `file-save.js` and `screener.js`; `file-save.js` names no route and no sending word. `screener.js` and its scan are not touched.
-- [ ] A forged press with no result saves nothing. Names with quotes, slashes or a path give a safe file name.
-- [ ] The Screener link for each of the six lists opens that list with the preset (checked through `ScreenerModel.fromAddress`).
-- [ ] The page's lead line stays true: nothing here starts a run.
+- [x] R12. The saved text parses back to exactly the object of the state; the address of the file is released after use and when the page is left.
+- [x] A source test: `createObjectURL` stands only in `file-save.js` and `screener.js`; `file-save.js` names no route and no sending word. `screener.js` and its scan are not touched.
+- [x] A forged press with no result saves nothing. Names with quotes, slashes or a path give a safe file name.
+- [x] The Screener link for each of the six lists opens that list with the preset (checked through `ScreenerModel.fromAddress`).
+- [x] The page's lead line stays true: nothing here starts a run.
 
 ### Task 12: Pictures, the folder and the roadmap
 
@@ -299,6 +299,19 @@ Order: Task 1 first. Tasks 2 to 5 before 6 to 9. Tasks 10 and 11 depend on nothi
 8. **A fund has no key figures section** either, as on today's page: all but the 52-week range is empty, and that range is in Performance.
 9. **No change to the Strategy lab's fixtures was needed:** `strategy-backtest.json` already holds a result without a fan (`state_factor_novalidation`).
 10. **For Task 6:** `StockMoreModel.FOREIGN_LINE` names five sections, and `StockModel.MISSING` (drawn today) names three. When the new sections arrive, draw the first and drop the second.
+
+## Found while building (Tasks 6 to 11)
+
+1. **The exchange buttons stand above the Price section**, not inside one: they govern the price, the chart and the announcements. Each title that depends on them ends in "NSE" or "BSE". A code that ends in .BO has no buttons and one line that says BSE prices are shown.
+2. **No market picker in the look-up while Practice is shown.** The practice look-up takes NSE codes only (its own rule). A US, UK or Japan page is still reached from the header's search there.
+3. **The look-up of a code with a dot in it, such as BRK.B, gets no ending** (`Markets.qualify`, as `markets.py`). It is then looked up as an Indian code. As today; the suggestions give the right code.
+4. **A question about the size of a US, UK or Japan stock opens no page by itself.** The answer carries the view-only line and one link, "Open stock page". A foreign stock among the "Not it?" links is no longer left out, since it has a page.
+5. **The Screener's files may not name `components/markets.js`** (the scan in `tests/test_next_shell.py`), so the check that a row carries its own market's ending is written in `screener-model.js`, and a test compares it with the shell's rule. The sentence "The stock page covers NSE stocks only." is gone.
+6. **R10 says a result without a fan "says so"; Task 10 says it is byte-identical.** Both cannot add a line, so the second holds: the fold keeps its title "Resampled ranges" and nothing is added.
+7. **An investor deals run in which no deal could be priced has no Export button.** The section shows its empty line there; today's page exports it.
+8. **The old legend's own percent change over the range is not drawn:** the page worked it out.
+9. **The shell has one dark look.** With the browser asking for a light one the pages draw the same.
+10. **`tools/next_check.js` was changed in four places** because of this part: the four market buttons are allowed on AI research, the Screener's US drawer has its one link, the scope line of the search dialog, and "Export JSON" and "Open in Screener" on the Strategy lab (stage 7). Stage 6 still draws the drawer from the older `research-stock.json`, which has few of the new sections: `--stage9b4` (Task 12) must draw them from `stock-page.json`.
 
 ## Risks, and what cannot be checked in the sandbox
 

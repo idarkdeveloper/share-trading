@@ -2,6 +2,7 @@
 // Prints {"n": checks run, "failures": [...]} for tests/test_next_components.py.
 const assert = require("assert");
 const path = require("path");
+const fs = require("fs");
 const dir = path.join(__dirname, "..", "trading_agent", "ui", "next", "components");
 const F = require(path.join(dir, "format.js")), Fresh = require(path.join(dir, "freshness.js"));
 F.requireClock(true);   // a time label made with no clock (undefined) fails the harness; only an explicit null means "no clock: the full date"
@@ -1653,6 +1654,62 @@ check("large: the engine's crore figure written out in full units of its own cur
     [99.9999, "USD", "$1.00B"], [-12.5, "USD", "\u2212$125M"], [0, "USD", "$0"], [-0, "USD", "$0"], [100, "EUR", "EUR 1.00B"], [1234, "INR", "₹1,234 Cr"], [-1234.5, "INR", "\u2212₹1,234.50 Cr"]]) assert.strictEqual(F.large(v, c), w, v + " " + c);
   for (const c of [undefined, null, "", "<b>", "constructor"]) assert.strictEqual(F.large(5, c), NA, String(c));
   for (const v of [null, undefined, NaN, Infinity, "5", 1e300]) assert.strictEqual(F.large(v, "USD"), NA, String(v));
+});
+
+// ---- stage 9b, part 4: the clock of the 1D and 1W bars, and the candle chart ----
+check("chart clock: number times are dropped as before unless the caller says ist-seconds; then they are used and worded as they stand", () => {
+  const at = Date.UTC(2026, 11, 15, 9, 15) / 1000, pts = [{t: at, v: 1}, {t: at + 300, v: 2}, {t: "x", v: 3}, {t: 1.5, v: 4}];
+  assert.deepStrictEqual(C.series(pts), []); assert.strictEqual(C.describe(pts), "No data to chart"); assert.deepStrictEqual(C.series(pts, "utc"), []);
+  assert.deepStrictEqual(C.series(pts, "ist-seconds"), [{time: at, value: 1}, {time: at + 300, value: 2}]);
+  assert.strictEqual(C.describe(pts, "ist-seconds"), "The value rises from 1 on 15 Dec 2026, 09:15 IST to 2 on 15 Dec 2026, 09:20 IST.");
+  assert.strictEqual(require(path.join(dir, "..", "pages", "stock-model.js")).chartTime(at), "15 Dec 2026, 09:15 IST", "the same words as the stock model's");
+  const lw = fakeLW(), el = chartShell(); lw.LineStyle = {Dashed: 2};
+  withWindow({LightweightCharts: lw}, () => {
+    C.mount(el, {points: pts3}); assert.deepStrictEqual(lw.charts[0].opts.timeScale, {borderVisible: false, fixLeftEdge: true, fixRightEdge: true}, "a chart without a clock is as it was");
+    C.mount(chartShell(), {points: pts, clock: "ist-seconds", compare: [{t: at, v: 1.5}, {t: at + 300, v: 1.5}], compareLabel: "the previous close, 1.5"});
+    const c = lw.charts[1]; assert.strictEqual(c.opts.timeScale.timeVisible, true); assert.strictEqual(c.series[0].data[0].time, at); assert.strictEqual(c.series[1].data.length, 2); assert.ok(c.box.attrs["aria-label"].endsWith("A dashed line shows the previous close, 1.5."));
+  });
+});
+check("candle chart: the engine's series as they came, hollow up and filled down, five toggles, the bar under the pointer in words, the attribution on", () => {
+  const K = require(path.join(dir, "candle-chart.js")), S = require(path.join(dir, "..", "pages", "stock-model.js")), {createDom} = require("./next_screener_dom.js");
+  const FX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "next", "stock-page.json"), "utf8")), res = (k) => ({ok: true, data: FX[k]});
+  const lw = {charts: [], ColorType: {Solid: "solid"}, LineStyle: {Solid: 0, Dotted: 1, Dashed: 2}, LineSeries: {name: "line"}, CandlestickSeries: {name: "candle"}, HistogramSeries: {name: "bars"}};
+  lw.createChart = (box, opts) => { const c = {opts, series: [], removed: false, panes: () => [], timeScale: () => ({fitContent() {}}), priceScale: () => ({applyOptions() {}}), subscribeCrosshairMove: (f) => { c.move = f; }, remove: () => { c.removed = true; },
+    addSeries: (k, o, pane) => { const s = {kind: k.name, o, pane, setData(d) { s.data = d; }, priceScale: () => ({applyOptions() {}})}; c.series.push(s); return s; }}; lw.charts.push(c); return c; };
+  assert.strictEqual(K.ready(), false, "no window, no library");
+  withWindow({LightweightCharts: lw}, () => {
+    assert.strictEqual(K.ready(), true); withWindow({LightweightCharts: {createChart() {}}}, () => assert.strictEqual(K.ready(), false));
+    const {doc} = createDom(), el = doc.createElement("div"); doc.body.appendChild(el); let shown = null; const asked = [];
+    const d = S.candles(res("candles_daily")), last = FX.candles_daily.bars[FX.candles_daily.bars.length - 1], words = () => el.querySelector("[data-candle-read]").textContent, chart = () => lw.charts[lw.charts.length - 1], press = (sel) => el.querySelector(sel).dispatchEvent({type: "click"});
+    const m = K.mount(el, {data: d, ranges: ["1M", "<b>"], range: "1M", onRange: (r) => asked.push(r), onShow: (x) => { shown = x; }, when: F.day, money: F.inr, name: "Price <b>"});
+    const main = chart().series[0]; assert.deepStrictEqual(main.data[0], (({time, open, high, low, close}) => ({time, open, high, low, close}))(FX.candles_daily.bars[0])); assert.strictEqual(main.o.upColor, "rgba(0,0,0,0)"); assert.strictEqual(main.o.downColor, main.o.borderDownColor); assert.notStrictEqual(main.o.borderUpColor, main.o.downColor);
+    assert.strictEqual(chart().opts.layout.attributionLogo, true); assert.deepStrictEqual(el.querySelectorAll("button[data-show]").map((b) => b.getAttribute("aria-pressed")), ["true", "false", "false", "false", "true"]);
+    assert.deepStrictEqual(chart().series.filter((s) => s.kind === "line").map((s) => s.data), [FX.candles_daily.ema20, FX.candles_daily.ema50, FX.candles_daily.ma200]); assert.deepStrictEqual(chart().series.filter((s) => s.kind === "line").map((s) => s.o.lineStyle), [0, 2, 1], "three lines, three styles");
+    assert.ok(words().includes(F.day(last.time)) && words().includes("Close " + F.inr(last.close)) && words().includes("Volume " + F.number(last.volume)) && words().includes("20-day EMA"));
+    chart().move({time: FX.candles_daily.bars[2].time}); assert.ok(words().includes(F.day(FX.candles_daily.bars[2].time))); const [y, mo, da] = FX.candles_daily.bars[3].time.split("-").map(Number); chart().move({time: {year: y, month: mo, day: da}}); assert.ok(words().includes(F.day(FX.candles_daily.bars[3].time))); chart().move({}); assert.ok(words().includes(F.day(last.time)));
+    press('[data-show="rsi"]'); press('[data-show="macd"]'); assert.deepStrictEqual(shown, {avg: true, bb: false, rsi: true, macd: true, vol: true}); assert.deepStrictEqual([...new Set(chart().series.map((s) => s.pane))].sort(), [0, 1, 2]); assert.ok(lw.charts[0].removed && words().includes("RSI (14)") && words().includes("MACD histogram"));
+    press('[data-show="avg"]'); press('[data-show="vol"]'); assert.ok(!words().includes("EMA") && !words().includes("Volume")); press('[data-show="bb"]'); assert.ok(words().includes("Bollinger middle"));
+    const box = el.querySelector(".candle-box"); assert.strictEqual(box.getAttribute("role"), "img"); assert.ok(/^Price <b>\. Candles from /.test(box.getAttribute("aria-label")) && box.getAttribute("aria-label").includes("Also drawn: ")); assert.ok(!el.querySelector("b b"));
+    press('[data-range="1M"]'); assert.deepStrictEqual(asked, ["1M"]); m.destroy(); assert.ok(chart().removed && el.innerHTML === "" && !(el.listeners.click || []).length); m.destroy();
+    const di = S.candles(res("candles_day")), n = K.mount(el, {data: di, ranges: ["1D"], range: "1D", when: S.chartTime, money: F.inr}); assert.deepStrictEqual(el.querySelectorAll("button[data-show]").map((b) => b.getAttribute("data-show")), ["vol"]); assert.ok(el.textContent.includes(K.WHY_FEW)); assert.strictEqual(chart().opts.timeScale.timeVisible, true); assert.strictEqual(chart().series[0].data[0].time, FX.candles_day.bars[0].time); assert.ok(words().includes("IST")); n.destroy();
+    lw.createChart = () => { throw new Error("no canvas"); }; const e = K.mount(el, {data: d, when: F.day}); assert.ok(words().startsWith("Chart not available. The value")); e.destroy();
+    for (const bad of [null, {}, {data: null}, {data: {bars: []}}]) K.mount(el, bad).destroy();
+  });
+});
+check("candle series: a bar with a missing price, the other kind of time or a repeated time is dropped, and nothing is made up", () => {
+  const S = require(path.join(dir, "..", "pages", "stock-model.js")), bar = (time, x) => Object.assign({time, open: 1, high: 3, low: 1, close: 2, volume: 5}, x), of = (d) => S.candles({ok: true, data: d});
+  const d = of({bars: [bar("2026-12-10"), bar("2026-12-10"), bar("2026-12-09"), bar("2026-12-11", {open: null}), bar(1797326100), bar("2026-12-12", {volume: null}), null], ema20: [{time: "2026-12-10", value: 1}, {time: "2026-12-12", value: "2"}, {time: 5, value: 1}]});
+  assert.deepStrictEqual(d.bars.map((b) => [b.time, b.volume]), [["2026-12-10", 5], ["2026-12-12", null]]); assert.deepStrictEqual(d.lines.ema20, [{time: "2026-12-10", value: 1}]); assert.deepStrictEqual(d.lines.macd, []);
+  for (const bad of [{}, {bars: []}, {bars: [null]}]) assert.strictEqual(of(bad), null); assert.strictEqual(S.candles({ok: false}), null); assert.strictEqual(S.candles(undefined), null);
+});
+
+check("fan chart: positions inside the drawing, figures as given, engine words escaped, nothing for a missing list", () => {
+  const Fan = require(path.join(dir, "fan-chart.js")), s = {p5: [1, 0.9, 0.8], p25: [1, 0.95, 0.9], p50: [1, 1, 1.05], p75: [1, 1.1, 1.2], p95: [1, 1.2, 1.4], actual: [1, 1.3, 1.1]};
+  const h = Fan.html({months: 2, series: s, last: [{label: "<b>x</b>", value: "1.4"}], drops: {counts: [0, 4, 2], own: "−1.5%", at: 1.5}});
+  assert.ok(h.includes("&lt;b&gt;x") && !h.includes("<b>")); assert.strictEqual((h.match(/id="/g) || []).length, 1); assert.ok(!/NaN|Infinity|undefined|style=/.test(h)); assert.strictEqual((h.match(/class="fan-bar"/g) || []).length, 2);
+  for (const m of h.matchAll(/points="([^"]+)"/g)) for (const p of m[1].split(" ")) { const [x, y] = p.split(",").map(Number); assert.ok(x >= 0 && x <= 360 && y >= 0 && y <= 230, p); }
+  assert.ok(h.includes("1% to under 2%") && h.includes("own worst fall, −1.5%")); const flat = Fan.html({months: 1, series: {p5: [1, 1], p25: [1, 1], p50: [1, 1], p75: [1, 1], p95: [1, 1], actual: [1, 1]}, last: [], drops: null}); assert.ok(flat && !/NaN|Infinity/.test(flat));
+  for (const bad of [null, {}, {series: {}}, {series: {p50: [1]}}]) assert.strictEqual(Fan.html(bad), "");
 });
 
 console.log(JSON.stringify({n, failures}));

@@ -1092,6 +1092,67 @@ check("strategy page: the luck checks show the same running or failed line as th
   const quiet = resultsRig("state_factor"); await quiet.page.render(quiet.root); assert.ok(!/sg-job/.test(quiet.root.html("sg-validation")), "nothing when no run is going"); quiet.page.leave();
 });
 
+// ---- the fan of resampled orders (stage 9b, part 4, task 10) ---------------------------------------------------------------------------------
+const FanChart = require(path.join(dir, "components", "fan-chart.js"));
+const luckHtml = (state) => StrategyResults.sections.find((s) => s.id === "sg-validation").draw(res(state), {}, NOW, {}).body;
+const fanState = (change) => { const st = clone(fxb.state_factor); if (change) change(st.factor_backtest.validation.monte_carlo); return st; };
+check("fan: the model passes the six lists as sent and names the last month of each line; a list that does not fit the others means no fan", () => {
+  const mc = fxb.state_factor.factor_backtest.validation.monte_carlo, m = StrategyBacktest.validation(res(fanState()), null, NOW).fan, n = mc.fan.p50.length - 1;
+  for (const k of ["p5", "p25", "p50", "p75", "p95", "actual"]) assert.deepStrictEqual(m.series[k], mc.fan[k], k);
+  assert.strictEqual(m.months, n); assert.deepStrictEqual(m.last.map((r) => r.value), ["p95", "p75", "p50", "p25", "p5", "actual"].map((k) => Format.number(mc.fan[k][n])));
+  assert.deepStrictEqual(m.drops.counts, mc.drawdown_hist); assert.strictEqual(m.drops.own, Format.pct(mc.actual_drawdown));
+  for (const bad of [(x) => { delete x.fan; }, (x) => { x.fan = null; }, (x) => { x.fan.p25.pop(); }, (x) => { delete x.fan.actual; }, (x) => { x.fan.p95[3] = null; }, (x) => { x.fan.p5[2] = "1.1"; }, (x) => { x.fan.p75[0] = 1.2; }, (x) => { x.fan.p50[4] = Infinity; }, (x) => { for (const k in x.fan) x.fan[k] = [1]; }, (x) => { x.fan = [1, 2]; }]) {
+    const st = fanState(); bad(st.factor_backtest.validation.monte_carlo); const v = StrategyBacktest.validation(res(st), null, NOW); assert.strictEqual(v.fan, null, String(bad)); assert.ok(v.resample.length === 6, "the ranges stay");
+  }
+  for (const bad of [undefined, [], [0, 0], [1, -1], [1.5], "x", [1, null]]) { const v = StrategyBacktest.validation(res(fanState((x) => { x.drawdown_hist = bad; })), null, NOW).fan; assert.ok(v && v.drops === null, JSON.stringify(bad)); }
+});
+check("fan: drawn in the resampled ranges with the plan's sentence, a legend and the table; without one the section is exactly what it was", () => {
+  const h = luckHtml(fanState()), none = luckHtml(fanState((x) => { delete x.fan; })), old = luckHtml(fanState((x) => { x.fan = {p5: [1]}; })), t = strip(h);
+  assert.ok(t.includes("The same monthly returns in another order. It does not predict new returns.")); assert.ok(!/loss limit/i.test(t));
+  const at = h.indexOf('<figure class="fan"'), end = h.lastIndexOf("</figure>") + 9; assert.ok(at > 0); assert.strictEqual(h.slice(0, at) + h.slice(end), none, "the fan is added and nothing else changes"); assert.strictEqual(old, none);
+  assert.ok(!/class="fan/.test(none) && none.includes("Resampled ranges")); assert.ok(!/style=|<script|on[a-z]+=/.test(h.slice(at, end)));
+  for (const w of ["90% of resamples", "Half of resamples", "Middle of the resamples", "This backtest", "Start", "Month 24"]) assert.ok(t.includes(w), w);
+});
+
+// ---- export and Open in Screener (stage 9b, part 4, task 11) ------------------------------------------------------------------------------------
+const FileSave = require(path.join(dir, "components", "file-save.js")), ScreenerModel = require(path.join(dir, "pages", "screener-model.js"));
+const def = (id) => StrategyResults.sections.find((s) => s.id === id), bodyOf = (id, st) => def(id).draw(res(st), {}, NOW, {});
+function pressSave(id, state, o) {
+  const saved = [], note = {textContent: ""}, b = {disabled: false, getAttribute: (n) => (n === "data-save" ? (o && o.key) || id.slice(3) : null)}, bar = {querySelector: () => note}; b.closest = (sel) => (sel.indexOf("data-save") >= 0 ? b : sel === ".sg-actions" ? bar : null);
+  const took = def(id).onClick(b, {state: () => state, mem: {}, repaint() {}, focusIn() {}, save: o && o.save !== undefined ? o.save : (name, text) => { saved.push([name, text]); return true; }}); return {saved, note, took};
+}
+check("export: the button only when there is a result; the file holds exactly the engine's object, indented; the name is safe", () => {
+  assert.ok(/<button type="button" class="ov-button" data-save="screen">Export JSON<\/button>/.test(bodyOf("sg-screen", fxt.state_screen).body)); assert.ok(/data-save="deals"/.test(bodyOf("sg-deals", fxt.state_deals_all).body));
+  for (const [id, st] of [["sg-screen", fxt.state_tools_firstrun], ["sg-deals", fxt.state_tools_firstrun], ["sg-screen", fxt.state_signals]]) { const r = bodyOf(id, st); assert.ok(!/data-save/.test(r.body || ""), id); assert.deepStrictEqual(pressSave(id, st).saved, [], "a forged press saves nothing"); }
+  assert.deepStrictEqual(pressSave("sg-screen", null).saved, []); assert.deepStrictEqual(pressSave("sg-screen", fxt.state_screen, {key: "settings"}).saved, []);
+  const s = pressSave("sg-screen", fxt.state_screen).saved, d = pressSave("sg-deals", fxt.state_deals_all).saved;
+  assert.strictEqual(s[0][0], "screen-NIFTYMIDCAP150.json"); assert.deepStrictEqual(JSON.parse(s[0][1]), fxt.state_screen.screen); assert.strictEqual(s[0][1], JSON.stringify(fxt.state_screen.screen, null, 2)); assert.notStrictEqual(s[0][1].charCodeAt(0), 65279);
+  assert.strictEqual(d[0][0], "backtest-All-followed.json"); assert.deepStrictEqual(JSON.parse(d[0][1]), fxt.state_deals_all.backtest);
+  for (const [who, want] of [['../../etc/"x"', "backtest-etc-x.json"], ["C:\\a\\b", "backtest-C-a-b.json"], ["<b>X</b>", "backtest-b-X-b.json"], ["", "backtest-result.json"], [null, "backtest-result.json"], ["\u0930\u093e", "backtest-result.json"], ["A".repeat(300), "backtest-" + "A".repeat(80) + ".json"], ["O'Neil & Co.", "backtest-O-Neil-Co.json"]]) {
+    const st = clone(fxt.state_deals_all); st.backtest.summary.investor = who; assert.strictEqual(pressSave("sg-deals", st).saved[0][0], want, String(who)); }
+  const failed = pressSave("sg-screen", fxt.state_screen, {save: () => false}); assert.ok(failed.note.textContent.includes("could not be made")); assert.ok(pressSave("sg-screen", fxt.state_screen, {save: null}).note.textContent.includes("could not be made"));
+});
+check("file save: one file of plain UTF-8 text; the address is released after use, and at once when the page is left", () => {
+  const made = [], gone = [], timers = [], clicks = [], w = {Blob: function (parts, o) { this.parts = parts; this.o = o; }, URL: {createObjectURL: (b) => { made.push(b); return "blob:sample/" + made.length; }, revokeObjectURL: (u) => gone.push(u)}, setTimeout: (f) => { timers.push(f); return timers.length; }, clearTimeout: (i) => { timers[i - 1] = null; }};
+  const d = {body: {appendChild() {}}, createElement: (t) => { const a = {t, at: {}, setAttribute(k, v) { a.at[k] = v; }, click() { clicks.push(clone(a.at)); }, remove() { a.removed = true; }}; return a; }};
+  const s = FileSave.create(w, d); assert.strictEqual(s.save("a.json", '{"r": "₹"}'), true); assert.deepStrictEqual(made[0].parts, ['{"r": "₹"}']); assert.strictEqual(made[0].o.type, "application/json;charset=utf-8"); assert.deepStrictEqual(clicks, [{href: "blob:sample/1", download: "a.json"}]); assert.deepStrictEqual(gone, []);
+  timers[0](); assert.deepStrictEqual(gone, ["blob:sample/1"]); s.save("b.json", "{}"); s.release(); assert.deepStrictEqual(gone, ["blob:sample/1", "blob:sample/2"]); assert.strictEqual(timers[1], null); s.release(); assert.strictEqual(gone.length, 2);
+  for (const bad of [["", "{}"], ["../x.json", "{}"], ["a.json", {}], ["https://x", "{}"], [null, "{}"]]) assert.strictEqual(s.save(bad[0], bad[1]), false, String(bad[0])); assert.strictEqual(made.length, 2);
+  w.URL.createObjectURL = () => { throw new Error("no"); }; assert.strictEqual(s.save("c.json", "{}"), false);
+});
+check("strategy page: a press on Export JSON goes through the page to the saving file, and leaving the page releases it", async () => {
+  const r = pageRig({answers: {state: fxt.state_screen}, Results: StrategyResults}), saved = []; let released = 0; r.deps.Save = {save: (n2, t) => { saved.push([n2, JSON.parse(t)]); return true; }, release: () => { released++; }};
+  await r.page.render(r.root); const b = {getAttribute: () => "screen", closest: (sel) => (sel.indexOf("data-save") >= 0 ? b : null)}; r.root.fire("click", b); assert.deepStrictEqual(saved, [["screen-NIFTYMIDCAP150.json", fxt.state_screen.screen]]);
+  const before = released; r.page.leave(); assert.strictEqual(released, before + 1);
+});
+check("Open in Screener: a plain link for each of the six lists, which the Screener reads as that list with Momentum leaders; none for a list it does not have", () => {
+  for (const list of ["NIFTY50", "NIFTY100", "NIFTY200", "NIFTY500", "NIFTYMIDCAP150", "NIFTYSMALLCAP250"]) {
+    const st = clone(fxt.state_screen); st.screen.universe = list; const h = bodyOf("sg-screen", st).body, m = /<a class="sg-open" href="([^"]+)">Open in Screener<\/a>/.exec(h); assert.ok(m, list);
+    const a = Address.parse(m[1].replace(/&amp;/g, "&")); assert.strictEqual(a.page, "screener"); const v = ScreenerModel.fromAddress(a.params); assert.strictEqual(v.list, list); assert.strictEqual(v.preset, "momentum"); assert.ok(strip(h).includes("The Screener's own figures, not this run."));
+  }
+  for (const list of ["SOMETHING", "", null, "nifty50", "HOLDINGS&x"]) { const st = clone(fxt.state_screen); st.screen.universe = list; const h = bodyOf("sg-screen", st).body; assert.ok(!/Open in Screener|own figures, not this run/.test(h), String(list)); }
+});
+
 (async () => {
   for (const t of pending) { try { await withLimit(Promise.resolve().then(t.fn)); } catch (e) { failures.push(t.name + ": " + (e && e.message || e)); } }
   finished = true;

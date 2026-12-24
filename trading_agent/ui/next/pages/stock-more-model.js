@@ -12,6 +12,7 @@
 //   about(result)                  -> {state, summary, rows, website {text, link}}
 //   labels(item)                   -> {words, tone} of one headline, or null while it has none
 //   newsNote(result)               -> {missing, again, note}
+//   holding(result, codes, now)    -> {state, rows [{label, value, tone}] per holding, note}: what the engine's holdings answer says about one of these stock codes. "You do not hold this" only when that read was good
 // result is one Loader result ({ok, data} or {ok: false, status, message}). Units: change, change_pct, the growth figures and revenue_change are fractions; the shareholding shares are
 // percentages; revenue_cr, profit_cr and the cash flows are in crore of `financial_currency` for a US, UK or Japan stock and of rupees for an Indian one.
 (function () {
@@ -22,7 +23,7 @@
   function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }
   function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }
   //#endregion registration
-  var F = link("Format", "../components/format.js"), Stock = link("StockModel", "./stock-model.js");
+  var F = link("Format", "../components/format.js"), Stock = link("StockModel", "./stock-model.js"), HF = link("HoldingsFreshness", "./holdings-freshness.js");
 
   var NA = F.NA, ERROR_TEXT = "Could not load this. Try again.";
   var FUND_LINE = "A fund has no company figures.";
@@ -201,6 +202,22 @@
     return {missing: missing, again: missing > 0 && !none, note: !items.length ? null : [some ? LABELS_NOTE : null, missing === 0 ? null : none && !some ? UNLABELLED_NOTE : WAITING_NOTE].filter(Boolean).join(" ")};
   }
 
+  // ---- what you hold of it, from the engine's holdings answer (read on a press only) ---------------------------------------------
+  function holding(res, codes, now) {
+    var d = isObj(res) && res.ok === true && isObj(res.data) ? res.data : null, want = (Array.isArray(codes) ? codes : []).filter(text).map(function (c) { return c.trim().toUpperCase(); });
+    if (d === null) return {state: "error", message: "Your holdings could not be read."};
+    if (d.linked === false) return empty("Groww is not linked, so there are no holdings to show.");
+    var why = text(d.error);
+    if (why !== null || d.linked !== true || !Array.isArray(d.holdings)) return empty("Your holdings could not be read" + (why === null ? "." : ": " + why));
+    var saved = d.source === "saved", read = HF.statement(d, HF.assess(d, null, now), now);   // the Portfolio page's own sentence for where the figures come from
+    var mine = list(d.holdings).filter(function (h) { return text(h.symbol) && want.indexOf(h.symbol.trim().toUpperCase()) >= 0; });
+    if (!mine.length) return {state: "none", message: saved ? "Not in the holdings saved " + F.ist(d.saved_at, now) + "." : "You do not hold this in Groww.", note: read + (want.length ? " Looked for " + want.join(" or ") + "." : "")};
+    return {state: "ready", note: read, rows: mine.map(function (h) {
+      var pl = F.signed(h.pl, "inr"), pct = F.signed(h.pl_pct, "pct");
+      return [{label: "Shares", value: F.number(h.qty)}, {label: "Average price", value: F.inr(h.avg_price)}, {label: "Value", value: F.inr(h.value)}, {label: "Profit or loss", value: pl.text, tone: pl.tone}, {label: "Return", value: pct.text, tone: pct.tone}];
+    })};
+  }
+
   publish("StockMoreModel", Object.freeze({SECTIONS: SECTIONS, sections: sections, performance: performance, technicals: technicals, financials: financials, industryNote: industryNote, shareholding: shareholding,
-    similar: similar, about: about, labels: labels, newsNote: newsNote, FUND_LINE: FUND_LINE, FOREIGN_LINE: FOREIGN_LINE, LABELS_NOTE: LABELS_NOTE, WAITING_NOTE: WAITING_NOTE, UNLABELLED_NOTE: UNLABELLED_NOTE}));
+    similar: similar, about: about, labels: labels, newsNote: newsNote, holding: holding, FUND_LINE: FUND_LINE, FOREIGN_LINE: FOREIGN_LINE, LABELS_NOTE: LABELS_NOTE, WAITING_NOTE: WAITING_NOTE, UNLABELLED_NOTE: UNLABELLED_NOTE}));
 })();

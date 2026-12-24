@@ -4,6 +4,7 @@
 //    own eight destinations, matched by the model. Nothing else is searched;
 //  - a share's second step is three plain links the model built (its stock page, the position size tool, the practice order form filled in) and nothing else. Nothing is sent
 //    from here: this file names no order, practice or approvals service and no sending method but the one below;
+//  - the market picker (India, US, UK, Japan) is India on every open. A US, UK or Japan share has one link, its stock page, and the line that it is for viewing only;
 //  - a question is handed to the question service's ask() and to nothing else. One question at a time: the mark of the one that is out is kept outside the dialog (one per
 //    question service), so closing and opening the dialog again does not allow a second. A question is never sent again by this file, whatever came back;
 //  - which side a question goes to is taken from the shell's own account and page at the moment it is asked (the model's context), never from a control or an attribute of this
@@ -24,7 +25,7 @@
   function link(name, nodePath) { return isNode ? require(nodePath) : (window.IDEV ? window.IDEV[name] : undefined); }
   function publish(name, api) { if (isNode) module.exports = api; if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV[name] = api; } }
   //#endregion registration
-  var Addr = link("Address", "../state/address.js");
+  var Addr = link("Address", "../state/address.js"), Markets = link("Markets", "../components/markets.js");
 
   var SEARCH_WAIT_MS = 250;
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
@@ -41,7 +42,7 @@
   function create(deps) {
     var Model = deps.Model, F = deps.Format, doc = deps.doc, win = deps.win, Voice = deps.Voice || null, Panel = deps.Panel;
     var mark = markFor(deps.Ask);
-    var dlg = null, opener = null, text = "", shares = {state: "idle", matches: []}, rows = [], active = -1, moved = false, step = null, searchSeq = 0, timer = null, said = "", micSay = "";
+    var dlg = null, opener = null, text = "", shares = {state: "idle", matches: []}, rows = [], active = -1, moved = false, step = null, searchSeq = 0, timer = null, said = "", micSay = "", market = "IN";
 
     function esc(v) { return F.esc(typeof v === "string" ? v : ""); }
     function part(name) { return dlg ? dlg.querySelector('[data-pal="' + name + '"]') : null; }
@@ -63,7 +64,8 @@
       return '<div class="pal-box"><div class="pal-head"><h2 id="pal-title" class="pal-title">' + esc(Model.TITLE) + "</h2>" +
         (withStop ? '<button type="button" class="pal-stop" data-pal="stop">' + esc(Model.STOP_ALL) + "</button>" : "") +
         '<button type="button" class="pal-btn" data-pal="close">' + esc(Model.CLOSE) + "</button></div>" +
-        '<div data-pal="one"><label class="pal-label" for="pal-input">' + esc(Model.PLACEHOLDER) + '</label><div class="pal-combo">' +
+        '<div data-pal="one"><div class="pal-markets" role="group" aria-label="Market to search">' + Markets.CHOICES.map(function (c) {
+          return '<button type="button" class="pal-btn" data-market="' + c[0] + '" aria-pressed="' + (c[0] === market ? "true" : "false") + '">' + esc(c[1]) + "</button>"; }).join("") + '</div><label class="pal-label" for="pal-input">' + esc(Model.PLACEHOLDER) + '</label><div class="pal-combo">' +
         '<input id="pal-input" class="pal-input" type="text" role="combobox" aria-expanded="false" aria-controls="pal-list" aria-autocomplete="list" aria-describedby="pal-note pal-scope" ' +
         'autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1000" data-pal="input">' +
         (mic ? '<button type="button" class="pal-btn pal-mic" data-pal="mic" aria-pressed="false">' + esc(Model.MIC_LABEL) + "</button>" : "") + "</div>" +
@@ -94,6 +96,7 @@
       if (!input) return;
       if (busy()) { input.value = Model.ASKING; input.disabled = true; } else if (input.disabled) { input.disabled = false; input.value = ""; text = ""; }
       var mic = part("mic"); if (mic) mic.disabled = busy();
+      dlg.querySelectorAll("button[data-market]").forEach(function (b) { b.disabled = busy(); });
     }
     function paintMic() {
       var mic = part("mic"), line = part("mic-say"), on = listening();
@@ -104,7 +107,7 @@
     function compute() {
       if (busy()) { rows = []; active = -1; said = Model.BUSY; return; }
       if (text.trim() === "") { rows = Model.emptyRows(); active = -1; said = ""; return; }
-      var r = Model.rows(text, deps.destinations, shares);
+      var r = Model.rows(text, deps.destinations, {state: shares.state, matches: shares.matches, market: market});
       rows = r.rows; active = rows.length ? 0 : -1;
       said = r.note !== null ? r.note : Model.found(rows.length);
     }
@@ -117,16 +120,23 @@
       var q = Model.shareQuery(text);
       if (q === null || busy()) { shares = {state: "idle", matches: []}; return; }
       shares = {state: "searching", matches: []};
-      var mine = searchSeq;
+      var mine = searchSeq, at = market;
       timer = deps.setTimeout(function () {
         timer = null;
         var p;
-        try { p = Promise.resolve(deps.Research.search(q)); } catch (e) { p = Promise.reject(e); }
+        try { p = Promise.resolve(deps.Research.search(q, at === "IN" ? undefined : at)); } catch (e) { p = Promise.reject(e); }
         p.then(function (found) { return {state: "ready", matches: Array.isArray(found) ? found : []}; }, function () { return {state: "failed", matches: []}; }).then(function (next) {
           if (mine !== searchSeq || dlg === null) return;   // a newer text, or the dialog was closed: nothing is drawn
           shares = next; refresh();
         });
       }, SEARCH_WAIT_MS);
+    }
+    // another market: the search under way is dropped (its answer is never drawn) and the text on show is searched there
+    function pickMarket(key) {
+      if (busy() || key === market || !Markets.CHOICES.some(function (c) { return c[0] === key; })) return;
+      market = key;
+      dlg.querySelectorAll("button[data-market]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-market") === key ? "true" : "false"); });
+      search(); refresh();
     }
     function onInput() {
       var input = box();
@@ -140,7 +150,7 @@
       var title = s.name ? s.symbol + " · " + s.name : s.symbol;
       var links = s.actions.map(function (a) { return '<li><a class="pal-action" data-action="' + esc(a.key) + '" href="' + esc(a.href) + '">' + esc(a.label) + "</a></li>"; }).join("");
       return '<h3 id="pal-step" class="pal-step-title" tabindex="-1">' + esc(title) + "</h3>" +
-        (links ? '<ul class="pal-actions" aria-labelledby="pal-step">' + links + '</ul><p class="pal-fine">' + esc(Model.ACTIONS_NOTE) + "</p>" : '<p class="pal-note">' + esc(Model.FOREIGN_NOTE) + "</p>") +
+        (links ? '<ul class="pal-actions" aria-labelledby="pal-step">' + links + '</ul><p class="pal-fine">' + esc(Model.isForeign(s.symbol) ? Model.FOREIGN_NOTE : Model.ACTIONS_NOTE) + "</p>" : '<p class="pal-note">' + esc(Model.FOREIGN_NOTE) + "</p>") +
         '<button type="button" class="pal-btn" data-pal="back">' + esc(Model.BACK) + "</button>";
     }
     function show(name, on) { var el = part(name); if (!el) return; if (on) el.removeAttribute("hidden"); else el.setAttribute("hidden", ""); }
@@ -183,7 +193,7 @@
       if (doc.documentElement.getAttribute("data-dialog-open")) return false;   // a confirmation is open: it owns the page
       var d = doc.createElement("dialog"), stop = emergency();
       d.setAttribute("class", "pal-dialog glass-dense"); d.setAttribute("aria-labelledby", "pal-title");
-      text = ""; shares = {state: "idle", matches: []}; step = null; micSay = ""; opener = doc.activeElement;
+      text = ""; shares = {state: "idle", matches: []}; step = null; micSay = ""; market = "IN"; opener = doc.activeElement;
       dlg = d;
       d.innerHTML = shellHtml(stop !== null);
       d.addEventListener("input", onInput);
@@ -297,6 +307,8 @@
       }
       var row = t.closest("li[data-row]");
       if (row) { take(Number(row.getAttribute("data-row"))); return; }
+      var mk = t.closest("button[data-market]");
+      if (mk) { pickMarket(mk.getAttribute("data-market")); return; }
       var b = t.closest("button[data-pal]"), act = b ? b.getAttribute("data-pal") : null;
       if (act === "close") close();
       else if (act === "back") closeStep();

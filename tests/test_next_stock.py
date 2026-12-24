@@ -80,6 +80,31 @@ def test_the_further_model_is_pure_is_loaded_after_the_first_and_knows_the_engin
     code = "\n".join(line.split("//")[0] for line in outside.splitlines())
     assert not re.search(r"\bwindow\b|\bdocument\b|\bfetch\b|localStorage|sessionStorage|innerHTML|new Date|/api/|setTimeout", code)
     html = (NEXT / "index.html").read_text(encoding="utf-8")
-    at = [html.index(f"/next/static/pages/{n}.js") for n in ("stock-model", "stock-more-model", "research-stock")]
+    at = [html.index(f"/next/static/pages/{n}.js") for n in ("holdings-freshness", "stock-model", "stock-more-model", "stock-sections", "research-stock", "research")]
     assert at == sorted(at)
     assert set(re.findall(r"(\w+): \"(?:profit|loss|flat)\"", src)) == set(news.SENTIMENTS), "a tone for each of the engine's three sentiments and no other"
+
+
+# ---- tasks 6 to 9: the drawer, its exchange, its ranges, its candles, and the foreign stocks ------------------------------------------------
+@pytest.mark.parametrize("tz", ["America/New_York", "Asia/Kolkata"])
+def test_the_stock_drawers_page(tz):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    r = subprocess.run([node, str(HERE / "next_stock_page_harness.js")], capture_output=True, text=True, encoding="utf-8", env={**os.environ, "TZ": tz}, timeout=120)
+    assert r.returncode == 0, r.stderr + r.stdout
+    out = json.loads(r.stdout)
+    assert out["n"] >= 24 and out["failures"] == []
+
+
+def test_the_new_drawer_files_read_and_keep_nothing():
+    for rel in ("pages/stock-sections.js", "components/candle-chart.js"):
+        src = (NEXT / rel).read_text(encoding="utf-8")
+        assert src.count("//#region registration") == 1 and src.count("//#endregion registration") == 1, rel
+        code = "\n".join(line.split(" //")[0] for line in re.sub(r"//#region registration\n.*?//#endregion registration", "", src, flags=re.S).splitlines() if not line.strip().startswith("//"))
+        assert not re.search(r"\bwindow\b|\bdocument\b|\bfetch\b|localStorage|sessionStorage|new Date|/api/|Service\b| style=|#[0-9A-Fa-f]{3,8}\b", code), rel
+    stock = (NEXT / "pages" / "research-stock.js").read_text(encoding="utf-8")
+    assert stock.count("Portfolio.holdings()") == 1 and len(re.findall(r"\breadHolding\(", stock)) == 2, "the holding is read in one place, from the press"
+    css = (NEXT / "styles" / "charts.css").read_text(encoding="utf-8")
+    for line in ("ema50", "macd_signal", "ma200", "bb_mid"):
+        assert f'data-line="{line}"' in css, line

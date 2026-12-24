@@ -6,6 +6,7 @@
 //   safeLink(url)                       -> url when it is http: or https: with a host, else null
 //   chartTime(seconds)                  -> a 1D or 1W bar's own time in words; foreignOf(answer), problem(answer) -> what the drawer reads, for the drawer's further sections
 //   card(lookupResult, stateResult)     -> {state, message?, symbol, name, matched, price, asOf, momentum {word, summary, rows}, band, filters, held, grow}
+//   candles(candlesResult) -> {intraday, bars [{time, open, high, low, close, volume}], lines {ema20, ..., macd_hist: [{time, value}]}} for the candle chart: the engine's own series, or null
 //   drawer(raw {stock, candles, news, announcements, insider, funds}, now) -> {title, price, asOf, figures, chart, news, announcements, insider, funds}
 // A US, UK or Japan stock (the shell's one rule, components/markets.js, or the engine's own foreign / view_only mark) is worded in the currency the engine sent with it, never in
 // rupees: with none sent its money figures read Not available. The engine writes its market cap text in rupees for every stock, so for a foreign one the figure is used, not
@@ -142,6 +143,23 @@
     return out;
   }
 
+  // The engine's bars and indicator lines for the candle chart, as they came: a bar with a missing price or the other kind of time is dropped, and nothing is worked out. null: no bars.
+  var LINES = ["ema20", "ema50", "ma200", "bb_upper", "bb_mid", "bb_lower", "rsi14", "macd", "macd_signal", "macd_hist"];
+  function candles(res) {
+    var d = dataOf(res);
+    if (!d || !Array.isArray(d.bars)) return null;
+    var intraday = d.intraday === true, last = null, lines = {};
+    function timed(x) { return isObj(x) && (intraday ? isBarTime(x.time) : typeof x.time === "string" && F.day(x.time) !== null); }
+    function rising(x) { if (last !== null && x.time <= last) return false; last = x.time; return true; }   // the chart library takes each time once, in order
+    var bars = d.bars.filter(timed).filter(function (b) { return isNum(b.open) && isNum(b.high) && isNum(b.low) && isNum(b.close); }).filter(rising)
+      .map(function (b) { return {time: b.time, open: b.open, high: b.high, low: b.low, close: b.close, volume: isNum(b.volume) ? b.volume : null}; });
+    LINES.forEach(function (k) {
+      last = null;
+      lines[k] = (Array.isArray(d[k]) ? d[k] : []).filter(timed).filter(function (p) { return isNum(p.value); }).filter(rising).map(function (p) { return {time: p.time, value: p.value}; });
+    });
+    return bars.length ? {intraday: intraday, bars: bars, lines: lines} : null;
+  }
+
   function newsOf(res, now) {
     return part(res, function (d) {
       var items = (Array.isArray(d.items) ? d.items : []).filter(isObj).map(function (i) {
@@ -217,7 +235,7 @@
       insider: insiderOf(raw.insider, now), funds: fundsOf(raw.funds, now)};
   }
 
-  var api = {safeLink: safeLink, chartTime: chartTime, foreignOf: foreignOf, problem: stockProblem, card: card, drawer: drawer, GROWW_LINE: GROWW_LINE, GROWW_UNKNOWN: GROWW_UNKNOWN, growwLine: growwLine, DEALS_NOTE: DEALS_NOTE, MISSING: MISSING};
+  var api = {safeLink: safeLink, chartTime: chartTime, foreignOf: foreignOf, problem: stockProblem, card: card, drawer: drawer, candles: candles, GROWW_LINE: GROWW_LINE, GROWW_UNKNOWN: GROWW_UNKNOWN, growwLine: growwLine, DEALS_NOTE: DEALS_NOTE, MISSING: MISSING};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.StockModel = api; }
 })();

@@ -106,7 +106,7 @@
       }
       return o;
     });
-    return {state: "ready", line: line, notes: notes, fundamentals: !!fx, rows: rows, job: SM.jobLine(raw, "screen", s.at, now)};
+    return {state: "ready", list: text(s.universe), line: line, notes: notes, fundamentals: !!fx, rows: rows, job: SM.jobLine(raw, "screen", s.at, now)};
   }
 
   // ---- the investor deals backtest --------------------------------------------------------------------------------------------
@@ -153,7 +153,23 @@
     return {state: "ready", line: line, sides: sides, people: people, peopleHorizon: longest, byWho: byWho, byWhoHorizon: hs.length === 1 ? hs[0] : null, outcomes: outcomes, job: SM.jobLine(raw, "backtest", b.at, now)};
   }
 
-  var api = {horizon: horizon, signals: signals, screen: screen, deals: deals, BUY: BUY, SELL: SELL};
+  // ---- a result as a file, and the way to the Screener ----------------------------------------------------------------------------------
+  function fileName(kind, v) { var n = (typeof v === "string" ? v : "").replace(/[^A-Za-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80); return kind + "-" + (n || "result") + ".json"; }
+  // {name, text} of the "screen" or the "deals" result in the state answer, its object written out as it came; null when that result is not there
+  function exportOf(key, state) {
+    var s = isObj(state) ? state : {};
+    if (key === "screen" && isObj(s.screen) && Array.isArray(s.screen.top)) return {name: fileName("screen", s.screen.universe), text: JSON.stringify(s.screen, null, 2)};
+    if (key === "deals" && isObj(s.backtest) && isObj(s.backtest.summary)) return {name: fileName("backtest", s.backtest.summary.investor), text: JSON.stringify(s.backtest, null, 2)};
+    return null;
+  }
+  // the Screener's page for the same list with its Momentum leaders preset, or null when the Screener itself would not open that list with it
+  function screenerLink(list, Screener, Address) {
+    if (typeof list !== "string" || !Screener || typeof Screener.fromAddress !== "function") return null;
+    var want = {u: list, p: "momentum"}, got = Screener.fromAddress(want);
+    return got.list === list && got.preset === "momentum" ? Address.build("screener", want) : null;
+  }
+
+  var api = {exportOf: exportOf, screenerLink: screenerLink, horizon: horizon, signals: signals, screen: screen, deals: deals, BUY: BUY, SELL: SELL};
   if (isNode) module.exports = api;
   if (typeof window !== "undefined") { window.IDEV = window.IDEV || {}; window.IDEV.StrategyTools = api; }
 })();

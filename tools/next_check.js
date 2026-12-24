@@ -1354,6 +1354,7 @@ async function research6Checks(page, st, width, fail) {
   const odd = await page.evaluate(() => [...document.querySelectorAll('#page button, #page a, #page input, #page select, #page textarea')]
     .filter((e) => !(e.id === 'rs-q' || e.matches('[role="option"]') || (e.tagName === 'BUTTON' && e.matches('[data-action="lookup"], [data-action="open-stock"]'))))
     .filter((e) => !e.matches('#rt-size-q, #rt-cost-q, button[data-action="size"], button[data-action="cost"], button[data-rs-send], button[data-size-for], a[data-handoff]'))   // (what stage 9b, part 2 added; --stage9b2 checks each of them)
+    .filter((e) => !(e.tagName === 'BUTTON' && e.matches('.rs-markets [data-market]') && /^(India|US|UK|Japan)$/.test(e.textContent.trim())))   // (the market picker of stage 9b, part 4)
     .filter((e) => !(e.tagName === 'BUTTON' && (e.matches('.rs-fold-btn, [data-retry]') || (e.matches('[data-action="refresh-track"]') && /^Refresh/.test(e.textContent.trim())))))
     .map((e) => `${e.tagName.toLowerCase()}:${(e.textContent || '').trim().slice(0, 30)}`));
   odd.forEach((c) => fail(`an unexpected control on a page that only reads: ${c}`));
@@ -1529,7 +1530,7 @@ async function strategy7Inner(page, st, width, fail) {
   // the list of sections: buttons that move focus to a heading and never touch the address
   const jump = await page.evaluate(() => [...document.querySelectorAll('#page .sg-jump button[data-jump]')].map((b) => ({ id: b.getAttribute('data-jump'), h: Math.round(b.getBoundingClientRect().height) })));
   if (jump.length !== 8 || jump.some((j) => j.h < 44)) fail(`the section list is not eight 44 px buttons: ${JSON.stringify(jump)}`);
-  if (await page.locator('#page .sg-jump a, #page a[href^="#"]:not(a.sg-sym)').count()) fail('the section list holds an address anchor');
+  if (await page.locator('#page .sg-jump a, #page a[href^="#"]:not(a.sg-sym):not(a.sg-open)').count()) fail('the section list holds an address anchor');
   if (st.name === 'full' && width === 1440) {
     const hash = await page.evaluate(() => location.hash);
     await page.focus('.sg-jump button[data-jump="sg-screen"]'); await page.keyboard.press('Enter'); await page.waitForTimeout(150);
@@ -1557,11 +1558,12 @@ async function strategy7Inner(page, st, width, fail) {
   const odd = await page.evaluate(() => [...document.querySelectorAll('#page button, #page a, #page input, #page select, #page textarea')]
     .filter((e) => e.id !== 'tv-attr-logo')   // the attribution link the chart library's licence requires
     .filter((e) => !(e.tagName === 'A' && e.matches('a.sg-sym') && /^#research\?stock=[A-Z0-9&.^=-]+$/.test(e.getAttribute('href') || '')))   // a pick links to the research page's stock drawer, nowhere else
-    .filter((e) => !(e.tagName === 'BUTTON' && (e.matches('[data-retry], button[role="tab"][data-acct], button[role="tab"][data-h], button[data-more], button[data-jump]') || (e.matches('[data-action="refresh-paper"]') && /^Refresh/.test(e.textContent.trim())))))
+    .filter((e) => !(e.tagName === 'A' && e.matches('[data-section="sg-screen"] a.sg-open') && /^#screener\?p=momentum&u=[A-Z0-9]+$/.test(e.getAttribute('href') || '')))   // the same list in the Screener (stage 9b, part 4)
+    .filter((e) => !(e.tagName === 'BUTTON' && (e.matches('[data-retry], button[role="tab"][data-acct], button[role="tab"][data-h], button[data-more], button[data-jump]') || (e.matches('button[data-save]') && e.textContent === 'Export JSON') || (e.matches('[data-action="refresh-paper"]') && /^Refresh/.test(e.textContent.trim())))))
     .map((e) => `${e.tagName.toLowerCase()}:${(e.textContent || '').trim().slice(0, 30)}`));
   odd.forEach((c) => fail(`an unexpected control on a page that only reads: ${c}`));
   const flat = await page.evaluate(() => document.querySelector('#page').textContent.replace(/\s+/g, ' '));
-  if (await page.locator('#page a[href]:not(#tv-attr-logo):not(a.sg-sym)').count()) fail('the Strategy lab holds a link other than a pick');
+  if (await page.locator('#page a[href]:not(#tv-attr-logo):not(a.sg-sym):not(a.sg-open)').count()) fail('the Strategy lab holds a link other than a pick or the way to the Screener');
   if (!flat.includes('Research results, not recommendations and not orders. Nothing on this page starts a run, changes a setting or places an order.')) fail('the lead line is missing');
   if (await page.locator('#page button').filter({ hasText: /^\s*(Run|Start|Execute|Enable|Apply)\b/i }).count()) fail('a button starts or applies something');
   for (const w of ['Change this in Settings on the current dashboard.', "Set in the server's settings file, not on the dashboard.", "Fixed in the engine's code."]) if (!flat.includes(w)) fail(`the settings never say "${w}"`);
@@ -2807,8 +2809,7 @@ async function screenerDrawer(page, st, fail) {
     const after = st.log.slice(n);
     if (after.some((l) => l.method !== 'GET') || after.some((l) => l.path === '/api/screener')) fail(`leaving for the stock page sent ${JSON.stringify(after.filter((l) => l.method !== 'GET' || l.path === '/api/screener'))}`);
   } else {
-    if (d.links.length) fail(`another market's stock has a link: ${JSON.stringify(d.links)}`);
-    if (!/The stock page covers NSE stocks only\./.test(d.text)) fail('the drawer of another market does not say there is no stock page');
+    if (JSON.stringify(d.links) !== JSON.stringify([['#research?stock=SAMPLEUS.US', 'Open stock page']])) fail(`the way on from another market's stock is ${JSON.stringify(d.links)}`);   // (its page is for viewing only: stage 9b, part 4)
     await page.keyboard.press('Escape'); await page.waitForTimeout(150);
   }
   if (reads() !== before) fail(`the drawer caused ${reads() - before} screener reads`);
@@ -4808,7 +4809,7 @@ function s9b3Pictures(only) { return Object.entries(Object.assign({}, H9B3_SHOTS
 const S9B3_FX = () => JSON.parse(fs.readFileSync(path.join(FIXTURES, 'ask.json'), 'utf8'));
 const S9B3_Q = 'how is my portfolio';
 const S9B3_BUTTON = 'Search a share or page, or ask';
-const S9B3_SCOPE = 'Finds shares listed in India and this dashboard\'s pages. Ctrl K or Cmd K opens and closes this box.';
+const S9B3_SCOPE = 'Finds shares of the market you pick, and this dashboard\'s pages. Ctrl K or Cmd K opens and closes this box.';
 const S9B3_NEWS_ROW = 'Today\'s news on what you hold';
 const S9B3_UNAVAILABLE = 'Share search is unavailable right now.';
 const S9B3_ACTIONS_NOTE = 'Three links. Practice buy opens the practice order form with this stock filled in. Nothing is sent from here.';

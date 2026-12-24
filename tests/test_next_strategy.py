@@ -328,6 +328,15 @@ def test_the_strategy_page_reads_only_and_stays_within_its_files():
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|url\(|@import", css), "fills come from the tokens, nothing is fetched"
 
 
+def test_a_file_is_made_in_two_places_and_the_saving_file_names_no_route():
+    texts = {f.relative_to(NEXT).as_posix(): f.read_text(encoding="utf-8") for f in NEXT.rglob("*.js") if "vendor" not in f.parts}
+    assert sorted(k for k, t in texts.items() if "createObjectURL" in t) == ["components/file-save.js", "pages/screener.js"]
+    for name in ("components/file-save.js", "components/fan-chart.js"):
+        text = texts[name]
+        for banned in ("/api/", "/demo", "fetch", "XMLHttpRequest", "sendBeacon", "post", "localStorage", "sessionStorage", "document.cookie", "new Date", "http", "style=", "eval("):
+            assert banned not in text, (name, banned)
+
+
 def test_every_world_the_browser_check_draws_is_one_engine_world():
     """The check's `full` and `address` pictures are one server where every tool ran (strategy-tools.json `state_full`) beside the paper answer of the same files; the
     portfolio backtest pictures are runs whose luck check the engine computed for that very run (same months, same sizes), never a check stitched from another."""
