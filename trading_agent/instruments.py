@@ -23,6 +23,7 @@ from typing import Any, Iterable
 import requests
 
 from .groww import INSTRUMENT_CSV_URL
+from .prices import prices_many
 
 log = logging.getLogger(__name__)
 
@@ -196,4 +197,11 @@ def nse_then_bse(nse_prices: Any, bse_prices: Any):
             return float(nse_prices.latest_price(symbol))
         except Exception:  # noqa: BLE001
             return float(bse_prices.latest_price(symbol))
+
+    def many(symbols: list[str]) -> dict[str, float]:
+        out: dict[str, float] = nse_prices.many(symbols)
+        rest = [s for s in symbols if s not in out]
+        return {**out, **prices_many(bse_prices if hasattr(bse_prices, "many") else bse_prices.latest_price, rest)} if rest else out
+    if hasattr(nse_prices, "many"):
+        price.many = many  # type: ignore[attr-defined]
     return price

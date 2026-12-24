@@ -16,7 +16,7 @@ from .groww import GrowwTokenUnavailable, warn_token_block_once
 from .costs import cost_model_for
 from .momentum import MomentumScreen
 from .notify import Notifier
-from .prices import YahooPrices
+from .prices import YahooPrices, prices_many
 from .regime import GlobalContext
 from .quiver import DisclosedTrade, fetch_followed
 from .state import State
@@ -198,6 +198,24 @@ def make_practice_broker(settings: Settings, price_fn: Any | None = None, groww:
                     warn_token_block_once(e, log)
                     return price_fn(symbol)
             return holder["g"].latest_price(symbol)
+
+        def many(symbols: list[str]) -> dict[str, float]:
+            """The same choice as groww_or_free, made once for the whole list: Groww takes 50 shares in one request."""
+            if not symbols:
+                return {}
+            first: dict[str, float] = {}
+            rest = list(symbols)
+            if holder["g"] is None:   # the first share opens Groww (or not) the usual way, once; no price for it stops nothing
+                try:
+                    first[rest[0]] = groww_or_free(rest[0])
+                except Exception:  # noqa: BLE001
+                    pass
+                rest = rest[1:]
+            if holder["g"] is None or not groww_hours.window_open(settings, holidays=calendar):
+                return {**first, **prices_many(price_fn, rest)}
+            codes = {s.upper().replace(f"{holder['g'].exchange}_", ""): s for s in rest}
+            return {**first, **{codes[c]: p for c, p in holder["g"].ltp_many(list(codes)).items() if c in codes}}
+        groww_or_free.many = many  # type: ignore[attr-defined]
 
         def make() -> LocalPaperBroker:
             return LocalPaperBroker(sim_path, starting_cash=settings.paper_starting_cash,
@@ -388,14 +406,8 @@ def _from_snapshot(settings: Settings, prices: Any, bse: Any, reason: str, error
     snap = load_groww_snapshot(settings)
     if snap is None:
         return None
-    price_fn = nse_then_bse(prices, bse)
-    entries = []
-    for r in snap["holdings"]:
-        try:
-            price = float(price_fn(r["symbol"]))
-        except Exception:  # noqa: BLE001 - stays "no price"
-            price = None
-        entries.append({**{k: r.get(k) for k in _SNAPSHOT_KEYS}, "price": price})
+    found = prices_many(nse_then_bse(prices, bse), [r["symbol"] for r in snap["holdings"]])   # one without a price stays "no price"
+    entries = [{**{k: r.get(k) for k in _SNAPSHOT_KEYS}, "price": found.get(r["symbol"])} for r in snap["holdings"]]
     _price_bonds(settings, entries)
     out = _assemble(entries, snap["saved_at"])
     out.update({"source": "saved", "saved_at": snap["saved_at"], "reason": reason,
@@ -512,11 +524,18 @@ def equity_key(broker: Any) -> str:
     return "practice_equity" if isinstance(broker, LocalPaperBroker) else "equity_history"
 
 
+def account_and_count(broker: Any) -> tuple[Any, int]:
+    """The account and how many positions it holds. The practice account's shares are priced once for both."""
+    if isinstance(broker, LocalPaperBroker):
+        held = broker.positions()
+        return broker.account(held), len(held)
+    return broker.account(), len(broker.positions())
+
+
 def record_equity(state: State, broker: Any) -> None:
     """Best-effort equity point for the broker's own curve."""
     try:
-        acct = broker.account()
-        n = len(broker.positions())
+        acct, n = account_and_count(broker)
         state.record_equity(acct.equity, acct.cash, n, since=getattr(broker, "created_at", None),
                             key=equity_key(broker))
     except Exception as e:  # noqa: BLE001

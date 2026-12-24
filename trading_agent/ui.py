@@ -10,6 +10,8 @@ each holding shows its GTT stop-loss status.
 from __future__ import annotations
 
 import dataclasses
+import gzip
+import hashlib
 import json
 import re
 import math
@@ -38,8 +40,9 @@ from .config import (DIGEST_WRITERS, SAFEGUARDS, MARKET_GUARD, Judged, judge_mem
 from .investors import classify_client
 from .quiver import DisclosedTrade, fetch_followed, filter_by_investors, followed_names
 from .momentum import MomentumScreen, momentum_summary
+from .prices import map_many
 from .groww import GrowwTokenUnavailable
-from .runner import (free_prices, make_broker, equity_key, make_data_source, make_notifier,
+from .runner import (account_and_count, free_prices, make_broker, equity_key, make_data_source, make_notifier,
                      make_practice_broker, read_groww_portfolio)
 from . import safety
 from .holidays import list_known
@@ -111,6 +114,54 @@ def next_file(path: str) -> tuple[Path, str] | None:
         return None
     f = _next_allowed.get(path)
     return (f, _NEXT_TYPES[f.suffix]) if f else None
+
+
+# How the dashboard's own files travel. Each file the /next page asks for carries a stamp of its contents (?v=...), so the browser keeps
+# it for good and asks again only when the file changed; without the right stamp it is checked every time, as before. Text goes compressed
+# to a browser that takes it. Figures (/api/...) are compressed too but are still never kept.
+KEEP_FOR_GOOD = "public, max-age=31536000, immutable"
+GZIP_FROM_BYTES = 1400   # under one network packet there is nothing to gain
+_FILE_LINK = re.compile(r'(?<=")(/next/static/[^"?]+|/static/lightweight-charts\.js)(?=")')
+_stamps: dict[Path, tuple[tuple[int, int], str]] = {}
+_packed: dict[str, bytes] = {}
+
+
+def file_stamp(f: Path) -> str:
+    """A short fingerprint of the file's contents, worked out again only when the file changed."""
+    st = f.stat()
+    key = (st.st_mtime_ns, st.st_size)
+    hit = _stamps.get(f)
+    if hit is None or hit[0] != key:
+        hit = _stamps[f] = (key, hashlib.sha256(f.read_bytes()).hexdigest()[:16])
+    return hit[1]
+
+
+def _linked_file(path: str) -> Path | None:
+    if path in STATIC_FILES:
+        return Path(str(resources.files("trading_agent") / "ui" / STATIC_FILES[path][0]))
+    hit = next_file(path)
+    return hit[0] if hit else None
+
+
+def stamped_page(html: str) -> str:
+    """The /next page with each script's and style's stamp in its address."""
+    def one(m: re.Match[str]) -> str:
+        try:
+            f = _linked_file(m.group(1))
+            return m.group(1) + (f"?v={file_stamp(f)}" if f else "")
+        except OSError:
+            return m.group(1)
+    return _FILE_LINK.sub(one, html)
+
+
+def packed_file(data: bytes) -> bytes:
+    """A static file compressed, kept in memory by its contents (a few hundred KB for the whole dashboard)."""
+    key = hashlib.sha256(data).hexdigest()
+    if key not in _packed:
+        if len(_packed) > 400:   # files edited many times under one running server
+            _packed.clear()
+        _packed[key] = gzip.compress(data, 6, mtime=0)
+    return _packed[key]
 
 
 # Dashboard POST routes that trade, reach Groww or start jobs: refused (403) while the kill switch is set.
@@ -745,7 +796,8 @@ class App:
         if self.page == "demo":
             try:
                 b = self.practice_broker
-                acct, pos, perf = b.account(), b.positions(), b.performance()
+                pos = b.positions()
+                acct, perf = b.account(pos), b.performance(pos)
             except Exception:  # noqa: BLE001 - a missing account is an answer, not an error
                 return {"available": False, "message": "I could not read the practice account."}
             return {"available": True, "practice": True, "count": len(pos), "holdings_value": acct.equity, "pl": perf.get("pnl"),
@@ -980,8 +1032,12 @@ class App:
         broker: Broker | None
         try:
             resolved = self.broker  # resolved once: in live mode this can fail (e.g. Groww refusing a token)
-            acct = resolved.account().to_dict()
-            held = resolved.positions()
+            if isinstance(resolved, LocalPaperBroker):   # every price is read once, for the list, the totals and the profit
+                held = resolved.positions()
+                acct = resolved.account(held).to_dict()
+            else:
+                acct = resolved.account().to_dict()
+                held = resolved.positions()
             positions = [p.to_dict() for p in held]
             # the practice account's totals, from the positions just read (no price is read a second time for them)
             open_totals = resolved.open_totals(held) if isinstance(resolved, LocalPaperBroker) else None
@@ -989,8 +1045,8 @@ class App:
             broker_error = None
         except Exception as e:  # noqa: BLE001
             broker = self._broker  # whatever exists already, else None
-            acct, positions, broker_error, open_totals = None, [], str(e), None
-        perf = broker.performance() if isinstance(broker, LocalPaperBroker) else None
+            acct, held, positions, broker_error, open_totals = None, None, [], str(e), None
+        perf = broker.performance(held) if isinstance(broker, LocalPaperBroker) else None
         since = broker.created_at if isinstance(broker, LocalPaperBroker) else None
         # the practice account and a real account keep separate curves; no broker at all: the real one's
         ekey = equity_key(broker) if broker is not None else "equity_history"
@@ -1001,6 +1057,8 @@ class App:
             cs = broker.copy_status()
             copy_info = {"held": len(cs["held"]), "copied_on": self._ist_day(cs["last_copy_at"]) if cs["held"] else None}
         gtt = st.data.get("gtt_stops", {})
+        trailing = [p["symbol"] for p in positions if p.get("stop_type") == "trailing" and not self.demo_trades]
+        year = map_many(lambda sym: self.prices.history(sym, "1y"), trailing)   # read side by side, not one share after another
         for pos in positions:  # trailing-stop level and GTT status for the table
             g = gtt.get(pos["symbol"].upper())
             pos["gtt"] = ({k: g.get(k) for k in ("status", "trigger", "limit", "qty", "smart_order_id", "last_error")}
@@ -1008,8 +1066,10 @@ class App:
             try:
                 from .risk import position_stop
                 bars: list[Any] = []
-                if pos.get("stop_type") == "trailing" and not self.demo_trades:
-                    bars = self.prices.history(pos["symbol"], "1y")
+                if pos["symbol"] in year:
+                    bars = year[pos["symbol"]]
+                    if isinstance(bars, Exception):
+                        raise bars
                 st_ = position_stop(pos, bars)
                 pos["stop"] = round(st_["level"], 2) if st_["level"] is not None else None
                 pos["stop_type"], pos["stop_label"], pos["stop_value"] = st_["type"], st_["label"], st_["value"]
@@ -2071,7 +2131,7 @@ class App:
         short step under the state lock, so a write made meanwhile (a new seen deal) is not overwritten."""
         broker = self.broker
         try:
-            acct, n = broker.account(), len(broker.positions())
+            acct, n = account_and_count(broker)
         except Exception as e:  # noqa: BLE001
             log.debug("equity point skipped: %s", e)
             return
@@ -3220,16 +3280,45 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
         # helpers
         def _json(self, payload: Any, status: int = 200) -> None:
             body = json.dumps(payload, default=str).encode()
+            zipped = len(body) >= GZIP_FROM_BYTES and self._takes_gzip()
+            if zipped:
+                body = gzip.compress(body, 5, mtime=0)
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            if zipped:
+                self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
 
+        def _takes_gzip(self) -> bool:
+            for part in (self.headers.get("Accept-Encoding") or "").lower().split(","):
+                name, _, q = part.partition(";")
+                if name.strip() == "gzip":
+                    return re.fullmatch(r"\s*q\s*=\s*0(\.0*)?\s*", q) is None
+            return False
+
+        def _cache_for(self, f: Path) -> str:
+            """Kept for good only when the address carries the stamp of the file as it is now."""
+            query = urlparse(self.path).query
+            try:
+                return KEEP_FOR_GOOD if query.startswith("v=") and query[2:] == file_stamp(f) else "no-cache"
+            except OSError:
+                return "no-cache"
+
         def _bytes(self, body: bytes, ctype: str, cache: str = "no-cache", extra: dict[str, str] | None = None) -> None:
+            text = ctype.startswith("text/")
+            zipped = text and len(body) >= GZIP_FROM_BYTES and self._takes_gzip()
+            if zipped:
+                body = packed_file(body)
             self.send_response(200)
             self.send_header("Content-Type", ctype)
+            if zipped:
+                self.send_header("Content-Encoding", "gzip")
+            if text:
+                self.send_header("Vary", "Accept-Encoding")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache)
             for k, v in (extra or {}).items():
@@ -3283,7 +3372,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 except FileNotFoundError:  # not shipped yet
                     self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
                     return
-                self._bytes(data, ctype)
+                self._bytes(data, ctype, self._cache_for(Path(str(resources.files("trading_agent") / "ui" / name))))
                 return
             if path == "/next" or path.startswith("/next/"):   # the new shell: allow-listed files only
                 hit = next_file(path)
@@ -3295,7 +3384,10 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 except OSError:   # listed, then removed
                     self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
                     return
-                self._bytes(data, hit[1])
+                if hit[0].name == "index.html":
+                    self._bytes(stamped_page(data.decode("utf-8")).encode(), hit[1])
+                else:
+                    self._bytes(data, hit[1], self._cache_for(hit[0]))
                 return
             if path in ("/screener", "/screener/", "/demo/screener", "/demo/screener/"):   # one page, read-only market data
                 self._bytes(screener_html.encode(), "text/html; charset=utf-8")

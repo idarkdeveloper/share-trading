@@ -164,18 +164,25 @@ class ActionBook:
         self.path = Path(state_dir) / FILE
         self.now_fn = now_fn or (lambda: datetime.now(IST))
         self.calendar = calendar
+        self._cache: tuple[int, dict[str, Any]] | None = None
 
     # -- storage ----------------------------------------------------------------------------------
     def load(self) -> dict[str, Any]:
-        try:
+        try:   # read again only when the file changed: a page asks once per holding
+            mtime = self.path.stat().st_mtime_ns
+            if self._cache is not None and self._cache[0] == mtime:
+                return self._cache[1]
             d = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
-        return d if isinstance(d, dict) else {}
+        d = d if isinstance(d, dict) else {}
+        self._cache = (mtime, d)
+        return d
 
     def _save(self, data: dict[str, Any]) -> None:
         with _LOCK:
             atomic_write(self.path, json.dumps(data, sort_keys=True))
+        self._cache = None
 
     # -- fetching (the watch loop) ------------------------------------------------------------------
     def due(self, now: datetime) -> bool:

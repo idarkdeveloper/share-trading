@@ -37,6 +37,7 @@ from typing import Any, Callable
 import requests
 
 from .broker import Account, OrderOutcomeUnknown, Position, refuse_bse_only
+from .prices import prices_many
 from .timezones import IST
 
 log = logging.getLogger(__name__)
@@ -898,15 +899,18 @@ class GrowwBroker:
                 if self.price_fallback is None:
                     raise
                 payload = {}
+            missing = []
             for s, k in zip(chunk, keys):
                 v = payload.get(k)
                 if v is not None:
                     out[s.upper()] = float(v)
-                elif self.price_fallback is not None:
-                    try:
-                        out[s.upper()] = float(self.price_fallback(s))
-                    except Exception:  # noqa: BLE001
-                        pass
+                else:
+                    missing.append(s)
+            if missing and self.price_fallback is not None:
+                try:
+                    out.update({s.upper(): p for s, p in prices_many(self.price_fallback, missing).items()})
+                except Exception:  # noqa: BLE001 - those shares stay without a price
+                    pass
         return out
 
     def ltp_strict(self, symbols: list[str]) -> dict[str, float]:
