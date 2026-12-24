@@ -9,6 +9,8 @@ import 'package:app/data/connection_store.dart';
 import 'package:app/data/secret_store.dart';
 import 'package:app/demo/demo_data.dart';
 import 'package:app/more/settings.dart';
+import 'package:app/shell/floating_dock.dart';
+import 'package:app/shell/shell_nav.dart';
 import 'package:app/screener/screener_screen.dart';
 
 import 'fakes.dart';
@@ -95,6 +97,55 @@ void main() {
           expect(n, inExclusiveRange(0, rows.length), reason: f);
         }
       }
+    },
+  );
+
+  testWidgets(
+    'searching "practice" goes there every time, also after leaving by the dock or a shortcut',
+    (t) async {
+      setScreen(t, const Size(390, 1800));
+      await t.pumpWidget(_platformApp(MemorySecretStore()));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Try with sample data (nothing real)'));
+      await t.pumpAndSettle();
+      int tab() => t.widget<FloatingDock>(find.byType(FloatingDock)).index;
+      Future<void> search(String s) async {
+        await t.tap(find.byTooltip('Search'));
+        await t.pumpAndSettle();
+        await t.enterText(find.byType(EditableText), s);
+        await t.testTextInput.receiveAction(TextInputAction.search);
+        await t.pumpAndSettle();
+      }
+
+      expect(tab(), tabHome);
+      for (var i = 0; i < 2; i++) {
+        await search('practice');
+        expect(tab(), tabPractice, reason: 'time ${i + 1}');
+        expect(find.text('Practice portfolio'), findsOneWidget);
+        await t.tap(find.text('Home'));
+        await t.pumpAndSettle();
+        expect(tab(), tabHome);
+      }
+      // the same through a page's own shortcut, and the other way round
+      await t.tap(find.text('Practice orders'));
+      await t.pumpAndSettle();
+      expect(tab(), tabPractice);
+      await search('portfolio');
+      expect(tab(), tabHome);
+      await search('practice');
+      expect(tab(), tabPractice);
+      // unpairing is done on More, and the next pairing starts on Home
+      await t.tap(find.text('More'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Unpair this phone'));
+      await t.tap(find.text('Unpair this phone'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Unpair'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Try with sample data (nothing real)'));
+      await t.pumpAndSettle();
+      expect(tab(), tabHome);
+      expect(t.takeException(), isNull);
     },
   );
 
