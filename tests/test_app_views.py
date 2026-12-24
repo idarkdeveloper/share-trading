@@ -798,7 +798,7 @@ def test_the_phones_screener_lists_are_exactly_the_dashboards():
     from trading_agent.screen import UNIVERSES
     from trading_agent.screener import DEALS, HOLDINGS
     from trading_agent.screener_markets import UNIVERSES as FOREIGN
-    assert set(app_feed.SCREEN_UNIVERSES) == {*UNIVERSES, *FOREIGN, HOLDINGS, DEALS}
+    assert set(app_feed.SCREEN_UNIVERSES) == {*UNIVERSES, *FOREIGN, HOLDINGS, DEALS, "ALL"}
 
 
 def test_replays_are_read_from_their_files_and_nothing_is_changed(settings, views):

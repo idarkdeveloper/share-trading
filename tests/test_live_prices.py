@@ -197,8 +197,9 @@ def test_my_portfolio_uses_the_file_and_never_a_stale_one(settings, tmp_path, mo
 def test_the_phone_feed_contract_and_the_order_paths_are_untouched():
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent / "trading_agent"
-    for name in ("app_api.py", "app_feed.py"):
-        assert "live_prices" not in (root / name).read_text(encoding="utf-8"), name
+    assert "live_prices" not in (root / "app_feed.py").read_text(encoding="utf-8")
+    api = (root / "app_api.py").read_text(encoding="utf-8")   # the phone reads the saved prices; it never fetches one
+    assert [ln for ln in api.splitlines() if "import" in ln and "live" in ln] == ["from .live_prices import load_live, with_live_feed"]
     code = (root / "live_prices.py").read_text(encoding="utf-8")
     for bad in ("place_order", "submit_order", "cancel", "buy(", "sell(", "live_orders=True", "fresh=True", "force=True", "requests."):
         assert bad not in code, bad

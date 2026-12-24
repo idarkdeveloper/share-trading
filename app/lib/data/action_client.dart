@@ -49,10 +49,33 @@ class CannotReach extends ActionResult {
   final String why;
 }
 
-const actionKinds = {'stop', 'review', 'approve', 'reject', 'pair', 'lookup'};
+const actionKinds = {
+  'stop',
+  'review',
+  'approve',
+  'reject',
+  'pair',
+  'lookup',
+  'practice',
+  'ask',
+  'research',
+};
+
+/// Why a request did not work, in words. Empty for one that did.
+String problemWords(ActionResult r) => switch (r) {
+  Done() => '',
+  RefusedByServer(:final sentence) ||
+  UnknownOutcome(:final sentence) => sentence,
+  ServerBusy() => 'The server is busy. Try again in a moment.',
+  // a version from before this kind has no such address
+  CannotReach(why: 'The server answered 404') => 'The server does not have this yet. It needs the update that adds it; then this works by itself.',
+  CannotReach(:final why) => why,
+  NoAnswer() => 'The server has not answered yet. Try again in a moment.',
+  Unpaired() => 'This phone is no longer paired.',
+};
 final _idRe = RegExp(r'^[0-9a-f]{32}$');
 
-/// Sends one of the six kinds with ONE POST, then waits for its result. It never sends a request twice: a lost
+/// Sends one of the [actionKinds] with ONE POST, then waits for its result. It never sends a request twice: a lost
 /// response is reported as [NoAnswer], and the caller looks at the server's state instead of sending again.
 class ActionClient {
   ActionClient({
@@ -75,7 +98,13 @@ class ActionClient {
   final Duration answerWithin;
   final http.Client _c;
 
-  Future<ActionResult> send(String kind, Map<String, Object?> body) async {
+  /// [waitFor] is for the kinds that take the server a while; it then asks for the result every two seconds.
+  Future<ActionResult> send(
+    String kind,
+    Map<String, Object?> body, {
+    Duration? waitFor,
+  }) async {
+    final patience = waitFor ?? giveUpAfter;
     if (!actionKinds.contains(kind)) {
       throw ArgumentError.value(kind, 'kind', 'not an action');
     }
@@ -117,8 +146,8 @@ class ActionClient {
         if (id is! String || !_idRe.hasMatch(id)) return const NoAnswer('');
         // the polls count only the pauses between them, so reads that crawl are cut off here
         var over = false;
-        return _wait(id, () => over).timeout(
-          giveUpAfter + answerWithin,
+        return _wait(id, () => over, patience).timeout(
+          patience + answerWithin,
           onTimeout: () {
             over = true;
             return NoAnswer(id);
@@ -141,9 +170,14 @@ class ActionClient {
     }
   }
 
-  Future<ActionResult> _wait(String id, bool Function() over) async {
+  Future<ActionResult> _wait(
+    String id,
+    bool Function() over,
+    Duration patience,
+  ) async {
+    final pause = patience > giveUpAfter ? pollEvery * 4 : pollEvery;
     var waited = Duration.zero;
-    while (waited <= giveUpAfter && !over()) {
+    while (waited <= patience && !over()) {
       final r = await api.get('/v1/requests/$id');
       switch (r) {
         case Ok(:final value):
@@ -164,8 +198,8 @@ class ActionClient {
         default:
           break; // not ready yet, or a blip: keep waiting until the time is up
       }
-      await Future<void>.delayed(pollEvery);
-      waited += pollEvery;
+      await Future<void>.delayed(pause);
+      waited += pause;
     }
     return NoAnswer(id);
   }

@@ -12,10 +12,11 @@ import '../widgets/on_card.dart';
 import '../widgets/figure_text.dart';
 import '../widgets/status_pill.dart';
 import '../widgets/store_view.dart';
+import 'practice_order.dart';
 
 const practiceMoney = 'Practice money';
 
-/// The practice portfolio and the paper accounts. Look only. Nothing here is ever added to a Groww figure.
+/// The practice portfolio and the paper accounts. Orders here are practice money. Nothing here is ever added to a Groww figure.
 class PracticeScreen extends StatelessWidget {
   const PracticeScreen({super.key, required this.onOpenStock});
   final void Function(String symbol) onOpenStock;
@@ -48,6 +49,8 @@ class PracticeScreen extends StatelessWidget {
                 )
               else ...[
                 _Portfolio(d: d, onOpenStock: onOpenStock),
+                const SizedBox(height: 12),
+                const PracticeOrderCard(),
                 const SizedBox(height: 16),
                 const Text(
                   'Paper accounts',
@@ -114,7 +117,7 @@ class _Portfolio extends StatelessWidget {
           const SizedBox(height: 8),
           if (d['started'] != true)
             const Text(
-              'Not started yet. Practice trades appear here once the first one is made.',
+              'Not started yet. Practice trades appear here once the first one is made below.',
               style: TextStyle(fontSize: 14, color: Tokens.muted),
             )
           else ...[

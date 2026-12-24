@@ -78,12 +78,20 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('there is no order control on the practice screen', (t) async {
+  testWidgets('the only order control on the practice screen says practice', (
+    t,
+  ) async {
     await _open(
       t,
       standardRoutes()..['/v1/practice'] = (200, samplePractice()),
     );
-    for (final w in ['Buy', 'Sell', 'Place', 'Stop']) {
+    expect(find.byType(FilledButton), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Practice buy'), findsOneWidget);
+    await t.tap(find.text('Sell'));
+    await t.pump();
+    expect(find.widgetWithText(FilledButton, 'Practice sell'), findsOneWidget);
+    expect(find.textContaining('no real order is placed'), findsOneWidget);
+    for (final w in ['Place', 'Stop', 'Approve']) {
       expect(find.text(w), findsNothing, reason: w);
     }
   });

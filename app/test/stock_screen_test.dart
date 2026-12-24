@@ -522,7 +522,14 @@ void main() {
       for (final w in ['Buy', 'Sell']) {
         expect(find.textContaining(w), findsNothing, reason: '$w on $tab');
       }
-      expect(find.byType(FilledButton), findsNothing);
+      // the one filled button on the page sends a question to Claude
+      expect(
+        find.byType(FilledButton),
+        tab == 'AI' ? findsOneWidget : findsNothing,
+      );
+      if (tab == 'AI') {
+        expect(find.widgetWithText(FilledButton, 'Ask'), findsOneWidget);
+      }
     }
   });
 

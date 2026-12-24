@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../approve/approve_screen.dart';
+import '../ask/ask_claude.dart';
 import '../data/action_client.dart' as act;
 import '../data/json_read.dart';
 import '../data/services.dart';
@@ -720,6 +721,8 @@ class _StockScreenState extends State<StockScreen>
     final position = positionOf(holding, price);
     final action = strAt(claude, 'action');
     return [
+      AskClaudeCard(symbol: widget.symbol),
+      const SizedBox(height: 12),
       Glass(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

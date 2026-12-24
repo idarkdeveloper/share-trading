@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'ask/ask_claude.dart';
 import 'data/action_client.dart' show ActionClient;
 import 'data/api_client.dart';
 import 'data/cache.dart';
@@ -21,6 +22,7 @@ import 'more/more_screen.dart';
 import 'more/settings.dart';
 import 'more/watchlist.dart';
 import 'more/unpair.dart';
+import 'research/research_screen.dart';
 import 'replay/replay_screen.dart';
 import 'pairing/device_key.dart';
 import 'pairing/pair_link.dart';
@@ -271,6 +273,8 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
             tab: tabIntelligence,
             sections: [
               ('Claude', IdeasScreen(onOpenStock: _openStock)),
+              ('Ask', const AskScreen()),
+              ('Research', const ResearchScreen()),
               (
                 'Smart money',
                 IdeasScreen(onOpenStock: _openStock, part: FeedPart.smartMoney),

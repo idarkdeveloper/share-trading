@@ -28,7 +28,7 @@ from typing import Any
 
 from .app_feed import _write_private, app_dir
 
-KINDS = ("stop", "review", "approve", "reject", "pair", "lookup")
+KINDS = ("stop", "review", "approve", "reject", "pair", "lookup", "practice", "ask", "research")
 MAX_AGE_S = 60
 REQUESTS_DIR = "requests"
 STOP_DIR = "stop"   # requests/stop: Stop requests only; the bridge reads it fully and first every pass, whatever else is waiting
