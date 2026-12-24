@@ -48,7 +48,8 @@ class AskClaudeCard extends StatefulWidget {
   State<AskClaudeCard> createState() => _AskClaudeCardState();
 }
 
-class _AskClaudeCardState extends State<AskClaudeCard> {
+class _AskClaudeCardState extends State<AskClaudeCard>
+    with WidgetsBindingObserver {
   final _text = TextEditingController();
   String? _problem;
   ActionJob? _job;
@@ -94,6 +95,20 @@ class _AskClaudeCardState extends State<AskClaudeCard> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// Off the screen (another app, the lock screen): the reading stops.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed || !_reading) return;
+    _voice.stop();
+    setState(() => _reading = false);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_job != null) return;
@@ -108,6 +123,7 @@ class _AskClaudeCardState extends State<AskClaudeCard> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (_reading) _voice.stop();
     _voice.onDone = null;
     _text.dispose();

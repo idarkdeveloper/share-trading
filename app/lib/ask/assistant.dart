@@ -53,7 +53,7 @@ class AssistantMic extends StatefulWidget {
 }
 
 class _AssistantMicState extends State<AssistantMic>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final Dictation _ears = widget.dictation ?? PhoneDictation();
   late final Speaker _voice = widget.speaker ?? PhoneSpeaker();
   late final _pulse = AnimationController(
@@ -71,7 +71,29 @@ class _AssistantMicState extends State<AssistantMic>
   ({String? chosen, List<VoiceOption> voices})? _voices;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// Off the screen (another app, the lock screen): nothing more is heard or read aloud, and an answer on its way is
+  /// not read when it comes.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) return;
+    _turn++;
+    _ears.stop();
+    _voice.stop();
+    if (_now != _Now.idle) _set(_Now.idle);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _turn++;
+    _ears.stop();
+    _voice.stop();
+    _voice.onDone = null;
     _pulse.dispose();
     _text.dispose();
     super.dispose();

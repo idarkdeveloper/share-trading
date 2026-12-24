@@ -14,7 +14,6 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
-import java.util.Locale
 import kotlin.concurrent.thread
 
 // the fingerprint prompt needs a FragmentActivity
@@ -47,9 +46,14 @@ class MainActivity : FlutterFragmentActivity() {
             ch.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "speak" -> withTts(result) { t ->
-                        // the engine's limit is 4000 characters
-                        t.speak((call.arguments as String).take(3900), TextToSpeech.QUEUE_FLUSH, null, "answer")
-                        result.success(true)
+                        // only a voice that works on the phone itself: a network voice would send your figures away
+                        if (!useVoice(t)) {
+                            result.success(false)
+                        } else {
+                            // the engine's limit is 4000 characters
+                            t.speak((call.arguments as String).take(3900), TextToSpeech.QUEUE_FLUSH, null, "answer")
+                            result.success(true)
+                        }
                     }
                     "stop" -> { tts?.stop(); result.success(null) }
                     "voices" -> withTts(result) { t ->
@@ -92,7 +96,6 @@ class MainActivity : FlutterFragmentActivity() {
                 override fun onStop(id: String?, interrupted: Boolean) = ended()
             })
             tts = t
-            useVoice(t)
             then(t)
         }
     }
@@ -109,19 +112,26 @@ class MainActivity : FlutterFragmentActivity() {
         emptyList()
     }
 
-    // the voice you chose while the phone still has it; else Indian English when it is there; else the phone's own
-    private fun useVoice(t: TextToSpeech) {
+    // The voice you chose while the phone still has it; else Indian English; else any English. Always one of the
+    // voices that work on the phone itself. False when there is none: then nothing is read.
+    private fun useVoice(t: TextToSpeech): Boolean {
+        val voices = englishVoices(t)
         val saved = voicePrefs().getString("id", null)
-        val chosen = englishVoices(t).firstOrNull { it.name == saved }
-        val indian = Locale("en", "IN")
-        if (chosen != null) {
-            t.voice = chosen
-        } else if (t.isLanguageAvailable(indian) >= TextToSpeech.LANG_AVAILABLE) {
-            t.language = indian
-        }
+        val pick = voices.firstOrNull { it.name == saved }
+            ?: voices.firstOrNull { it.locale.country == "IN" }
+            ?: voices.firstOrNull()
+            ?: return false
+        t.voice = pick
+        return t.voice?.isNetworkConnectionRequired == false
     }
 
     private fun ended() = runOnUiThread { voice?.invokeMethod("done", null) }
+
+    // nothing is read aloud once the app is not on the screen
+    override fun onStop() {
+        tts?.stop()
+        super.onStop()
+    }
 
     override fun onDestroy() {
         if (InstallReceiver.heard === heard) InstallReceiver.heard = null

@@ -18,6 +18,7 @@ class _Ears extends Dictation {
 class _Voice extends Speaker {
   final said = <String>[];
   String? chosen;
+  int stops = 0;
   void Function()? done;
   @override
   set onDone(void Function()? f) => done = f;
@@ -28,7 +29,7 @@ class _Voice extends Speaker {
   }
 
   @override
-  Future<void> stop() async {}
+  Future<void> stop() async => stops++;
   @override
   Future<({String? chosen, List<VoiceOption> voices})> voices() async => (
     chosen: chosen,
@@ -161,6 +162,26 @@ void main() {
       });
       expect(find.text('Metals fell on weak demand.'), findsOneWidget);
       expect(r.voice.said, ['Metals fell on weak demand.']);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'leaving the app stops the reading, and a late answer is not read',
+    (t) async {
+      final r = await _open(t, 'what is my profit today');
+      r.srv.results['research'] = {
+        'ok': true,
+        'say': 'Today you are up 120 rupees.',
+      };
+      await t.tap(find.bySemanticsLabel(_mic));
+      await _wait(t);
+      expect(find.text('SPEAKING'), findsOneWidget);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await _wait(t);
+      expect(r.voice.stops, greaterThan(0));
+      expect(find.text('SPEAKING'), findsNothing);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       expect(t.takeException(), isNull);
     },
   );
