@@ -240,6 +240,17 @@ class NseDailyFile:
         return out
 
 
+def official_close(state_dir: Any, symbol: str, day: str, close: float) -> float:
+    """NSE's own closing price of ``day`` when its daily file is here, else ``close`` (Yahoo's, which can differ by half a
+    percent). More than 5% apart is not the same thing (a split Yahoo has already adjusted for): then ``close`` stays."""
+    try:
+        bars = NseDailyFile(Path(state_dir) / "cache").daily_candles(symbol, day, day)
+        official = float(bars[0]["close"]) if bars else 0.0
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):   # a daily file of the wrong shape
+        return close
+    return official if official > 0 and abs(official / close - 1) <= 0.05 else close
+
+
 def make_fill(settings: Any, cache_dir: Path | None = None) -> GrowwFill | None:
     """The fill for Indian settings: a late Yahoo bar is taken from NSE's own daily file (the bhavcopy the breadth job
     keeps), read from disk at any hour. Groww's daily candles are not used: Groww's plan refuses them (403)."""

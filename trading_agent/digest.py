@@ -21,6 +21,7 @@ from datetime import date, datetime, time as dtime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
+from .groww_fill import official_close
 from .notify import clean_text
 from .quiver import fetch_followed, followed_names
 from .risk import atr, position_size, position_stop
@@ -943,7 +944,11 @@ def _groww_close(ctx: DigestContext, today: date, closed: bool = True) -> dict[s
         prev = None
         try:
             if closed:
-                prev = prev_close(_bars(ctx, h["symbol"], "1mo", bse=h.get("exchange") == "BSE"), today)
+                bars = _bars(ctx, h["symbol"], "1mo", bse=h.get("exchange") == "BSE")
+                prev = prev_close(bars, today)
+                if prev and h.get("exchange") != "BSE":
+                    day = bars[-2 if bars[-1].get("date") == today.isoformat() else -1]["date"]
+                    prev = official_close(ctx.settings.state_dir, h["symbol"], day, prev)
         except Exception:  # noqa: BLE001
             prev = None
         row = {"symbol": h["symbol"], "name": clean_text(h.get("name") or "", 80), "qty": h["qty"], "price": round(price, 2),

@@ -20,11 +20,15 @@ class PerformanceChart extends StatefulWidget {
     this.height = 132,
     this.hideValues = false,
     this.compare,
+    this.compareName,
   });
   final List<ChartPoint> points;
 
   /// A second series on the same scale, one value per point (null where it has none), drawn as a dashed grey line.
   final List<double?>? compare;
+
+  /// What [compare] is ("invested"): then the read-out gives its value too.
+  final String? compareName;
   final Color color;
 
   /// Turns a value into words (the rupee format); kept out of here so the chart stays a drawing.
@@ -57,6 +61,14 @@ class _PerformanceChartState extends State<PerformanceChart> {
     final pts = widget.points;
     if (pts.length < 2) return SizedBox(height: widget.height);
     final at = (_at ?? pts.length - 1).clamp(0, pts.length - 1);
+    final other = widget.compareName == null
+        ? null
+        : widget.compare?.elementAtOrNull(at);
+    final read = [
+      widget.format(pts[at].value),
+      if (other != null) '${widget.compareName} ${widget.format(other)}',
+      if (pts[at].label.isNotEmpty) pts[at].label,
+    ].join(' · ');
     return LayoutBuilder(
       builder: (context, box) => GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -98,9 +110,7 @@ class _PerformanceChartState extends State<PerformanceChart> {
                         vertical: 4,
                       ),
                       child: Text(
-                        pts[at].label.isEmpty
-                            ? widget.format(pts[at].value)
-                            : '${widget.format(pts[at].value)} · ${pts[at].label}',
+                        read,
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,

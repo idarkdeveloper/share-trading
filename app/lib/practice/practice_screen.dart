@@ -155,7 +155,7 @@ class _Portfolio extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          '${strAt(p, 'symbol') ?? 'Unknown'}  ×${numAt(p, 'qty') ?? '?'}',
+                          '${strAt(p, 'symbol') ?? 'Unknown'}  ×${qtyText(numAt(p, 'qty'))}',
                           style: const TextStyle(
                             fontSize: 14,
                             color: Tokens.text,
@@ -163,9 +163,14 @@ class _Portfolio extends StatelessWidget {
                         ),
                       ),
                       FigureText(
-                        formatSigned(numAt(p, 'pl')).text,
+                        // an older server sends 0 for a share it has no price for: that is not "no change"
+                        numAt(p, 'price') == null
+                            ? 'no price'
+                            : formatSigned(numAt(p, 'pl')).text,
                         size: 14,
-                        color: toneColor(formatSigned(numAt(p, 'pl')).tone),
+                        color: numAt(p, 'price') == null
+                            ? Tokens.muted
+                            : toneColor(formatSigned(numAt(p, 'pl')).tone),
                       ),
                     ],
                   ),

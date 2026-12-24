@@ -62,6 +62,39 @@ void main() {
       expect(t.takeException(), isNull);
     });
 
+    testWidgets('the graph shows the money invested as a second line', (
+      t,
+    ) async {
+      final h = _history(10);
+      final points = (h['points'] as List).cast<Map<String, dynamic>>();
+      for (final i in [2, 5, 9]) {
+        points[i]['invested'] = 1200;
+      }
+      await _open(
+        t,
+        routes: standardRoutes()..['/v1/history?range=1m'] = (200, h),
+      );
+      final chart = t.widget<PerformanceChart>(find.byType(PerformanceChart));
+      expect(chart.compare!.nonNulls, [1200, 1200, 1200]);
+      expect(chart.compare![3], isNull); // a day not saved is not filled in
+      expect(find.textContaining('Dashed line: money invested'), findsOne);
+      final box = t.getRect(find.byType(PerformanceChart));
+      final g = await t.startGesture(box.centerRight - const Offset(2, 0));
+      await t.pump(const Duration(milliseconds: 200));
+      expect(find.text('₹1,450 · invested ₹1,200 · 10 Oct'), findsOne);
+      await g.up();
+      await t.pumpAndSettle();
+    });
+
+    testWidgets('without saved days there is no invested line', (t) async {
+      await _open(
+        t,
+        routes: standardRoutes()
+          ..['/v1/history?range=1m'] = (200, _history(10)),
+      );
+      expect(find.textContaining('Dashed line'), findsNothing);
+    });
+
     testWidgets('shows invested, total return and cash', (t) async {
       await _open(t);
       expect(find.text('Invested'), findsOneWidget);
