@@ -12,6 +12,7 @@ import stat
 import urllib.request
 from typing import Any
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -140,7 +141,7 @@ class FakeApp:
             raise self.stock_error
         return {"ticker": ticker, "name": f"{ticker} Limited", "source": "Yahoo Finance", "error": None,
                 "price": {"last": 123.5, "prev_close": 120.0, "open": 121.0, "day_low": 119.5, "day_high": 124.0,
-                          "volume": 1405079},
+                          "volume": 1405079, "at": "2026-12-11T10:00:00+00:00"},
                 "week52": {"low": 90.0, "high": 150.0},
                 "circuit": {"state": "band", "band": "10%", "lower": 108.0, "upper": 132.0},
                 "fundamentals": {"fund": False, "market_cap_cr": 199051.0, "market_cap_text": "1,99,051 Cr", "pe": 17.16,
@@ -702,6 +703,33 @@ def test_a_pass_never_waits_for_the_exchange_announcements_and_a_look_up_reads_t
     assert fake.ann_calls.count("SAMPLEA") == 1 and _read(settings, "stocks/SAMPLEA.json")["announcements"]
     v.write_stock("SAMPLEB")                                          # a look-up of one share reads its own at once
     assert "SAMPLEB" in fake.ann_calls
+
+
+def test_a_share_file_says_when_its_price_traded_and_whether_the_market_is_shut(settings, views, fake):
+    _state(settings)
+    friday = datetime(2026, 12, 11, 11, 0, tzinfo=IST)
+    doc = views.write_stock("SAMPLEA", friday)
+    assert doc["price_at"] == "2026-12-11T15:30:00+05:30" and doc["market_closed"] is False
+    for shut in (friday.replace(hour=18), friday + timedelta(days=2)):    # the evening, and the Sunday after
+        assert views.write_stock("SAMPLEA", shut)["market_closed"] is True
+    fake.stock_error = ConnectionError("down")                            # no price: no time for one either
+    assert views.write_stock("SAMPLEA", friday)["price_at"] is None
+
+
+def test_the_mood_and_the_news_keep_the_time_they_were_read_while_later_reads_fail(settings, fake, env, monkeypatch):
+    _state(settings)
+    clock = [NOW]
+    v = app_views.Views(settings, fake, clock=lambda: clock[0], dotenv=env)
+    v._spawn = lambda fn: fn()
+    first = v.write_ideas()
+    read_at = NOW.astimezone(IST).isoformat(timespec="seconds")
+    assert first["mood"]["read_at"] == read_at and first["news"]["read_at"] == read_at
+    monkeypatch.setattr(FakeApp, "news_today", lambda self, *a, **k: (_ for _ in ()).throw(ConnectionError("down")))
+    v._context = SimpleNamespace(fetch=lambda: (_ for _ in ()).throw(ConnectionError("down")))
+    clock[0] = NOW + timedelta(days=3)
+    later = v.write_ideas()
+    assert later["as_of"] != first["as_of"]
+    assert later["mood"]["read_at"] == read_at and later["news"]["read_at"] == read_at   # three days old, and it says so
 
 
 def test_a_screen_is_written_only_for_a_fixed_universe_with_chosen_fields(settings, views):

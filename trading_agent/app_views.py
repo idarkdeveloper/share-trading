@@ -27,12 +27,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import app_feed, killswitch, live_approval
+from . import app_feed, groww_hours, killswitch, live_approval
 from .app_feed import clean_text as _clean_text
 from .config import decode_dotenv, persisted_flags
 from .investors import INSTITUTION, classify_client
 from .quiver import followed_names
 from .runner import load_groww_snapshot
+from .safety import market_open
 from .state import State
 from .timezones import IST
 
@@ -449,7 +450,7 @@ class Views:
         risk_off = r.get("regime") == "risk_off"
         why = [w for on, w in ((risk_off, "the market regime is risk-off"), (below, "Nifty is below its 200-day average"),
                                (down, "Nifty is in a downtrend")) if on]
-        return _scrub_tree({"regime": _text(r.get("regime"), 20), "score": r.get("score"), "trend": _text(r.get("trend"), 20),
+        return _scrub_tree({"read_at": self._as_of(None), "regime": _text(r.get("regime"), 20), "score": r.get("score"), "trend": _text(r.get("trend"), 20),
                             "summary": _clean_text(r.get("summary") or "", limit=500), "no_new_buys": bool(risk_off or below or down),
                             "why": why, "nifty": {"last": _num(nifty.get("last")), "ret_1d": _num(nifty.get("ret_1d")),
                                                   "above_200dma": nifty.get("above_200dma")}})
@@ -463,7 +464,7 @@ class Views:
         keep = ("symbol", "name", "title", "source", "time_ist", "published")
         rows = [{**{k: r.get(k) for k in keep}, "sentiment": r.get("tag")} for r in (got.get("items") or [])[:20]
                 if isinstance(r, dict)]
-        return _scrub_tree({"items": rows, "note": got.get("note"), "as_of": got.get("as_of")})
+        return _scrub_tree({"items": rows, "note": got.get("note"), "as_of": got.get("as_of"), "read_at": self._as_of(None)})
 
     def _analysis(self) -> dict[str, Any] | None:
         """Your holdings by asset class, market-cap size and sector: the dashboard's own grouping, over the holdings the
@@ -717,6 +718,23 @@ class Views:
                     del self._ann[old]
         return rows
 
+    @staticmethod
+    def _price_time(st: Any) -> str | None:
+        block = st.get("price") if isinstance(st, dict) else None
+        try:
+            at = datetime.fromisoformat(str(block.get("at"))) if isinstance(block, dict) else None
+        except ValueError:
+            return None
+        return at.astimezone(IST).isoformat(timespec="seconds") if at is not None and at.tzinfo is not None else None
+
+    def _market_closed(self, now: datetime | None) -> bool | None:
+        """Whether NSE is shut right now (nights, weekends and its holidays); None when that cannot be told."""
+        try:
+            return not market_open((now or self.clock()).astimezone(IST), groww_hours.default_calendar(self.settings))
+        except _FAILURES as e:
+            log.warning("market hours unavailable (%s)", type(e).__name__)
+            return None
+
     def _stock_doc(self, code: str, now: datetime | None) -> dict[str, Any]:
         name = price = prev = error = None
         st: Any = None
@@ -734,6 +752,9 @@ class Views:
                                "candles": self._candles(code), "holding": self._holding(code), "claude": self._claude(code),
                                "deals": self._deals_for(code), "offer": offer if isinstance(offer, str) else None}
         doc.update(_stock_research(st))
+        # when the price traded and whether the exchange is open now: without them the phone cannot tell Friday's price from today's
+        doc["price_at"] = self._price_time(st) if price is not None else None
+        doc["market_closed"] = self._market_closed(now)
         doc["momentum"] = self._momentum(code)
         doc["announcements"] = self._announcements(code, now)
         if error:

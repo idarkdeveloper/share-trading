@@ -282,7 +282,8 @@
    "day_high": 113.0,
    "volume": 654321,
    "change": 4.5,
-   "change_pct": 0.041666666666666664
+   "change_pct": 0.041666666666666664,
+   "at": null
   },
   "week52": {
    "low": 80.0,
@@ -3409,7 +3410,8 @@
    "day_high": null,
    "volume": null,
    "change": null,
-   "change_pct": null
+   "change_pct": null,
+   "at": null
   },
   "week52": {
    "low": null,

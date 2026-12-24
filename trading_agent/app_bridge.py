@@ -62,7 +62,7 @@ from typing import Any, Callable
 from . import app_auth, app_feed, app_keys, app_requests, app_views, killswitch, live_approval
 from .app_views import _clean_text, _plain, _public_offer
 from .killswitch import UNKNOWN_HOW
-from .live_offers import Refused
+from .live_offers import PRICE_MOVE_PCT, Refused
 from .timezones import IST
 
 log = logging.getLogger(__name__)
@@ -147,6 +147,20 @@ def _phone_time(text: Any) -> datetime | None:
         return datetime.fromisoformat(re.sub(r"(\.[0-9]{6})[0-9]+", r"\1", text[:-1] + "+00:00" if text.endswith("Z") else text))
     except ValueError:
         return None
+
+
+def _limit_bound(offer: Any, mode: Any, settings: Any) -> float | None:
+    """The worst price approving this offer now can lead to: the highest for a buy, the lowest for a sell. An approval is
+    refused when the price is more than PRICE_MOVE_PCT from the offer's, and a real order's limit is MAX_SLIPPAGE_PCT beyond the
+    price when it is sent (a practice order fills at the price itself). Rounded away from the owner's good side."""
+    ref = offer.get("ref_price") if isinstance(offer, dict) else None
+    side = offer.get("side") if isinstance(offer, dict) else None
+    if isinstance(ref, bool) or not isinstance(ref, (int, float)) or not ref > 0 or side not in ("buy", "sell"):
+        return None
+    slip = float(getattr(settings, "max_slippage_pct", 0.5) or 0.0) if mode == "live" else 0.0
+    sign = 1 if side == "buy" else -1
+    paise = ref * (1 + sign * PRICE_MOVE_PCT / 100) * (1 + sign * slip / 100) * 100
+    return (math.ceil(paise - 1e-6) if side == "buy" else math.floor(paise + 1e-6)) / 100
 
 
 def _sign_fields(offer: Any) -> dict[str, Any] | None:
@@ -675,6 +689,9 @@ class Bridge:
         body: dict[str, Any] = {"ok": bool(r.get("ok")), "offer": _public_offer(r.get("offer")), "price": _num(r.get("price")),
                                 "cash": _num(r.get("cash")), "checks": checks, "budget": _plain(r.get("budget")), "can_approve": can}
         mode = getattr(ap, "mode", None)
+        bound = _limit_bound(r.get("offer"), mode, self.settings)
+        if bound is not None:
+            body["limit_bound"] = bound   # shown only: nothing is decided by it here or on the phone
         sign = _sign_fields(r.get("offer"))
         if sign is not None:
             body["sign"] = sign   # exactly what the phone signs, from the offer book as it is now
