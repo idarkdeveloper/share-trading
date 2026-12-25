@@ -221,4 +221,5 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 }
 
 /// Space under the last row of a page.
-const dockClearance = 24.0;
+// room under every page's last line, so it can be scrolled clear of the floating assistant microphone (56 tall, 12 up)
+const dockClearance = 88.0;

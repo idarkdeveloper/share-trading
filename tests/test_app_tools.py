@@ -323,7 +323,7 @@ def test_the_free_assistant_passes_on_the_dashboards_answer_and_never_asks_claud
         return {"open practice": {"intent": "open_tab", "args": {"tab": "demo"}, "say": "Opening demo."},
                 "tata motors": {"intent": "open_stock", "args": {"ticker": "TATAMOTORS", "name": "Tata Motors"}, "say": "Opening Tata Motors."},
                 "news": {"intent": "news_today", "args": {"scope": "portfolio"}, "say": "Reading today's news."},
-                }.get(text, {"intent": "portfolio_summary", "args": {"topic": "pnl_today"}, "say": "Today you are up 120 rupees."})
+                }.get(text, {"intent": "market_status", "args": {"market": "IN"}, "say": "The NSE is closed today."})
     tools.views.app = SimpleNamespace(ask=ask, news_today=lambda scope, ticker, client: {"speech": "One headline."})
     tools._client = SimpleNamespace(with_options=lambda **k: pytest.fail("the assistant asked Claude"))
     assert tools.run("research", {"tool": "say", "text": "open practice"}) == {
@@ -334,7 +334,7 @@ def test_the_free_assistant_passes_on_the_dashboards_answer_and_never_asks_claud
     tools.views.app.ask = ask
     assert tools.run("research", {"tool": "say", "text": "tata motors"})["symbol"] == "TATAMOTORS"
     assert tools.run("research", {"tool": "say", "text": "news"})["say"] == "One headline."
-    assert tools.run("research", {"tool": "say", "text": "what is my profit today"})["say"] == "Today you are up 120 rupees."
+    assert tools.run("research", {"tool": "say", "text": "is the market open"})["say"] == "The NSE is closed today."
     assert said[0] == ("open practice", "phone")
 
 
@@ -344,3 +344,26 @@ def test_the_free_assistant_passes_on_the_dashboards_answer_and_never_asks_claud
 def test_a_sentence_for_the_assistant_is_checked_like_every_request(body, ok):
     from trading_agent import app_actions
     assert (app_actions._tool_args("research", body) is not None) is ok
+
+
+def test_the_assistant_answers_about_the_portfolio_from_the_phones_own_feed(tools, india):
+    from datetime import datetime, timezone
+    from trading_agent import app_feed
+    asked = {"what is my profit today": {"intent": "portfolio_summary", "args": {"topic": "pnl_today", "open": False}},
+             "open my portfolio": {"intent": "portfolio_summary", "args": {"topic": "summary", "open": True}}}
+    # the dashboard's own words when its Live page has loaded nothing: the phone must never be told this
+    tools.views.app = SimpleNamespace(ask=lambda text, client: {**asked[text], "say": "Your portfolio has not loaded yet. Open the Live page and wait for the holdings."})
+    assert tools.run("research", {"tool": "say", "text": "open my portfolio"})["say"] == "I could not read your portfolio yet."   # no feed yet
+    now = datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc)
+    tools._clock = now.timestamp
+    feed = {"as_of": "2026-12-23T15:20:00+05:30", "value": 101000.0, "invested": 100000.0, "pl": 1000.0, "pl_pct": 0.01, "cash": 500.0,
+            "day_change": -250.0, "day_change_pct": -0.0025, "unpriced": [],
+            "holdings": [{"symbol": "SAMPLEA", "qty": 10, "price": 100.0, "day_change": -250.0, "day_change_pct": -0.0025}]}
+    app_feed._write_private(app_feed.app_dir(india.state_dir) / app_feed.FEED_FILE, feed)
+    today = tools.run("research", {"tool": "say", "text": "what is my profit today"})
+    assert "Live page" not in today["say"] and "down" in today["say"] and "250" in today["say"] and today["tab"] is None
+    opened = tools.run("research", {"tool": "say", "text": "open my portfolio"})
+    assert opened["tab"] == "portfolio" and "Live page" not in opened["say"] and "1 holding" in opened["say"]
+    tools._clock = datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc).timestamp     # a holiday: the figures are two days old
+    old = tools.run("research", {"tool": "say", "text": "what is my profit today"})["say"]
+    assert "do not have today's change" in old and "23 Dec" in old and "250" not in old   # an old day's change is not called today's

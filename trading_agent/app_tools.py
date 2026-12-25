@@ -161,6 +161,13 @@ class Tools:
             return _refuse(str(e))
         intent, args = str(out.get("intent") or "unknown"), out.get("args") if isinstance(out.get("args"), dict) else {}
         say = str(out.get("say") or "")
+        tab = args.get("tab") if isinstance(args.get("tab"), str) else None
+        if intent == "portfolio_summary":
+            # The dashboard answers from the holdings its own Live page has loaded, and this process has no such page.
+            # The phone's own feed has the same figures the phone shows: the answer is made again from those.
+            from .ask import compose_portfolio
+            say = str(compose_portfolio(str(args.get("topic") or "summary"), self._feed_figures()).get("say") or say)
+            tab = "portfolio" if args.get("open") else None
         if intent == "news_today":
             try:
                 news = app.news_today(str(args.get("scope") or "portfolio"), args.get("ticker"), "phone")
@@ -171,8 +178,31 @@ class Tools:
         # other question). Never a sentence about an order: that refusal stands.
         return {"ok": True, "tool": "say", "intent": intent, "say": _clean_text(say)[:1500],
                 "ask_claude": intent == "unknown" and not order_request(text),
-                "tab": args.get("tab") if isinstance(args.get("tab"), str) else None,
+                "tab": tab,
                 "symbol": args.get("ticker") if isinstance(args.get("ticker"), str) and intent != "news_today" else None}
+
+    def _feed_figures(self) -> dict[str, Any]:
+        """``ask.compose_portfolio``'s figures from the phone's feed file (what the Home page shows). Today's change is
+        given only when the feed's prices are from today; otherwise it says which day's close they are."""
+        from datetime import datetime, timezone
+        from .timezones import IST
+        feed = app_feed.load_feed(Path(self.settings.state_dir))
+        if not isinstance(feed, dict) or feed.get("value") is None and not feed.get("holdings"):
+            return {"available": False, "message": "I could not read your portfolio yet."}
+        rows = [h for h in feed.get("holdings") or [] if isinstance(h, dict)]
+        try:
+            at = datetime.fromisoformat(str(feed.get("as_of"))).astimezone(IST)
+        except ValueError:
+            at = None
+        fresh = at is not None and at.date() == datetime.fromtimestamp(self._clock(), timezone.utc).astimezone(IST).date()
+        day = feed.get("day_change")
+        return {"available": True, "count": len(rows), "holdings_value": feed.get("value"), "invested": feed.get("invested"),
+                "pl": feed.get("pl"), "pl_pct": feed.get("pl_pct"), "cash": feed.get("cash"),
+                "today": {"abs": day, "pct": feed.get("day_change_pct")} if fresh and isinstance(day, (int, float)) else None,
+                "movers": [{"symbol": h.get("symbol"), "pct": h.get("day_change_pct"), "abs": h.get("day_change")} for h in rows
+                           if fresh and isinstance(h.get("day_change_pct"), (int, float))],
+                "unpriced": list(feed.get("unpriced") or []), "as_of": f"{at:%H:%M} IST" if at else "",
+                "as_of_date": f"{at.day} {at:%b}" if at else "", "delayed": False}
 
     def research(self, args: dict[str, Any]) -> dict[str, Any]:
         tool, app = args["tool"], self.app
