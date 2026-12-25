@@ -313,3 +313,34 @@ def test_with_no_daily_file_the_list_says_so(settings):
     app = SimpleNamespace(names=None, _held_symbols=set, _cap_classes=dict)
     doc = app_views.Views(settings, app, clock=lambda: NOW).write_screen("ALL")
     assert doc["rows"] == [] and "each evening" in doc["error"]
+
+
+def test_the_free_assistant_passes_on_the_dashboards_answer_and_never_asks_claude(tools):
+    said = []
+
+    def ask(text, client):
+        said.append((text, client))
+        return {"open practice": {"intent": "open_tab", "args": {"tab": "demo"}, "say": "Opening demo."},
+                "tata motors": {"intent": "open_stock", "args": {"ticker": "TATAMOTORS", "name": "Tata Motors"}, "say": "Opening Tata Motors."},
+                "news": {"intent": "news_today", "args": {"scope": "portfolio"}, "say": "Reading today's news."},
+                }.get(text, {"intent": "portfolio_summary", "args": {"topic": "pnl_today"}, "say": "Today you are up 120 rupees."})
+    tools.views.app = SimpleNamespace(ask=ask, news_today=lambda scope, ticker, client: {"speech": "One headline."})
+    tools._client = SimpleNamespace(with_options=lambda **k: pytest.fail("the assistant asked Claude"))
+    assert tools.run("research", {"tool": "say", "text": "open practice"}) == {
+        "ok": True, "tool": "say", "intent": "open_tab", "say": "Opening demo.", "ask_claude": False, "tab": "demo", "symbol": None}
+    tools.views.app.ask = lambda text, client: {"intent": "unknown", "args": {}, "say": "I did not understand that."}
+    assert tools.run("research", {"tool": "say", "text": "why did metals fall this month"})["ask_claude"] is True
+    assert tools.run("research", {"tool": "say", "text": "buy 10 tata steel"})["ask_claude"] is False   # an order is never passed on
+    tools.views.app.ask = ask
+    assert tools.run("research", {"tool": "say", "text": "tata motors"})["symbol"] == "TATAMOTORS"
+    assert tools.run("research", {"tool": "say", "text": "news"})["say"] == "One headline."
+    assert tools.run("research", {"tool": "say", "text": "what is my profit today"})["say"] == "Today you are up 120 rupees."
+    assert said[0] == ("open practice", "phone")
+
+
+@pytest.mark.parametrize("body,ok", [({"tool": "say", "text": "what is my profit today"}, True), ({"tool": "say", "text": " "}, False),
+                                     ({"tool": "say", "text": "x" * 301}, False), ({"tool": "say", "text": "a\nb"}, False),
+                                     ({"tool": "say", "text": 5}, False), ({"tool": "say", "text": "hi", "extra": 1}, False)])
+def test_a_sentence_for_the_assistant_is_checked_like_every_request(body, ok):
+    from trading_agent import app_actions
+    assert (app_actions._tool_args("research", body) is not None) is ok

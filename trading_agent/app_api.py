@@ -36,16 +36,17 @@ RANGES = ("1m", "3m", "1y", "all")
 REQUEST_TIMEOUT_S = 15   # a client that sends nothing cannot hold a thread (this runs before authentication)
 MAX_VIEW_BYTES = 8 * 1024 * 1024   # the largest view file read (the list of company names is the biggest)
 MAX_MATCHES = 20
+MAX_QUOTES = 60
 MAX_QUERY_CHARS = 40
 VIEW_ROUTES = {"/v1/mode": app_feed.MODE_FILE, "/v1/offers": app_feed.OFFERS_FILE, "/v1/ideas": app_feed.IDEAS_FILE,
                "/v1/practice": app_feed.PRACTICE_FILE, "/v1/system": app_feed.SYSTEM_FILE,
-               "/v1/replays": app_feed.REPLAYS_FILE}
+               "/v1/replays": app_feed.REPLAYS_FILE, "/v1/outlook": app_feed.OUTLOOK_FILE}
 _SYMBOL = re.compile(app_feed.SYMBOL_PATTERN)
 _REQUEST_ID = re.compile(r"[0-9a-f]{32}")
 _NOT_READY = {"error": "not ready"}
 _NO_DATA = {"error": "no data yet"}
 _METHODS = {"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"}
-_ROUTES = {"/v1/health", "/v1/portfolio", "/v1/history", "/v1/stock", "/v1/search", "/v1/screener", *VIEW_ROUTES}
+_ROUTES = {"/v1/health", "/v1/portfolio", "/v1/history", "/v1/stock", "/v1/quotes", "/v1/search", "/v1/screener", *VIEW_ROUTES}
 _ERRORS = {400: "bad request", 405: "method not allowed", 414: "request too long", 431: "headers too large",
            505: "http version not supported"}
 
@@ -144,18 +145,55 @@ def _symbol(query: str) -> str | None:
 
 
 def _match(rows: Any, text: str) -> list[dict[str, str]]:
-    """Up to MAX_MATCHES {symbol, name}: symbols that start with ``text`` first, then names that contain it."""
-    needle = text.lower()
+    """Up to MAX_MATCHES {symbol, name}, best first, scored as the dashboard's search is (``instruments.search``): the
+    code itself, the whole name, a code that starts with the text, a name that starts with it, every typed word starting
+    a word of the name ("tata mot", "hdfc bank"), then the text anywhere in the name."""
+    return _match_ready(_ready(rows), text)
+
+
+def _ready(rows: Any) -> list[tuple[str, str, str, str, str]]:
+    """The company list made ready to search, once per file and not once per keystroke: (code, name, CODE, the name as
+    people type it with a space in front of every word, the name in lower case)."""
     clean = [(r["symbol"], r["name"]) for r in rows if isinstance(r, dict) and isinstance(r.get("symbol"), str)
              and isinstance(r.get("name"), str)] if isinstance(rows, list) else []
-    first = [(s, n) for s, n in clean if s.lower().startswith(needle)]
-    seen = {s for s, _ in first}
-    rest = [(s, n) for s, n in clean if s not in seen and needle in n.lower()]
-    return [{"symbol": s, "name": n} for s, n in (first + rest)[:MAX_MATCHES]]
+    return [(s, n, s.upper(), " " + _norm_name(n), n.lower()) for s, n in clean]
+
+
+def _match_ready(ready: list[tuple[str, str, str, str, str]], text: str) -> list[dict[str, str]]:
+    code, plain = text.upper().replace(" ", ""), text.lower()
+    q = _norm_name(text)
+    starts = [" " + w for w in q.split()]   # a typed word must start a word of the name: plain text search, no pattern
+    scored = []
+    for k, (s, n, upper, name, lower) in enumerate(ready):
+        if upper == code:
+            score = 100
+        elif q and name == " " + q:
+            score = 95
+        elif upper.startswith(code):
+            score = 80
+        elif q and name.startswith(" " + q):
+            score = 75
+        elif starts and all(w in name for w in starts):
+            score = 60
+        elif plain in lower:
+            score = 40
+        else:
+            continue
+        scored.append((-score, k, s, n))
+    return [{"symbol": s, "name": n} for _, _, s, n in sorted(scored)[:MAX_MATCHES]]
+
+
+def _norm_name(text: str) -> str:
+    """A company name as people type it: lower case, no punctuation, none of the words every name carries."""
+    t = re.sub(r"[^a-z0-9& ]+", " ", text.lower())
+    t = re.sub(r"\b(limited|ltd|the|india|of|and|co|company|corporation|corp)\b", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datetime] | None = None,
                  deadline_s: float = DEADLINE_S) -> type[BaseHTTPRequestHandler]:
+    companies: dict[tuple[int, int], list[tuple[str, str, str, str, str]]] = {}   # the search list, kept ready (see _search)
+
     class Handler(DeadlineMixin, BaseHTTPRequestHandler):
         server_version = "app-api"
         sys_version = ""
@@ -216,6 +254,8 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
                     self._send(400, {"error": "bad request"})
                     return
                 self._send(*_view(app_feed.app_dir(state_dir) / VIEW_ROUTES[path], self._now()))
+            elif path == "/v1/quotes":
+                self._quotes(query)
             elif path == "/v1/stock":
                 self._stock(query)
             elif path == "/v1/search":
@@ -271,15 +311,49 @@ def make_handler(state_dir: Path, auth: Authenticator, clock: Callable[[], datet
                 self._send(400, {"error": "bad request"})
                 return
             text = raw.strip()[:MAX_QUERY_CHARS].strip()
+            path = app_feed.app_dir(state_dir) / app_feed.COMPANIES_FILE
             try:
-                doc = _read_json_object(app_feed.app_dir(state_dir) / app_feed.COMPANIES_FILE)
-            except FileNotFoundError:
-                doc = None
-            rows = doc.get("companies") if doc else None
-            if not isinstance(rows, list):   # no list yet, an unreadable one, or the bridge's error note
+                st = os.lstat(path)
+                stamp: tuple[int, int] | None = (st.st_mtime_ns, st.st_size)
+            except OSError:
+                stamp = None
+            ready = companies.get(stamp) if stamp else None
+            if ready is None and stamp:   # read and made ready once for each version of the file, not for each keystroke
+                try:
+                    doc = _read_json_object(path)
+                except FileNotFoundError:
+                    doc = None
+                rows = doc.get("companies") if doc else None
+                if isinstance(rows, list):
+                    ready = _ready(rows)
+                    companies.clear()
+                    companies[stamp] = ready
+            if ready is None:   # no list yet, an unreadable one, or the bridge's error note
                 self._send(503, _NO_DATA)
                 return
-            self._send(200, {"matches": _match(rows, text) if text else []})
+            self._send(200, {"matches": _match_ready(ready, text) if text else []})
+
+        def _quotes(self, query: str) -> None:
+            """The few figures a list row needs for up to MAX_QUOTES shares in ONE answer (a watchlist no longer asks
+            once for every share): each stored share's own page with its lists and tables left out; null when not stored."""
+            raw = _one_param(query, "symbols")
+            codes = raw.upper().split(",") if raw is not None and raw.isascii() else []
+            if not codes or len(codes) > MAX_QUOTES or any(not _SYMBOL.fullmatch(c) or c.startswith(".") for c in codes):
+                self._send(400, {"error": "bad request"})
+                return
+            folder = app_feed.app_dir(state_dir) / app_feed.STOCKS_DIR
+            if folder.is_symlink():
+                self._send(503, _NO_DATA)
+                return
+            out: dict[str, Any] = {}
+            for code in dict.fromkeys(codes):
+                try:
+                    doc = _read_json_object(folder / f"{code}.json")
+                except FileNotFoundError:
+                    doc = None
+                out[code] = ({k: v for k, v in _aged(doc, self._now()).items() if not isinstance(v, (list, dict))}
+                             if doc is not None else None)
+            self._send(200, {"as_of": self._now().isoformat(timespec="seconds"), "quotes": out})
 
         def _result(self, request_id: str, device: str | None) -> None:
             """A result goes only to the device that made the request: for anyone else it is exactly "not ready"."""

@@ -620,6 +620,14 @@ class _StockScreenState extends State<StockScreen>
   }
 
   Widget _chartCard(Json d, String range, double? avg) {
+    // the stop-loss the server recorded at the broker for this share, if it has one: read only, never set from here
+    final stop = [
+      for (final r in rowsAt(
+        ServicesScope.of(context).ideas.state.data,
+        'stops',
+      ))
+        if (strAt(r, 'symbol') == widget.symbol) numAt(r, 'trigger'),
+    ].nonNulls.firstOrNull?.toDouble();
     final closes = _closes(d, range);
     final change = closes.length >= 2 && closes.first != 0
         ? (
@@ -662,7 +670,12 @@ class _StockScreenState extends State<StockScreen>
           const SizedBox(height: 4),
           stockChartBuilder(
             context,
-            ChartSpec(rows: _rows(d, range), candles: _candles, average: avg),
+            ChartSpec(
+              rows: _rows(d, range),
+              candles: _candles,
+              average: avg,
+              stop: stop,
+            ),
           ),
           const SizedBox(height: 8),
           Row(children: [for (final r in _ranges) _rangeChip(d, r, range)]),

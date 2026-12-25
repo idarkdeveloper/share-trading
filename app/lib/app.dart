@@ -23,6 +23,7 @@ import 'more/settings.dart';
 import 'more/watchlist.dart';
 import 'more/unpair.dart';
 import 'research/research_screen.dart';
+import 'outlook/outlook_screen.dart';
 import 'replay/replay_screen.dart';
 import 'pairing/device_key.dart';
 import 'pairing/pair_link.dart';
@@ -254,6 +255,7 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
         }),
         onPairAgain: _unpair,
         onSearch: _openSearch,
+        onOpenStock: _openStock,
         onSettings: _openSettings,
         pages: [
           HomeScreen(onOpenStock: _openStock),
@@ -273,6 +275,7 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
             tab: tabIntelligence,
             sections: [
               ('Claude', IdeasScreen(onOpenStock: _openStock)),
+              ('Outlook', OutlookScreen(onOpenStock: _openStock)),
               ('Ask', const AskScreen()),
               ('Research', const ResearchScreen()),
               (
@@ -293,6 +296,7 @@ class _ShareTradeAppState extends State<ShareTradeApp> {
             sections: [
               ('Orders', const OrdersScreen()),
               ('Practice', PracticeScreen(onOpenStock: _openStock)),
+              ('Paper accounts', PaperAccountsScreen(onOpenStock: _openStock)),
               ('Replays', const ReplayScreen()),
             ],
           ),

@@ -1144,10 +1144,10 @@ class Bridge:
 # price_archive, quote) was found by reading the code.
 _PRELOAD = ("report_analysis",
             "ask", "backtest", "bands", "bse", "bse_announcements", "bulletin", "claude_tools", "collar", "day_brake",
-            "factor_backtest", "filing_time", "forward", "forward_schedule", "forward_telemetry", "fundamentals", "groww",
+            "equity_history", "factor_backtest", "filing_time", "forward", "forward_schedule", "forward_telemetry", "fundamentals", "groww",
             "groww_logins", "groww_reports", "health", "history_cache", "index_history", "indian_filters", "instruments", "integration",
-            "markets", "membership", "news", "nse", "paper_gate", "portfolio_analysis", "price_archive", "quote", "replay",
-            "replay.clock", "replay.trial", "research_replication", "runner", "scorecard", "screen", "screener", "screener_markets", "self_update",
+            "markets", "membership", "news", "nse", "outlook", "paper_gate", "portfolio_analysis", "price_archive", "quote", "replay",
+            "replay.clock", "replay.trial", "research_india", "research_outlook", "research_replication", "runner", "scorecard", "screen", "screener", "screener_markets", "self_update",
             "telegram_bot", "tvscreener")
 
 

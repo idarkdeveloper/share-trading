@@ -48,6 +48,7 @@ _FIELDS = {"stop": {"cancel_gtt"}, "review": {"offer"}, "approve": {"offer", "co
            "pair": {"pubkey"}, "lookup": {"symbol"}, "practice": {"side", "symbol", "qty", "anyway"},
            "ask": {"question", "symbol"}}
 MAX_QUESTION = 500
+MAX_SAY = 300   # ask.MAX_TEXT
 MAX_RUPEES = 1e9
 MAX_QTY = 1_000_000
 _TOP, _YEARS, _DAYS = (10, 15, 20, 30), (2, 3, 4, 5), (90, 180, 365)
@@ -107,6 +108,10 @@ def _tool_args(kind: str, body: Any) -> dict[str, Any] | None:
         sym = _share(body["symbol"])
         if sym and _number(body["amount"], 1, MAX_RUPEES) and _number(body["risk"], 0.1, 10):
             return {"tool": tool, "symbol": sym, "amount": body["amount"], "risk": body["risk"]}
+    elif tool == "say" and keys == {"text"}:   # a spoken or typed sentence for the free assistant (ask.py)
+        text = body["text"]
+        if isinstance(text, str) and 0 < len(text.strip()) <= MAX_SAY and text.isprintable():
+            return {"tool": tool, "text": text.strip()}
     elif tool == "costs" and keys == {"amount"}:
         if _number(body["amount"], 1, MAX_RUPEES):
             return {"tool": tool, "amount": body["amount"]}

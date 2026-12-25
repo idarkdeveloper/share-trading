@@ -645,3 +645,50 @@ def test_stock_reads_its_file_once(api, monkeypatch):
     monkeypatch.setattr(app_api, "_read_json_object", lambda p: (calls.append(p), real(p))[1])
     assert api.get("/v1/stock?symbol=SAMPLEA", api.secret)[0] == 200
     assert len(calls) == 1
+
+
+def test_search_finds_a_company_by_part_of_its_name_best_first():
+    from trading_agent.app_api import _match
+    rows = [{"symbol": "TATAMOTORS", "name": "Tata Motors Limited"}, {"symbol": "TATAMTRDVR", "name": "Tata Motors Limited DVR"},
+            {"symbol": "TCS", "name": "Tata Consultancy Services Limited"}, {"symbol": "HDFCBANK", "name": "HDFC Bank Limited"},
+            {"symbol": "MOTHERSON", "name": "Samvardhana Motherson International Limited"}, {"symbol": "ITC", "name": "ITC Limited"},
+            {"symbol": "ITCHOTELS", "name": "ITC Hotels Limited"}]
+    find = lambda q: [m["symbol"] for m in _match(rows, q)]   # noqa: E731
+    assert find("tata mot") == ["TATAMOTORS", "TATAMTRDVR"]            # each typed word starts a word of the name
+    assert find("hdfc bank") == ["HDFCBANK"] and find("hdfc bank ltd") == ["HDFCBANK"]
+    assert find("itc") == ["ITC", "ITCHOTELS"]                         # the code itself comes first
+    assert find("tata motors") == ["TATAMOTORS", "TATAMTRDVR"]         # the whole name, then one that starts with it
+    assert find("consultancy") == ["TCS"] and find("mot") == ["MOTHERSON", "TATAMOTORS", "TATAMTRDVR"]
+    assert find("zzz") == [] and find("(") == []
+
+
+def test_the_company_list_is_made_ready_once_for_each_file_not_for_each_search(api, monkeypatch):
+    from trading_agent import app_api
+    _put(api.state, app_feed.COMPANIES_FILE, json.dumps({"as_of": _as_of(), "companies": [
+        {"symbol": "TATAMOTORS", "name": "Tata Motors Limited"}, {"symbol": "TCS", "name": "Tata Consultancy Services Limited"}]}))
+    made = []
+    real = app_api._ready
+    monkeypatch.setattr(app_api, "_ready", lambda rows: made.append(1) or real(rows))
+    for q in ("ta", "tat", "tata", "tata%20mot"):
+        assert api.get(f"/v1/search?q={q}", api.secret)[1]["matches"][0]["symbol"] == "TATAMOTORS"
+    assert len(made) == 1
+    _put(api.state, app_feed.COMPANIES_FILE, json.dumps({"as_of": _as_of(), "companies": [
+        {"symbol": "NEWCO", "name": "Tata New Company Limited"}]}))
+    assert [m["symbol"] for m in api.get("/v1/search?q=tata", api.secret)[1]["matches"]] == ["NEWCO"]
+    assert len(made) == 2                                              # a new file is read again
+
+
+def test_quotes_answers_many_shares_in_one_request_without_their_tables(api):
+    folder = app_feed.app_dir(api.state) / app_feed.STOCKS_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "SAMPLEA.json").write_text(json.dumps({"as_of": _as_of(), "symbol": "SAMPLEA", "name": "Sample A", "price": 101.5,
+                                                    "prev_close": 100.0, "price_at": _as_of(), "candles": {"1y": [1, 2]},
+                                                    "news": [{"title": "x"}]}), encoding="utf-8")
+    status, body, _ = api.get("/v1/quotes?symbols=SAMPLEA,samplez", api.secret)
+    assert status == 200 and body["quotes"]["SAMPLEZ"] is None
+    q = body["quotes"]["SAMPLEA"]
+    assert (q["name"], q["price"], q["prev_close"]) == ("Sample A", 101.5, 100.0) and "age_s" in q
+    assert "candles" not in q and "news" not in q
+    for bad in ("", "symbols=", "symbols=../x", "symbols=A,,B", "symbols=" + ",".join(f"S{i}" for i in range(61)), "symbols=A&x=1"):
+        assert api.get(f"/v1/quotes?{bad}", api.secret)[0] == 400, bad
+    assert api.get("/v1/quotes?symbols=SAMPLEA")[0] == 401

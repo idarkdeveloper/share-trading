@@ -262,7 +262,7 @@ def _offers(open_=(), recent=(), on=True, mode="dry"):
 def test_write_all_writes_every_view_with_as_of(settings, views):
     _state(settings)
     names = views.write_all(NOW)
-    assert names == ["mode", "offers", "ideas", "practice", "system", "companies", "replays", "days"]
+    assert names == ["mode", "offers", "ideas", "practice", "system", "companies", "replays", "days", "outlook"]
     for n in ("mode", "offers", "ideas", "practice", "system", "companies"):
         doc = _read(settings, f"{n}.json")
         assert doc["as_of"] == AS_OF and "error" not in doc, n
@@ -1060,7 +1060,7 @@ def test_no_view_and_no_lookup_reaches_the_groww_login(settings, tmp_path, monke
     v.write_stock("ITC")
     for universe in ("HOLDINGS", "DEALS", "NIFTY50"):
         v.write_screen(universe)
-    assert names == ["mode", "offers", "ideas", "practice", "system", "companies", "replays", "days"]
+    assert names == ["mode", "offers", "ideas", "practice", "system", "companies", "replays", "days", "outlook"]
     assert hits == [], hits
     assert not [h for h in hosts if "groww" in h.lower()], hosts
     blob = "".join(p.read_text(encoding="utf-8") for p in app_feed.app_dir(live.state_dir).rglob("*.json"))
@@ -1378,3 +1378,12 @@ def test_the_graph_gets_the_money_invested_on_the_days_it_was_saved(settings, vi
         {"date": "2026-12-10", "value": 910.0, "cash": 1.0, "invested": 1000.0}]
     (app_feed.app_dir(settings.state_dir) / app_feed.DAYS_FILE).write_text('{"as_of": "x", "error": "OSError"}')
     assert len(app_feed.load_history(settings.state_dir, "all")) == 2
+
+
+def test_practice_sends_its_value_by_day(settings, views):
+    (settings.state_dir).mkdir(parents=True, exist_ok=True)
+    (settings.state_dir / "state.json").write_text(json.dumps({"seen": {}, "runs": [], "recommendations": [], "practice_equity": [
+        {"at": "2026-12-10T10:00:00+00:00", "equity": 100.0}, {"at": "2026-12-10T12:00:00+00:00", "equity": 101.5},
+        {"at": "2026-12-11T10:00:00+00:00", "equity": 99.0}, {"at": None, "equity": 5.0}, {"at": "2026-12-12T10:00:00+00:00"}, 7]}),
+        encoding="utf-8")
+    assert views.write_practice()["equity"] == [{"date": "2026-12-10", "value": 101.5}, {"date": "2026-12-11", "value": 99.0}]

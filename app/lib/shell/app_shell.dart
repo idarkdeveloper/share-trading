@@ -1,3 +1,5 @@
+import '../ask/assistant.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -21,6 +23,7 @@ class AppShell extends StatefulWidget {
     required this.onPairAgain,
     this.onSearch,
     this.onSettings,
+    this.onOpenStock,
     this.initialIndex = 0,
     this.initialSection = 0,
     this.onTab,
@@ -29,6 +32,9 @@ class AppShell extends StatefulWidget {
   final List<Widget> pages; // Home, Markets, Portfolio, Intelligence, Activity
   final VoidCallback onPairAgain;
   final VoidCallback? onSearch, onSettings;
+
+  /// Given by the app: the floating assistant microphone is shown, and opens a share through this.
+  final void Function(String)? onOpenStock;
   final int initialIndex, initialSection;
 
   /// Told of every tab and section chosen here, so the owner's [initialIndex] never falls behind what is on the screen:
@@ -174,9 +180,25 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                           child: ShellNavScope(
                             select: _select,
                             sections: _sections,
-                            child: KeyedSubtree(
-                              key: ValueKey(_i),
-                              child: widget.pages[_i],
+                            child: Stack(
+                              children: [
+                                KeyedSubtree(
+                                  key: ValueKey(_i),
+                                  child: widget.pages[_i],
+                                ),
+                                if (widget.onOpenStock != null)
+                                  Positioned(
+                                    left: 12,
+                                    right: 12,
+                                    bottom: 12,
+                                    child: Align(
+                                      alignment: Alignment.bottomRight,
+                                      child: AssistantMic(
+                                        onOpenStock: widget.onOpenStock!,
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         ),

@@ -110,6 +110,59 @@ void main() {
     await t.pump();
   }
 
+  testWidgets('Sectors groups the list, and a sector opens its shares', (
+    t,
+  ) async {
+    final (_, _) = await open(t, (
+      200,
+      {
+        'as_of': istStamp(const Duration(minutes: 1)),
+        'universe': 'NIFTY50',
+        'total': 3,
+        'pending': 0,
+        'rows': [
+          {
+            'symbol': 'STEELA',
+            'name': 'Steel A',
+            'industry': 'Metals',
+            'price': 10,
+            'chg_1d': -2.0,
+          },
+          {
+            'symbol': 'STEELB',
+            'name': 'Steel B',
+            'industry': 'Metals',
+            'price': 10,
+            'chg_1d': -1.0,
+          },
+          {
+            'symbol': 'BANKA',
+            'name': 'Bank A',
+            'industry': 'Banks',
+            'price': 10,
+            'chg_1d': 1.5,
+          },
+        ],
+      },
+    ));
+    expect(find.text('BANKA'), findsOneWidget);
+    await t.tap(find.text('Sectors'));
+    await t.pumpAndSettle();
+    expect(find.text('BANKA'), findsNothing);
+    expect(find.text('▲ +1.50%'), findsOneWidget);
+    expect(find.text('▼ −1.50%'), findsOneWidget);
+    expect(find.text('2 shares  ·  0 up, 2 down'), findsOneWidget);
+    await t.tap(find.text('Metals'));
+    await t.pumpAndSettle();
+    expect(find.text('STEELA'), findsOneWidget);
+    expect(find.text('BANKA'), findsNothing); // only that sector's shares
+    await t.tap(find.text('Metals  ✕'));
+    await t.pumpAndSettle();
+    expect(find.text('BANKA'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
+
   testWidgets(
     'a list still filling is shown, and the server is asked for that one universe',
     (t) async {

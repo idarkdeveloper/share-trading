@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/json_read.dart';
 import '../data/services.dart';
+import '../data/view_store.dart';
 import '../theme/format.dart';
 import '../theme/tokens.dart';
 import '../widgets/age_words.dart';
@@ -10,8 +11,11 @@ import '../widgets/on_card.dart';
 
 /// One starred share: its price and today's move, from the same stored page the Stock screen uses.
 class WatchRow extends StatefulWidget {
-  const WatchRow(this.symbol, {super.key, required this.onTap});
+  const WatchRow(this.symbol, {super.key, required this.onTap, this.state});
   final String symbol;
+
+  /// This share's figures when the list read them for every row in one request; null: the row reads its own page.
+  final ViewState? state;
   final VoidCallback onTap;
   @override
   State<WatchRow> createState() => _WatchRowState();
@@ -23,7 +27,7 @@ class _WatchRowState extends State<WatchRow> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_started) {
+    if (!_started && widget.state == null) {
       _started = true;
       ServicesScope.of(context).stock(widget.symbol).load();
     }
@@ -36,7 +40,7 @@ class _WatchRowState extends State<WatchRow> {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
-        final s = store.state, d = s.data;
+        final s = widget.state ?? store.state, d = s.data;
         final price = numAt(d, 'price'), prev = numAt(d, 'prev_close');
         final move = (price != null && prev != null && prev != 0)
             ? formatSigned(price / prev - 1, percent: true)
