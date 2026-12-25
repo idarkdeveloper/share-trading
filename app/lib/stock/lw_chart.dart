@@ -86,6 +86,7 @@ class _LwChartState extends State<LwChart> {
         candles: widget.spec.candles,
         libJs: lib,
         average: widget.spec.average,
+        stop: widget.spec.stop,
       );
       await _web.loadHtmlString(html);
     } on Object {
