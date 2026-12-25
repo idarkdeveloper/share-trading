@@ -173,3 +173,37 @@ def test_a_failed_outlook_is_asked_for_again_in_an_hour_not_on_every_pass(tmp_pa
     settings.app_outlook = False
     v.write_outlook()
     assert read()["off"] is True and len(tries) == 2
+
+
+def test_the_outlook_rows_carry_the_weeks_news_and_say_when_it_disagrees(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+
+    from trading_agent import app_views, outlook
+    from trading_agent.timezones import IST
+    now = datetime(2026, 12, 23, 20, 0, tzinfo=IST)
+    row = lambda s: {"symbol": s, "price": 10.0, "ret_6m": 0.1, "ret_12_1": 0.2, "jump": None}   # noqa: E731
+    monkeypatch.setattr(outlook, "build", lambda *a, **k: {"prices_as_of": "2026-12-23", "groups": {
+        "Mid": {"ranked": 100, "tested": outlook.TESTED["Mid"], "better": [row("UPCO"), row("QUIET")], "worse": [row("DOWNCO")]}}})
+    at = lambda days: (now - timedelta(days=days)).isoformat()   # noqa: E731
+    feeds = {"UPCO": [{"published": at(1), "title": "Auditor resigns", "sentiment": "negative"},
+                      {"published": at(2), "title": "Probe widens", "sentiment": "negative"},
+                      {"published": at(3), "title": "Wins order", "sentiment": "positive"},
+                      {"published": at(30), "title": "Old good news", "sentiment": "positive"},
+                      {"published": "not a date", "title": "x", "sentiment": "positive"}],
+             "DOWNCO": [{"published": at(1), "title": "Record profit", "sentiment": "positive"},
+                        {"published": at(1), "title": "Big order", "sentiment": "positive"}]}
+    asked = []
+    news = SimpleNamespace(for_symbol=lambda sym, name, background: asked.append((sym, background)) or {"items": feeds.get(sym, [])})
+    app = SimpleNamespace(names=None, _held_symbols=lambda: {"UPCO"}, news=news)
+    v = app_views.Views(SimpleNamespace(state_dir=tmp_path, app_outlook=True), app, clock=lambda: now)
+    v._spawn = lambda fn: fn()
+    v.write_outlook()   # the lists come first...
+    v.write_outlook()   # ...and the news the pass after it was read behind them
+    mid = __import__("json").loads((tmp_path / "app" / "outlook.json").read_text())["groups"]["Mid"]
+    up, quiet, down = mid["better"][0], mid["better"][1], mid["worse"][0]
+    assert up["news"] == {"good": 1, "bad": 2, "latest": "Auditor resigns", "latest_tone": "negative"}
+    assert up["news_against"] is True and up["held"] is True          # mostly bad news on a "better" call
+    assert quiet["news"] is None and quiet["news_against"] is None    # no headline: nothing is said
+    assert down["news_against"] is True                               # mostly good news on a "worse" call
+    assert all(background for _, background in asked)                 # never waits on a feed inside the pass

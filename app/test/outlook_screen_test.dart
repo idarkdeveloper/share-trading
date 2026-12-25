@@ -30,7 +30,17 @@ Map<String, dynamic> _doc() => {
       'ranked': 145,
       'tested': {'better': 0.541, 'worse': 0.577},
       'better': [for (var i = 0; i < 20; i++) _row('UP$i', held: i == 0)],
-      'worse': [_row('DOWN0', jump: true)],
+      'worse': [
+        _row('DOWN0', jump: true),
+        _row('DOWN1')
+          ..['news'] = {
+            'good': 3,
+            'bad': 0,
+            'latest': 'Record profit',
+            'latest_tone': 'positive',
+          }
+          ..['news_against'] = true,
+      ],
     },
   },
   'history': [
@@ -80,6 +90,12 @@ void main() {
       expect(find.textContaining('fallen hard'), findsOneWidget);
       expect(find.text('You hold'), findsOneWidget);
       expect(find.textContaining('jumped in one day'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'News this week: 3 good, 0 bad. That goes against this call',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('UP11'), findsOneWidget);
       expect(find.text('UP12'), findsNothing); // the first twelve, until asked
       await t.tap(find.text('Show all 20'));

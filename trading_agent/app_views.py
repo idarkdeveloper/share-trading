@@ -23,6 +23,7 @@ import os
 import re
 import stat
 import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
@@ -163,6 +164,9 @@ NEWS_TTL_S = 1800        # holdings news: each read asks every holding's feed, s
 MAX_SCREEN_ROWS = 600
 MAX_ALL_ROWS = 4000      # the "ALL" list: every share in NSE's daily file (about 2,200)
 ODD_JUMP = 0.35          # a close this far from the day before is a split or bonus the file does not adjust for
+OUTLOOK_NEWS_SHARES = 12       # of each list: the rows the phone shows before "Show all"
+OUTLOOK_NEWS_EVERY_S = 6 * 3600
+OUTLOOK_NEWS_BUDGET_S = 120.0
 OUTLOOK_EVERY_S = 3600   # how often NSE is asked for a newer daily file, and after a failed try
 MAX_REPLAYS = 12
 RACE_POINTS = 120        # points of a replay's value curve kept for the phone
@@ -698,9 +702,58 @@ class Views:
             return
         held = self.app._held_symbols()
         names = self.app.names._nse_names() if self.app.names is not None else {}
-        groups = {g: {**d, **{side: [{**r, "name": names.get(r["symbol"]) or "", "held": r["symbol"] in held or None}
-                                     for r in d[side]] for side in ("better", "worse")}} for g, d in got["groups"].items()}
+        # the week's headlines on the shares the phone shows first, as the news reader's own tagger labelled them
+        first = [(r["symbol"], names.get(r["symbol"]) or "") for d in got["groups"].values() for side in ("better", "worse")
+                 for r in d[side][:OUTLOOK_NEWS_SHARES]]
+        news = self._outlook_news(first, when)
+
+        def row(r: dict[str, Any], side: str) -> dict[str, Any]:
+            n = news.get(r["symbol"])
+            good, bad = (n["good"], n["bad"]) if n else (0, 0)
+            against = bad >= 2 and bad > good if side == "better" else good >= 2 and good > bad
+            return {**r, "name": names.get(r["symbol"]) or "", "held": r["symbol"] in held or None, "news": n,
+                    "news_against": against or None}
+        groups = {g: {**d, **{side: [row(r, side) for r in d[side]] for side in ("better", "worse")}}
+                  for g, d in got["groups"].items()}
         self._put(app_feed.OUTLOOK_FILE, _scrub_tree({**got, "groups": groups, "as_of": self._as_of(now)}))
+
+    def _outlook_news(self, wanted: list[tuple[str, str]], now: datetime) -> dict[str, dict[str, Any]]:
+        """{symbol: {good, bad, latest, latest_tone}} from the last 7 days' headlines on ``wanted`` shares, read behind the
+        pass a few times a day. The tones are the news reader's own tagger's (the local model, or none): never Claude here.
+        A share with no dated headline in those days is left out."""
+        svc = getattr(self.app, "news", None)
+        if svc is None or not wanted:
+            return {}
+
+        def read() -> dict[str, dict[str, Any]]:
+            out: dict[str, dict[str, Any]] = {}
+            started = time.monotonic()
+            for sym, name in wanted:
+                if time.monotonic() - started > OUTLOOK_NEWS_BUDGET_S:
+                    break
+                try:
+                    items = svc.for_symbol(sym, name or None, background=True).get("items") or []
+                except _FAILURES:
+                    continue
+                good = bad = 0
+                latest: tuple[datetime, str, Any] | None = None
+                for it in items:
+                    try:
+                        at = datetime.fromisoformat(str(it.get("published")))
+                    except ValueError:
+                        continue
+                    at = at if at.tzinfo else at.replace(tzinfo=IST)
+                    if not timedelta(0) <= now - at <= timedelta(days=7):
+                        continue
+                    tone = it.get("sentiment")
+                    good, bad = good + (tone == "positive"), bad + (tone == "negative")
+                    if latest is None or at > latest[0]:
+                        latest = (at, str(it.get("title") or "")[:160], tone if tone in ("positive", "negative") else "neutral")
+                if latest is not None:
+                    out[sym] = {"good": good, "bad": bad, "latest": latest[1], "latest_tone": latest[2]}
+            return out
+        got = self._cached("outlook_news", OUTLOOK_NEWS_EVERY_S, now, read, background=True)
+        return got if isinstance(got, dict) else {}
 
     def write_companies(self, now: datetime | None = None) -> int:
         names = self.app.names

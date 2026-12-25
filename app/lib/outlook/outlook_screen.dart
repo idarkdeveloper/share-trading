@@ -157,6 +157,7 @@ class _OutlookScreenState extends State<OutlookScreen> {
                   child: Text(
                     'Prices to ${strAt(d, 'prices_as_of') ?? 'an unknown day'}, from NSE\'s daily files. '
                     '"Better" means better than the middle share of its group, not that it will rise. '
+                    'News is marked good or bad by the server\'s own small AI model, which can be wrong. '
                     'View only: not advice, and no order is ever placed from here.',
                     style: const TextStyle(
                       fontSize: 12.5,
@@ -171,6 +172,20 @@ class _OutlookScreenState extends State<OutlookScreen> {
         },
       ),
     );
+  }
+
+  /// The week's headlines on this share, as the server's own tagger labelled them; null when it sent none.
+  String? _newsLine(Json r) {
+    final n = mapAt(r, 'news');
+    if (n == null) return null;
+    final good = numAt(n, 'good')?.toInt() ?? 0,
+        bad = numAt(n, 'bad')?.toInt() ?? 0;
+    final count = good + bad == 0
+        ? 'News this week, none marked good or bad'
+        : 'News this week: $good good, $bad bad';
+    return boolAt(r, 'news_against')
+        ? '$count. That goes against this call: read it before trusting this. Latest: ${strAt(n, 'latest') ?? ''}'
+        : '$count. Latest: ${strAt(n, 'latest') ?? ''}';
   }
 
   Widget _list(Json? g, String side, String title, Color color) {
@@ -251,6 +266,19 @@ class _OutlookScreenState extends State<OutlookScreen> {
                                     : Tokens.muted,
                               ),
                             ),
+                            if (_newsLine(r) != null)
+                              Text(
+                                _newsLine(r)!,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.3,
+                                  color: boolAt(r, 'news_against')
+                                      ? Tokens.warning
+                                      : Tokens.muted,
+                                ),
+                              ),
                           ],
                         ),
                       ),
