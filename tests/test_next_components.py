@@ -121,3 +121,16 @@ def test_the_rule_for_a_foreign_stock_is_written_once_and_loads_before_the_servi
     for f in nxt.rglob("*.js"):   # no other file decides by an ending of its own (the Screener's model only leaves the ending out of a code it draws under a market's name)
         if f.name not in ("markets.js", "screener-model.js"):
             assert not re.search(r"""US\|L\|T|["']\.(?:US|L|T)["']""", f.read_text(encoding="utf-8")), f.name
+
+
+def test_the_icons_are_filled_material_shapes_with_their_licence_beside_the_other_vendored_files():
+    """The same Material Icons as the phone app: one filled drawing for each of the eight pages and each tile, no outline stroke, no colour of its own."""
+    import re
+    ui = HERE.parent / "trading_agent/ui"
+    src = (ui / "next/components/icons.js").read_text(encoding="utf-8")
+    paths = dict(re.findall(r"^    ([a-z]+): '(<.*>)',?$", src, flags=re.M))
+    assert set(paths) == {"overview", "portfolio", "deals", "research", "strategy", "replay", "screener", "health", "value", "change", "cash", "holdings", "practice"}
+    for key, markup in paths.items():
+        assert re.fullmatch(r'(?:<(?:path|circle)(?: (?:d|cx|cy|r)="[^"<>]+")+/>)+', markup), key
+    assert 'fill="currentColor"' in src and "stroke" not in src
+    assert "Apache License" in (ui / "vendor/material-icons.LICENSE").read_text(encoding="utf-8")

@@ -568,12 +568,12 @@ def test_state_prices_nothing_more_for_open_totals(two_pages, monkeypatch):
     """The totals come from the positions the state already read: a state read fetches the same prices with them as without."""
     base, app, fake, settings = two_pages
     calls = []
-    real = LocalPaperBroker.latest_price
+    real = LocalPaperBroker._latest_prices
 
-    def counted(self, symbol):
-        calls.append(symbol)
-        return real(self, symbol)
-    monkeypatch.setattr(LocalPaperBroker, "latest_price", counted)
+    def counted(self, symbols):
+        calls.extend(symbols)
+        return real(self, symbols)
+    monkeypatch.setattr(LocalPaperBroker, "_latest_prices", counted)
     _get(base + "/demo/api/state")
     with_totals = len(calls)
     del calls[:]
@@ -984,10 +984,10 @@ def test_state_write_during_a_slow_account_read_survives(two_pages):
     pb = app.practice_broker
     real = pb.account
 
-    def slow_account():
+    def slow_account(*positions):
         entered.set()
         release.wait(5)
-        return real()
+        return real(*positions)
     t = threading.Thread(target=lambda: app.demo.paper_order("SENCO", "buy", qty=1))
     pb.account = slow_account
     t.start()
