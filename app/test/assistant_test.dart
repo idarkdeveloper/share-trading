@@ -21,6 +21,7 @@ class _Ears extends Dictation {
 class _Voice extends Speaker {
   final said = <String>[];
   String? chosen;
+  double speed = defaultSpeechRate;
   int stops = 0;
   void Function()? done;
   @override
@@ -40,6 +41,10 @@ class _Voice extends Speaker {
   );
   @override
   Future<void> choose(String? id) async => chosen = id;
+  @override
+  Future<double> rate() async => speed;
+  @override
+  Future<void> setRate(double rate) async => speed = rate;
 }
 
 const _mic = 'Speak to the assistant';
@@ -91,7 +96,7 @@ void main() {
         'intent': 'portfolio_summary',
         'say': 'Today you are up 120 rupees.',
         'ask_claude': false,
-        'tab': 'live',
+        'tab': null,
         'symbol': null,
       };
       expect(t.getSize(find.bySemanticsLabel(_mic)), const Size(56, 56));
@@ -107,7 +112,7 @@ void main() {
       expect(find.text('Today you are up 120 rupees.'), findsOneWidget);
       expect(find.text('SPEAKING'), findsOneWidget);
       expect(r.voice.said, ['Today you are up 120 rupees.']);
-      expect(r.went, [(tabPortfolio, 0)]);
+      expect(r.went, isEmpty); // a question is answered where you are
       r.voice.done!();
       await _wait(t);
       expect(find.text('SPEAKING'), findsNothing);
@@ -194,6 +199,66 @@ void main() {
     },
   );
 
+  test('a page command is only a page command when it names one of the app\'s pages and nothing else', () {
+    expect(ownPage('open portfolio'), (tabPortfolio, 0, 'your portfolio'));
+    expect(ownPage('Open my portfolio page.'), (
+      tabPortfolio,
+      0,
+      'your portfolio',
+    ));
+    expect(ownPage('open market analysis')?.$1, tabMarkets);
+    expect(ownPage('show me the analytics')?.$2, 1);
+    expect(ownPage('go to practice account'), (
+      tabActivity,
+      1,
+      'the practice account',
+    ));
+    expect(ownPage('open paper accounts')?.$2, 2);
+    expect(ownPage('take me to the outlook tab')?.$1, tabIntelligence);
+    for (final other in [
+      'show Infosys',
+      'open the news about Tata Steel',
+      'what is my profit today',
+      'portfolio',
+      'open',
+      'buy portfolio',
+    ]) {
+      expect(ownPage(other), isNull, reason: other);
+    }
+  });
+
+  testWidgets(
+    'a page command opens the page at once, sends nothing and closes the panel',
+    (t) async {
+      final r = await _open(t, 'open market analysis');
+      await t.tap(find.bySemanticsLabel(_mic));
+      await _wait(t);
+      expect(r.went, [(tabMarkets, 0)]);
+      expect(r.srv.posts, isEmpty);
+      expect(r.voice.said, ['Opening Markets.']);
+      expect(find.text('Assistant · voice'), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a page the server names is opened and the panel gets out of its way',
+    (t) async {
+      final r = await _open(t, 'practice please');
+      r.srv.results['research'] = {
+        'ok': true,
+        'say': 'Opening demo.',
+        'tab': 'demo',
+      };
+      await t.tap(find.bySemanticsLabel(_mic));
+      await _wait(t);
+      expect(r.went, [(tabActivity, 1)]);
+      expect(r.voice.said, ['Opening demo.']);
+      expect(find.text('Assistant · voice'), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+
   testWidgets('saying No sends nothing to Claude', (t) async {
     final r = await _open(t, 'wy did mettle fall');
     r.srv.results['research'] = {
@@ -227,19 +292,27 @@ void main() {
       await t.tap(find.text('English (India)').last);
       await _wait(t);
       expect(r.voice.chosen, 'en-in-a');
+      expect(
+        find.text('Slow'),
+        findsOneWidget,
+      ); // a little slower than the phone's own speed, unless changed
+      await t.tap(find.byType(DropdownButton<double>));
+      await _wait(t);
+      await t.tap(find.text('Slower').last);
+      await _wait(t);
+      expect(r.voice.speed, 0.7);
 
       await t.tap(find.byTooltip('Stop reading answers aloud'));
       r.srv.results['research'] = {
         'ok': true,
-        'say': 'Opening demo.',
-        'tab': 'demo',
+        'say': 'The NSE is closed today.',
+        'tab': null,
       };
-      await t.enterText(find.byType(TextField), 'open practice');
+      await t.enterText(find.byType(TextField), 'is the market open');
       await t.testTextInput.receiveAction(TextInputAction.send);
       await _wait(t);
-      expect(find.text('Opening demo.'), findsOneWidget);
+      expect(find.text('The NSE is closed today.'), findsOneWidget);
       expect(r.voice.said.length, 1); // silenced: shown, not read
-      expect(r.went, [(tabActivity, 1)]);
       expect(t.takeException(), isNull);
     },
   );

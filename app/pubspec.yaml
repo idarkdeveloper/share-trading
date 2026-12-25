@@ -1,7 +1,7 @@
 name: app
 description: "NafaNiti phone app: strategy behind every trade (look only: screens, reading, pairing)."
 publish_to: 'none'
-version: 1.4.1+7
+version: 1.4.2+8
 
 environment:
   sdk: ^3.14.3
