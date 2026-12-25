@@ -366,4 +366,5 @@ def test_the_assistant_answers_about_the_portfolio_from_the_phones_own_feed(tool
     assert opened["tab"] == "portfolio" and "Live page" not in opened["say"] and "1 holding" in opened["say"]
     tools._clock = datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc).timestamp     # a holiday: the figures are two days old
     old = tools.run("research", {"tool": "say", "text": "what is my profit today"})["say"]
-    assert "do not have today's change" in old and "23 Dec" in old and "250" not in old   # an old day's change is not called today's
+    # an old day's change is never called today's: it is given as that day's
+    assert "no change for today yet" in old and "On 23 December, the last day traded, your portfolio was down 250 rupees" in old
