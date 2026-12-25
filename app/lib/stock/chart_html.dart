@@ -4,12 +4,20 @@ import '../data/json_read.dart';
 
 /// What the chart is asked to draw: the candle rows from the stock feed, line or candles, and your average cost.
 class ChartSpec {
-  const ChartSpec({required this.rows, required this.candles, this.average});
+  const ChartSpec({
+    required this.rows,
+    required this.candles,
+    this.average,
+    this.stop,
+  });
   final List<Json> rows;
   final bool candles;
 
   /// Your average cost, drawn as a dashed line, or null.
   final double? average;
+
+  /// The stop-loss the server has recorded for this share, drawn as a dashed line, or null. Never one made up here.
+  final double? stop;
 
   // rows are compared by their ends, not by identity: a refresh with the same candles must not reload the chart
   String get _signature => rows.isEmpty
@@ -21,10 +29,11 @@ class ChartSpec {
       other is ChartSpec &&
       other.candles == candles &&
       other.average == average &&
+      other.stop == stop &&
       other._signature == _signature;
 
   @override
-  int get hashCode => Object.hash(candles, average, _signature);
+  int get hashCode => Object.hash(candles, average, stop, _signature);
 }
 
 class ChartBar {
@@ -82,6 +91,7 @@ String buildChartHtml({
   required bool candles,
   required String libJs,
   double? average,
+  double? stop,
 }) {
   final up = bars.isEmpty || bars.last.close >= bars.first.close;
   final price = jsonEncode([
@@ -134,6 +144,7 @@ const vol = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceSca
 chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
 vol.setData($volume);
 ${average == null || !average.isFinite || average <= 0 ? '' : "series.createPriceLine({ price: $average, color: '$_amber', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'You' });"}
+${stop == null || !stop.isFinite || stop <= 0 ? '' : "series.createPriceLine({ price: $stop, color: '$_down', lineWidth: 1, lineStyle: 1, axisLabelVisible: true, title: 'Stop' });"}
 const days = ${jsonEncode([
     for (final b in bars) [b.time, b.open, b.high, b.low, b.close],
   ])};

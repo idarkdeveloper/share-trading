@@ -23,6 +23,7 @@ import os
 import re
 import stat
 import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
@@ -163,6 +164,11 @@ NEWS_TTL_S = 1800        # holdings news: each read asks every holding's feed, s
 MAX_SCREEN_ROWS = 600
 MAX_ALL_ROWS = 4000      # the "ALL" list: every share in NSE's daily file (about 2,200)
 ODD_JUMP = 0.35          # a close this far from the day before is a split or bonus the file does not adjust for
+OUTLOOK_NEWS_SHARES = 12       # of each list: the rows the phone shows before "Show all"
+OUTLOOK_NEWS_ROUND_S = 900     # a round of reading and labelling, at most this often
+OUTLOOK_NEWS_FRESH_S = 6 * 3600   # a share's news is read again after this
+OUTLOOK_NEWS_BUDGET_S = 120.0
+OUTLOOK_EVERY_S = 3600   # how often NSE is asked for a newer daily file, and after a failed try
 MAX_REPLAYS = 12
 RACE_POINTS = 120        # points of a replay's value curve kept for the phone
 SLOW_TTL_S = 1800        # the sector split and the index closes are read at most this often
@@ -219,7 +225,7 @@ class Views:
 
     FILES = {"mode": app_feed.MODE_FILE, "offers": app_feed.OFFERS_FILE, "ideas": app_feed.IDEAS_FILE,
              "practice": app_feed.PRACTICE_FILE, "system": app_feed.SYSTEM_FILE, "companies": app_feed.COMPANIES_FILE,
-             "replays": app_feed.REPLAYS_FILE, "days": app_feed.DAYS_FILE}
+             "replays": app_feed.REPLAYS_FILE, "days": app_feed.DAYS_FILE, "outlook": app_feed.OUTLOOK_FILE}
 
     def __init__(self, settings: Any, app: Any, *, clock: Callable[[], datetime], dotenv: Path | None = None):
         self.settings = settings
@@ -235,6 +241,7 @@ class Views:
         self._ann: dict[str, tuple[datetime, list[dict[str, Any]]]] = {}   # share -> (when read, its announcements)
         self._memo: dict[str, tuple[datetime, Any]] = {}   # a slow read -> (when, its answer): see _cached
         self._reading: set[str] = set()   # slow reads running on their own thread right now
+        self._news_notes: dict[str, tuple[datetime, dict[str, Any] | None]] = {}   # outlook news: share -> (read at, note)
         self._context: Any | None = None  # the market-regime reader, built on first use
         self._spawn: Callable[[Callable[[], None]], None] = lambda fn: threading.Thread(target=fn, daemon=True).start()
 
@@ -621,9 +628,22 @@ class Views:
                "orders": [{k: (v if v is None or isinstance(v, _SCALARS) else None) for k, v in o.items()} for o in orders],
                "priced_at": min((t for t in (self._file_time(d) if stored or not from_nse else None,   # the older one
                                             f"{nse_day}T15:30:00+05:30" if from_nse else None) if t), default=None),
-               "accounts": _scrub_tree(self.app.paper_accounts())}
+               "equity": self._practice_days(), "accounts": _scrub_tree(self.app.paper_accounts())}
         self._put(app_feed.PRACTICE_FILE, doc)
         return doc
+
+    def _practice_days(self) -> list[dict[str, Any]]:
+        """The practice account's value at the end of each day the engine recorded it, oldest first (the last 400)."""
+        days: dict[str, float] = {}
+        try:
+            points = self._state().data.get("practice_equity") or []
+        except _FAILURES:
+            return []
+        for p in points:
+            at, value = (p.get("at"), _num(p.get("equity"))) if isinstance(p, dict) else (None, None)
+            if isinstance(at, str) and len(at) >= 10 and value is not None:
+                days[at[:10]] = value   # the day's last point
+        return [{"date": d, "value": v} for d, v in sorted(days.items())][-400:]
 
     def _nse_closes(self) -> tuple[str, dict[str, Any]]:
         """(day, {symbol: [open, high, low, close, volume]}) of the newest NSE daily file on disk, or ("", {})."""
@@ -658,6 +678,99 @@ class Views:
     def write_days(self, now: datetime | None = None) -> None:
         """The dashboard's saved value and money invested per trading day, for the phone's portfolio graph."""
         self._put(app_feed.DAYS_FILE, {"as_of": self._as_of(now), "days": equity_history.read_days(self.settings.state_dir)})
+
+    def write_outlook(self, now: datetime | None = None) -> None:
+        """The 3-month outlook lists (``outlook``), worked out once a day behind the pass. Off without APP_OUTLOOK. NSE is
+        asked at most once an hour, after a failure too."""
+        if not getattr(self.settings, "app_outlook", False):
+            self._put(app_feed.OUTLOOK_FILE, {"as_of": self._as_of(now), "off": True})
+            return
+        from . import outlook
+        when = now or self.clock()
+        with self._lock:
+            hit = self._memo.get("outlook")
+
+        def read() -> dict[str, Any]:
+            last = hit[1] if hit and isinstance(hit[1], dict) and hit[1].get("groups") else None
+            try:
+                return outlook.build(Path(self.settings.state_dir), when, last=last)
+            except _FAILURES as e:   # kept as the answer, so NSE is asked again in an hour and not on every pass
+                log.warning("outlook for the phone unavailable (%s)", type(e).__name__)
+                return last or {"failed": type(e).__name__}
+        got = self._cached("outlook", OUTLOOK_EVERY_S, now, read, background=True)
+        if not isinstance(got, dict) or not got.get("groups"):
+            self._put(app_feed.OUTLOOK_FILE, {"as_of": self._as_of(now), "pending": True})
+            return
+        held = self.app._held_symbols()
+        names = self.app.names._nse_names() if self.app.names is not None else {}
+        # the week's headlines on the shares the phone shows first, as the news reader's own tagger labelled them
+        first = [(r["symbol"], names.get(r["symbol"]) or "") for d in got["groups"].values() for side in ("better", "worse")
+                 for r in d[side][:OUTLOOK_NEWS_SHARES]]
+        news = self._outlook_news(first, when)
+
+        def row(r: dict[str, Any], side: str) -> dict[str, Any]:
+            n = news.get(r["symbol"])
+            good, bad = (n["good"], n["bad"]) if n else (0, 0)
+            against = bad >= 2 and bad > good if side == "better" else good >= 2 and good > bad
+            return {**r, "name": names.get(r["symbol"]) or "", "held": r["symbol"] in held or None, "news": n,
+                    "news_against": against or None}
+        groups = {g: {**d, **{side: [row(r, side) for r in d[side]] for side in ("better", "worse")}}
+                  for g, d in got["groups"].items()}
+        self._put(app_feed.OUTLOOK_FILE, _scrub_tree({**got, "groups": groups, "as_of": self._as_of(now)}))
+
+    def _outlook_news(self, wanted: list[tuple[str, str]], now: datetime) -> dict[str, dict[str, Any]]:
+        """{symbol: {good, bad, latest, latest_tone}} from the last 7 days' headlines on ``wanted`` shares. A share with
+        no dated headline in those days is left out.
+
+        Read behind the pass, in rounds: each round fetches and labels one share after another, here on this round's own
+        thread, until its time budget is spent; the shares it did not reach come first in the next round, and a share
+        read less than OUTLOOK_NEWS_FRESH_S ago is not read again. A share whose news could not be read at all (errors
+        and no headline) keeps the note it had and does not count as read. (The news reader's own background labelling runs one
+        job at a time for the whole process, so asking it for many shares at once would label about one.)
+
+        Only the local model labels here (``news.local_tagger``), or nothing does and the saved labels are read: Claude
+        is never called from this, whatever NEWS_TAGGER says."""
+        svc = getattr(self.app, "news", None)
+        if svc is None or not wanted:
+            return {}
+
+        def read() -> dict[str, dict[str, Any]]:
+            from .news import local_tagger, news_for
+            tagger = local_tagger(self.settings, getattr(svc, "session", None))
+            with self._lock:
+                notes = {s: v for s, v in self._news_notes.items() if s in {w[0] for w in wanted}}
+            started = time.monotonic()
+            for sym, name in sorted(wanted, key=lambda w: notes[w[0]][0].timestamp() if w[0] in notes else 0.0):
+                hit = notes.get(sym)
+                if hit is not None and 0 <= (now - hit[0]).total_seconds() < OUTLOOK_NEWS_FRESH_S:
+                    continue
+                if time.monotonic() - started > OUTLOOK_NEWS_BUDGET_S:
+                    break   # the rest come first next round
+                got = news_for(sym, name or None, svc.feed, tagger, svc.log)   # never raises
+                items = got.get("items") or []
+                if not items and got.get("errors"):
+                    continue   # the news source is down, not quiet: the note it had stays, and it is tried again next round
+                good = bad = 0
+                latest: tuple[datetime, str, Any] | None = None
+                for it in items:
+                    try:
+                        at = datetime.fromisoformat(str(it.get("published")))
+                    except ValueError:
+                        continue
+                    at = at if at.tzinfo else at.replace(tzinfo=IST)
+                    if not timedelta(0) <= now - at <= timedelta(days=7):
+                        continue
+                    tone = it.get("sentiment")
+                    good, bad = good + (tone == "positive"), bad + (tone == "negative")
+                    if latest is None or at > latest[0]:
+                        latest = (at, str(it.get("title") or "")[:160], tone if tone in ("positive", "negative") else "neutral")
+                notes[sym] = (now, None if latest is None else
+                              {"good": good, "bad": bad, "latest": latest[1], "latest_tone": latest[2]})
+            with self._lock:
+                self._news_notes = notes
+            return {s: n for s, (_, n) in notes.items() if n is not None}
+        got = self._cached("outlook_news", OUTLOOK_NEWS_ROUND_S, now, read, background=True)
+        return got if isinstance(got, dict) else {}
 
     def write_companies(self, now: datetime | None = None) -> int:
         names = self.app.names
@@ -1061,7 +1174,8 @@ class Views:
         try:
             for name, write in (("mode", self.write_mode), ("offers", self.write_offers), ("ideas", self.write_ideas),
                                 ("practice", self.write_practice), ("system", self.write_system),
-                                ("companies", self.write_companies), ("replays", self.write_replays), ("days", self.write_days)):
+                                ("companies", self.write_companies), ("replays", self.write_replays), ("days", self.write_days),
+                                ("outlook", self.write_outlook)):
                 try:
                     write(when)
                 except _FAILURES as e:

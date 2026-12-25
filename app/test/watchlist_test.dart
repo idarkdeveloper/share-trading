@@ -93,6 +93,59 @@ void main() {
     },
   );
 
+  testWidgets('the watchlist reads every row in one request', (t) async {
+    setScreen(t, const Size(390, 1200));
+    final stamp = istStamp(const Duration(minutes: 2));
+    final srv = FakeServer(
+      standardRoutes()
+        ..['/v1/quotes'] = (
+          200,
+          {
+            'as_of': stamp,
+            'quotes': {
+              'SAMPLEA': {
+                'as_of': stamp,
+                'age_s': 120,
+                'name': 'Sample A Ltd',
+                'price': 105.5,
+                'prev_close': 104,
+                'price_at': stamp,
+              },
+              'SAMPLEC': {
+                'as_of': stamp,
+                'age_s': 120,
+                'name': 'Sample C Ltd',
+                'price': 50,
+                'prev_close': 40,
+                'price_at': stamp,
+              },
+              'ZZZ': null,
+            },
+          },
+        ),
+    );
+    final sv = srv.services();
+    for (final s in ['SAMPLEA', 'SAMPLEC', 'ZZZ']) {
+      await sv.watchlist.toggle(s);
+    }
+    await t.pumpWidget(
+      wrap(
+        ServicesScope(
+          services: sv,
+          child: WatchlistScreen(onOpenStock: (_) {}),
+        ),
+        overlay: true,
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('₹105.50'), findsOneWidget);
+    expect(find.text('Sample C Ltd'), findsOneWidget);
+    expect(find.textContaining('+25.00%'), findsOneWidget);
+    expect(find.text('Not stored yet'), findsOneWidget);
+    expect(srv.hits['/v1/quotes'], 1);
+    expect(srv.hits['/v1/stock'], isNull); // not one request for each share
+  });
+
   testWidgets(
     'an empty watchlist says how to add one, and a share the server has not stored says so',
     (t) async {

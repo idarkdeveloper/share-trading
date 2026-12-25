@@ -48,6 +48,7 @@ class AppServices {
     practice = _store('/v1/practice');
     system = _store('/v1/system');
     replays = _store('/v1/replays');
+    outlook = _store('/v1/outlook');
     stop = StopController(
       client: this.actions,
       mode: mode,
@@ -82,7 +83,8 @@ class AppServices {
       ideas,
       practice,
       system,
-      replays;
+      replays,
+      outlook;
   final Map<String, ViewStore> _stocks = {};
 
   ViewStore _store(
@@ -129,6 +131,17 @@ class AppServices {
     symbol,
     () => _store('/v1/stock', query: {'symbol': symbol}),
   );
+
+  final Map<String, ViewStore> _quotes = {};
+
+  /// The few figures a list row shows, for many shares in ONE request (a watchlist does not ask once for each share).
+  ViewStore quotes(List<String> symbols) {
+    final key = ([...symbols]..sort()).join(',');
+    return _quotes.putIfAbsent(
+      key,
+      () => _store('/v1/quotes', query: {'symbols': key}),
+    );
+  }
 
   List<ViewStore> get all => [mode, portfolio, offers, ideas, practice, system];
   Listenable get changes => Listenable.merge([...all, update]);

@@ -362,6 +362,15 @@ class _Tagger:
         return self.tag_with_errors(items)[0]
 
 
+def local_tagger(settings: Any, session: requests.Session | None = None) -> Any:
+    """The local model when it answers, else no tagger: for a reader that labels many headlines nobody asked it about.
+    Never Claude, whatever NEWS_TAGGER says; NEWS_TAGGER=none still means none."""
+    if (getattr(settings, "news_tagger", "auto") or "auto").lower() == "none":
+        return NoTagger()
+    ollama = OllamaTagger(settings.ollama_url, settings.ollama_model, session)
+    return ollama if ollama.available() else NoTagger()
+
+
 class NoTagger(_Tagger):
     name = "none"
 

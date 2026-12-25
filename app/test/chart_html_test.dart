@@ -113,6 +113,29 @@ void main() {
     });
   });
 
+  test('a recorded stop is drawn as its own line, and none is made up', () {
+    final bars = [const ChartBar('2026-03-01', 1, 2, 0.5, 1.5, 10)];
+    final withStop = buildChartHtml(
+      bars: bars,
+      candles: true,
+      libJs: '',
+      stop: 92.5,
+    );
+    expect(withStop, contains("price: 92.5"));
+    expect(withStop, contains("title: 'Stop'"));
+    for (final none in [null, 0.0, -1.0, double.nan]) {
+      expect(
+        buildChartHtml(bars: bars, candles: true, libJs: '', stop: none),
+        isNot(contains("title: 'Stop'")),
+      );
+    }
+    expect(
+      const ChartSpec(rows: [], candles: true, stop: 1) ==
+          const ChartSpec(rows: [], candles: true, stop: 2),
+      isFalse,
+    );
+  });
+
   test('ChartSpec compares by what it draws', () {
     final a = ChartSpec(
       rows: [row('2026-03-01', 1)],
