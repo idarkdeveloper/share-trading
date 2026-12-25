@@ -21,6 +21,7 @@ A 1:1 bonus halves the share price at the ex-date open; a GTT stop left at the o
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import math
@@ -170,14 +171,14 @@ class ActionBook:
     def load(self) -> dict[str, Any]:
         try:   # read again only when the file changed: a page asks once per holding
             mtime = self.path.stat().st_mtime_ns
-            if self._cache is not None and self._cache[0] == mtime:
-                return self._cache[1]
-            d = json.loads(self.path.read_text(encoding="utf-8"))
+            if self._cache is None or self._cache[0] != mtime:
+                d = json.loads(self.path.read_text(encoding="utf-8"))
+                self._cache = (mtime, d if isinstance(d, dict) else {})
         except (OSError, ValueError):
             return {}
-        d = d if isinstance(d, dict) else {}
-        self._cache = (mtime, d)
-        return d
+        # a copy, never the kept one: store, tick and the normaliser change what they are given, and a change made to
+        # the kept copy would look already saved (so it never would be) and would show to every later reader
+        return copy.deepcopy(self._cache[1])
 
     def _save(self, data: dict[str, Any]) -> None:
         with _LOCK:
@@ -350,6 +351,7 @@ class ActionBook:
         if broker is None or not hasattr(broker, "rescale_position"):
             return []
         data = self.load()
+        before = dict(data.get("normalised") or {})
         done = data.setdefault("normalised", {})
         today = now.date().isoformat()
         out = []
@@ -369,7 +371,7 @@ class ActionBook:
             done[key] = now.isoformat(timespec="seconds")
             if changed:
                 out.append({"symbol": r["symbol"], "ex_date": ex, "label": r["label"], **changed})
-        if out or done != (self.load().get("normalised") or {}):
+        if out or done != before:
             data["normalised"] = dict(list(done.items())[-200:])
             self._save(data)
         return out

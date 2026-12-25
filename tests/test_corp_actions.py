@@ -433,3 +433,16 @@ def test_a_refused_modify_alerts_once_a_day(tmp_path):
     for _ in range(3):
         mgr.sync()
     assert g.calls == [] and sent == ["[GTT MODIFY FAILED] AAA"]
+
+
+def test_an_action_with_nothing_to_rescale_is_still_marked_done_on_disk(tmp_path):
+    """The file is kept in memory between reads: what ``load`` hands out must not be that copy, or a change made to it is
+    never seen as a change and never saved."""
+    book = stored_book(tmp_path)
+    b = practice(tmp_path / "paper_broker.json", opened="2026-10-19T04:00:00+00:00")   # bought on the ex-date: nothing to rescale
+    assert book.normalise_practice(b, t(EX, 10, 0)) == []
+    other = ActionBook(tmp_path)                                                       # another process, reading the file
+    assert any(k.startswith("paper_broker:SURYAROSNI:") for k in other.load().get("normalised") or {})
+    got = book.load()
+    got["rows"] = []                                                                   # a caller changing its own copy...
+    assert book.load().get("rows")                                                     # ...does not change the book's
