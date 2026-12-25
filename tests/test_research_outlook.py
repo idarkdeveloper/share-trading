@@ -294,3 +294,41 @@ def test_the_weeks_news_is_counted_and_an_old_or_undated_headline_is_not(tmp_pat
     assert quiet["news"] is None and quiet["news_against"] is None    # no headline: nothing is said
     assert down["news_against"] is True                               # mostly good news on a "worse" call
     assert old["news"] is None                                        # nothing from the last 7 days
+
+
+def test_a_news_source_outage_keeps_the_old_note_and_is_tried_again_next_round(tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    from trading_agent import app_views
+    v, now, _, _ = _news_rig(tmp_path, monkeypatch, ["UPCO", "DOWNCO"])
+    svc = v.app.news
+    working = svc.feed.fetch_company
+    asked: list[str] = []
+    down = [False]
+
+    def fetch(sym, name=None):
+        asked.append(sym)
+        return ([], ["Google News (%s): ConnectionError: down" % sym]) if down[0] else working(sym, name)
+    svc.feed.fetch_company = fetch
+
+    def round_():
+        now[0] += timedelta(seconds=app_views.OUTLOOK_NEWS_ROUND_S)
+        asked.clear()
+        v.write_outlook()
+        return sorted(asked)
+    v.write_outlook()
+    round_()                                                    # the first notes are in the file
+    note = _outlook_mid(tmp_path)["better"][0]["news"]
+    assert note["bad"] == 2
+    assert round_() == []                                       # fresh: not read again for six hours
+
+    now[0] += timedelta(seconds=app_views.OUTLOOK_NEWS_FRESH_S)   # due again, and the source is down
+    down[0] = True
+    assert round_() == ["DOWNCO", "UPCO"]
+    assert round_() == ["DOWNCO", "UPCO"]                       # not marked as read: tried again the very next round
+    assert _outlook_mid(tmp_path)["better"][0]["news"] == note  # and the note it had is still shown
+
+    down[0] = False                                             # the source is back
+    assert round_() == ["DOWNCO", "UPCO"]
+    assert round_() == []                                       # read, so fresh again
+    assert _outlook_mid(tmp_path)["better"][0]["news"] == note

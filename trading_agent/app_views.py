@@ -724,7 +724,8 @@ class Views:
 
         Read behind the pass, in rounds: each round fetches and labels one share after another, here on this round's own
         thread, until its time budget is spent; the shares it did not reach come first in the next round, and a share
-        read less than OUTLOOK_NEWS_FRESH_S ago is not read again. (The news reader's own background labelling runs one
+        read less than OUTLOOK_NEWS_FRESH_S ago is not read again. A share whose news could not be read at all (errors
+        and no headline) keeps the note it had and does not count as read. (The news reader's own background labelling runs one
         job at a time for the whole process, so asking it for many shares at once would label about one.)
 
         Only the local model labels here (``news.local_tagger``), or nothing does and the saved labels are read: Claude
@@ -745,7 +746,10 @@ class Views:
                     continue
                 if time.monotonic() - started > OUTLOOK_NEWS_BUDGET_S:
                     break   # the rest come first next round
-                items = news_for(sym, name or None, svc.feed, tagger, svc.log).get("items") or []   # never raises
+                got = news_for(sym, name or None, svc.feed, tagger, svc.log)   # never raises
+                items = got.get("items") or []
+                if not items and got.get("errors"):
+                    continue   # the news source is down, not quiet: the note it had stays, and it is tried again next round
                 good = bad = 0
                 latest: tuple[datetime, str, Any] | None = None
                 for it in items:
