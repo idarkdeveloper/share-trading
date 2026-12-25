@@ -7,6 +7,7 @@ import re
 import threading
 import time
 from collections import Counter
+from pathlib import Path
 from types import SimpleNamespace
 
 from trading_agent import groww_hours, runner, ui
@@ -144,12 +145,14 @@ def test_groww_asks_the_free_source_only_for_what_it_lacks(monkeypatch):
     assert g.ltp_many(["T0", "T1", "T2"]) == {"T0": 9.0, "T1": 110.0, "T2": 110.0} and set(free.asked) == {"T1", "T2"}
 
 
-def test_the_corporate_actions_file_is_read_once_and_again_when_it_changes(tmp_path):
+def test_the_corporate_actions_file_is_read_once_and_again_when_it_changes(tmp_path, monkeypatch):
     b = ActionBook(tmp_path)
     b.path.write_text(json.dumps({"date": "2026-10-01"}))
-    assert b.load() is b.load() and b.load()["date"] == "2026-10-01"
+    reads, real = [], Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: reads.append(self) or real(self, *a, **k))
+    assert [b.load()["date"] for _ in range(3)] == ["2026-10-01"] * 3 and reads == [b.path]
     b._save({"date": "2026-10-02"})
-    assert b.load()["date"] == "2026-10-02"
+    assert [b.load()["date"] for _ in range(3)] == ["2026-10-02"] * 3 and reads == [b.path] * 2
 
 
 # ---- the dashboard's own files ------------------------------------------------------------------------------------------------
