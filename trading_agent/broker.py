@@ -24,6 +24,8 @@ from typing import Any, Iterator, Protocol
 
 import requests
 
+from .prices import prices_many
+
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -392,6 +394,17 @@ class LocalPaperBroker:
         # read by people on the dashboard too, so no API names here (a test sets one with set_price() or a price_fn)
         raise LookupError(f"No price known for {symbol} yet")
 
+    def _latest_prices(self, symbols: list[str]) -> dict[str, float | None]:
+        """latest_price for many symbols, read together when the price source can: a new price, else the last known one, else None."""
+        fresh: dict[str, float] = {}
+        if self.price_fn is not None:
+            try:
+                fresh = prices_many(self.price_fn, symbols)
+            except Exception:  # noqa: BLE001 - fall back to the last known prices
+                pass
+        self._state["prices"].update(fresh)
+        return {s: fresh.get(s, self._state["prices"].get(s)) for s in symbols}
+
     def _held_symbols(self) -> list[str]:
         """The held symbols, without any lock: from the file when shared (it is swapped in whole, never half
         written), else from memory."""
@@ -406,12 +419,7 @@ class LocalPaperBroker:
     def positions(self) -> list[Position]:
         # Prices come first, with no lock held (they can be network calls); the lock is only for the short
         # re-read, high-water update and save.
-        prices: dict[str, float | None] = {}
-        for sym in self._held_symbols():
-            try:
-                prices[sym] = self.latest_price(sym)
-            except LookupError:
-                prices[sym] = None
+        prices = self._latest_prices(self._held_symbols())
         with self._txn():  # the watch thread's auto-exit orders change the same dict
             out = []
             dirty = False
@@ -473,9 +481,10 @@ class LocalPaperBroker:
             copies = [c for c in self._state.get("credits", []) if c.get("kind") == "copy"]
             return {"held": held, "last_copy_at": copies[-1]["at"] if copies else None, "copies": len(copies)}
 
-    def account(self) -> Account:
+    def account(self, positions: list[Position] | None = None) -> Account:
+        """Pass the positions already read to price nothing a second time."""
         equity = self._state["cash"] + sum(
-            (p.market_value or p.qty * p.avg_entry_price) for p in self.positions()
+            (p.market_value or p.qty * p.avg_entry_price) for p in (self.positions() if positions is None else positions)
         )
         return Account(cash=round(self._state["cash"], 2), equity=round(equity, 2),
                        currency=self.currency)
@@ -730,8 +739,8 @@ class LocalPaperBroker:
         return {"positions": len(held), "priced": len(priced), "unpriced": len(held) - len(priced),
                 "invested": invested, "value": value, "open_pnl": open_pnl, "open_pnl_pct": open_pnl_pct}
 
-    def performance(self) -> dict[str, Any]:
-        acct = self.account()
+    def performance(self, positions: list[Position] | None = None) -> dict[str, Any]:
+        acct = self.account(positions)
         start = self._state["starting_cash"]
         # Holdings copied in from a real account count at their value when copied: that is where the account
         # starts from, so copying them in is not a profit.

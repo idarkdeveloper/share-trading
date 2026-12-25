@@ -11,9 +11,10 @@ import json
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterable
 
 import requests
 
@@ -23,6 +24,39 @@ YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 SHORT_DAILY_RANGES = ("1d", "5d")   # a daily answer of one bar is normal for these
 HOURLY_RANGE = "2y"                 # Yahoo serves 60-minute bars for at most 730 days
+
+MANY_WORKERS = 8                    # requests in flight at once when many shares are read together
+
+
+def map_many(fn: Callable[[str], Any], symbols: Iterable[str], workers: int = MANY_WORKERS) -> dict[str, Any]:
+    """{symbol: fn(symbol)}, up to ``workers`` at a time, so a page with 50 shares does not wait for 50 requests in a row.
+    A symbol whose call failed has the exception as its value: one bad share never hides the others."""
+    def one(symbol: str) -> Any:
+        try:
+            return fn(symbol)
+        except Exception as e:  # noqa: BLE001 - handed back to the caller
+            return e
+    todo = list(dict.fromkeys(symbols))
+    if len(todo) < 2:
+        return {s: one(s) for s in todo}
+    with ThreadPoolExecutor(max_workers=min(workers, len(todo))) as ex:
+        return dict(zip(todo, ex.map(one, todo)))
+
+
+def prices_many(price_fn: Any, symbols: Iterable[str]) -> dict[str, float]:
+    """The price of each symbol, without the ones that have none. A price source that can read many at once says so with
+    ``many(symbols)``; any other is asked one symbol at a time, as before."""
+    todo = list(dict.fromkeys(symbols))
+    many = getattr(price_fn, "many", None)
+    if many is not None:
+        return {s: float(v) for s, v in many(todo).items()}
+    out: dict[str, float] = {}
+    for s in todo:
+        try:
+            out[s] = float(price_fn(s))
+        except Exception:  # noqa: BLE001 - no price for this one
+            continue
+    return out
 
 
 def daily_from_hourly(hourly: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -110,6 +144,10 @@ class YahooPrices:
 
     def __call__(self, symbol: str) -> float:
         return self.latest_price(symbol)
+
+    def many(self, symbols: list[str]) -> dict[str, float]:
+        """The latest price of each symbol, read side by side; a symbol with no price is left out."""
+        return {s: v for s, v in map_many(self.latest_price, symbols).items() if not isinstance(v, Exception)}
 
     def latest_price(self, symbol: str) -> float:
         # Not through the circuit breaker: paper fills and stops must never wait on, or run on, a stale price.
