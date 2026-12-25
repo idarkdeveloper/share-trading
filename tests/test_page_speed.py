@@ -102,18 +102,20 @@ def practice_prices(settings, monkeypatch, *, window, make):
     monkeypatch.setattr(runner, "make_groww", make)
     monkeypatch.setattr(runner, "token_block", lambda s: None)
     free = CountingPrices(bad=["T0"])
-    linked = SimpleNamespace(**{k: getattr(settings, k) for k in dir(settings) if not k.startswith("_")})
-    linked.use_groww = True
-    monkeypatch.setattr("dataclasses.replace", lambda s, **k: s)
-    return runner.make_practice_broker(linked, price_fn=free).price_fn, free
+    settings.market, settings.broker, settings.groww_access_token = "in", "groww", "sample-not-a-token"
+    settings.groww_live_orders = True   # armed: the practice prices must still come from a client that cannot order
+    return runner.make_practice_broker(settings, price_fn=free).price_fn, free
 
 
 def test_groww_prices_the_whole_list_in_one_request(settings, monkeypatch):
-    calls = []
+    calls, asked_with = [], []
+    # the stand-in has these three things and nothing else: any other call on it, above all an order, fails the test
     g = SimpleNamespace(exchange="NSE", latest_price=lambda s: 5.0, ltp_many=lambda ss: calls.append(ss) or {s: 7.0 for s in ss})
-    fn, free = practice_prices(settings, monkeypatch, window=True, make=lambda *a: g)
+    fn, free = practice_prices(settings, monkeypatch, window=True, make=lambda s, *a: asked_with.append(s.groww_live_orders) or g)
+    assert fn("T1") == 5.0 and asked_with == [False]
     assert fn.many(["T0", "T1", "NSE_T2"]) == {"T0": 7.0, "T1": 7.0, "NSE_T2": 7.0}
-    assert calls == [["T0", "T1", "T2"]] and not free.asked
+    assert calls == [["T0", "T1", "T2"]] and not free.asked and asked_with == [False]
+    assert fn.many(["T1"]) == {"T1": 5.0} and len(calls) == 1 and fn.many([]) == {}
 
 
 def test_outside_groww_hours_groww_is_never_asked_and_a_bad_first_share_hides_no_other(settings, monkeypatch):

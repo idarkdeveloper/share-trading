@@ -201,16 +201,16 @@ def make_practice_broker(settings: Settings, price_fn: Any | None = None, groww:
 
         def many(symbols: list[str]) -> dict[str, float]:
             """The same choice as groww_or_free, made once for the whole list: Groww takes 50 shares in one request."""
-            if not symbols:
-                return {}
             first: dict[str, float] = {}
             rest = list(symbols)
-            if holder["g"] is None:   # the first share opens Groww (or not) the usual way, once; no price for it stops nothing
+            if rest and (holder["g"] is None or len(rest) == 1):   # one share is simply asked for; of several, the first opens Groww (or not) the usual way, once; no price for it stops nothing
                 try:
                     first[rest[0]] = groww_or_free(rest[0])
                 except Exception:  # noqa: BLE001
                     pass
                 rest = rest[1:]
+            if not rest:
+                return first
             if holder["g"] is None or not groww_hours.window_open(settings, holidays=calendar):
                 return {**first, **prices_many(price_fn, rest)}
             codes = {s.upper().replace(f"{holder['g'].exchange}_", ""): s for s in rest}
