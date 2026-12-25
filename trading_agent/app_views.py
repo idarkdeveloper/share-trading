@@ -165,7 +165,8 @@ MAX_SCREEN_ROWS = 600
 MAX_ALL_ROWS = 4000      # the "ALL" list: every share in NSE's daily file (about 2,200)
 ODD_JUMP = 0.35          # a close this far from the day before is a split or bonus the file does not adjust for
 OUTLOOK_NEWS_SHARES = 12       # of each list: the rows the phone shows before "Show all"
-OUTLOOK_NEWS_EVERY_S = 6 * 3600
+OUTLOOK_NEWS_ROUND_S = 900     # a round of reading and labelling, at most this often
+OUTLOOK_NEWS_FRESH_S = 6 * 3600   # a share's news is read again after this
 OUTLOOK_NEWS_BUDGET_S = 120.0
 OUTLOOK_EVERY_S = 3600   # how often NSE is asked for a newer daily file, and after a failed try
 MAX_REPLAYS = 12
@@ -240,6 +241,7 @@ class Views:
         self._ann: dict[str, tuple[datetime, list[dict[str, Any]]]] = {}   # share -> (when read, its announcements)
         self._memo: dict[str, tuple[datetime, Any]] = {}   # a slow read -> (when, its answer): see _cached
         self._reading: set[str] = set()   # slow reads running on their own thread right now
+        self._news_notes: dict[str, tuple[datetime, dict[str, Any] | None]] = {}   # outlook news: share -> (read at, note)
         self._context: Any | None = None  # the market-regime reader, built on first use
         self._spawn: Callable[[Callable[[], None]], None] = lambda fn: threading.Thread(target=fn, daemon=True).start()
 
@@ -717,23 +719,33 @@ class Views:
         self._put(app_feed.OUTLOOK_FILE, _scrub_tree({**got, "groups": groups, "as_of": self._as_of(now)}))
 
     def _outlook_news(self, wanted: list[tuple[str, str]], now: datetime) -> dict[str, dict[str, Any]]:
-        """{symbol: {good, bad, latest, latest_tone}} from the last 7 days' headlines on ``wanted`` shares, read behind the
-        pass a few times a day. The tones are the news reader's own tagger's (the local model, or none): never Claude here.
-        A share with no dated headline in those days is left out."""
+        """{symbol: {good, bad, latest, latest_tone}} from the last 7 days' headlines on ``wanted`` shares. A share with
+        no dated headline in those days is left out.
+
+        Read behind the pass, in rounds: each round fetches and labels one share after another, here on this round's own
+        thread, until its time budget is spent; the shares it did not reach come first in the next round, and a share
+        read less than OUTLOOK_NEWS_FRESH_S ago is not read again. (The news reader's own background labelling runs one
+        job at a time for the whole process, so asking it for many shares at once would label about one.)
+
+        Only the local model labels here (``news.local_tagger``), or nothing does and the saved labels are read: Claude
+        is never called from this, whatever NEWS_TAGGER says."""
         svc = getattr(self.app, "news", None)
         if svc is None or not wanted:
             return {}
 
         def read() -> dict[str, dict[str, Any]]:
-            out: dict[str, dict[str, Any]] = {}
+            from .news import local_tagger, news_for
+            tagger = local_tagger(self.settings, getattr(svc, "session", None))
+            with self._lock:
+                notes = {s: v for s, v in self._news_notes.items() if s in {w[0] for w in wanted}}
             started = time.monotonic()
-            for sym, name in wanted:
-                if time.monotonic() - started > OUTLOOK_NEWS_BUDGET_S:
-                    break
-                try:
-                    items = svc.for_symbol(sym, name or None, background=True).get("items") or []
-                except _FAILURES:
+            for sym, name in sorted(wanted, key=lambda w: notes[w[0]][0].timestamp() if w[0] in notes else 0.0):
+                hit = notes.get(sym)
+                if hit is not None and 0 <= (now - hit[0]).total_seconds() < OUTLOOK_NEWS_FRESH_S:
                     continue
+                if time.monotonic() - started > OUTLOOK_NEWS_BUDGET_S:
+                    break   # the rest come first next round
+                items = news_for(sym, name or None, svc.feed, tagger, svc.log).get("items") or []   # never raises
                 good = bad = 0
                 latest: tuple[datetime, str, Any] | None = None
                 for it in items:
@@ -748,10 +760,12 @@ class Views:
                     good, bad = good + (tone == "positive"), bad + (tone == "negative")
                     if latest is None or at > latest[0]:
                         latest = (at, str(it.get("title") or "")[:160], tone if tone in ("positive", "negative") else "neutral")
-                if latest is not None:
-                    out[sym] = {"good": good, "bad": bad, "latest": latest[1], "latest_tone": latest[2]}
-            return out
-        got = self._cached("outlook_news", OUTLOOK_NEWS_EVERY_S, now, read, background=True)
+                notes[sym] = (now, None if latest is None else
+                              {"good": good, "bad": bad, "latest": latest[1], "latest_tone": latest[2]})
+            with self._lock:
+                self._news_notes = notes
+            return {s: n for s, (_, n) in notes.items() if n is not None}
+        got = self._cached("outlook_news", OUTLOOK_NEWS_ROUND_S, now, read, background=True)
         return got if isinstance(got, dict) else {}
 
     def write_companies(self, now: datetime | None = None) -> int:

@@ -1,4 +1,5 @@
 """The 3-month outlook test's own arithmetic, on made-up prices (no NSE file is read here)."""
+import json
 from datetime import date, timedelta
 
 import pytest
@@ -175,35 +176,121 @@ def test_a_failed_outlook_is_asked_for_again_in_an_hour_not_on_every_pass(tmp_pa
     assert read()["off"] is True and len(tries) == 2
 
 
-def test_the_outlook_rows_carry_the_weeks_news_and_say_when_it_disagrees(tmp_path, monkeypatch):
+# -- the outlook's news: the real NewsService, a made-up feed and a made-up local model ---------------------------------
+def _news_rig(tmp_path, monkeypatch, shares, *, news_tagger="auto", local=True, feeds=None, slow_s=0.0):
+    """Views over a real NewsService whose feed and local model are made up. Returns (views, clock, labelled, tick)."""
     from datetime import datetime, timedelta
     from types import SimpleNamespace
 
-    from trading_agent import app_views, outlook
+    from trading_agent import app_views, news, outlook
     from trading_agent.timezones import IST
-    now = datetime(2026, 12, 23, 20, 0, tzinfo=IST)
+    now = [datetime(2026, 12, 23, 20, 0, tzinfo=IST)]
+    tick = [0.0]
+    labelled: list[str] = []
+
+    class Local(news._Tagger):
+        def __init__(self, *a, **k):
+            self.name = "ollama:made-up"
+
+        def available(self):
+            return local
+
+        def _batch(self, batch):
+            tick[0] += slow_s                                    # a slow model, without waiting for one
+            labelled.extend(i["id"] for i in batch)
+            return {i["id"]: {"sentiment": "negative" if "bad" in i["title"] else "positive", "event": "other", "confidence": "high"}
+                    for i in batch}
+    monkeypatch.setattr(news, "OllamaTagger", Local)
+    monkeypatch.setattr(news, "ClaudeTagger", lambda *a, **k: pytest.fail("the outlook's news asked for Claude"))
+    monkeypatch.setattr("trading_agent.agent.make_client", lambda *a, **k: pytest.fail("the outlook's news made a Claude client"))
+    monkeypatch.setattr(app_views.time, "monotonic", lambda: tick[0])
+    settings = SimpleNamespace(state_dir=tmp_path, app_outlook=True, news_tagger=news_tagger, ollama_url="http://127.0.0.1:1",
+                               ollama_model="made-up", news_claude_model="made-up")
+    svc = news.NewsService(settings)
+    at = (now[0] - timedelta(days=1)).isoformat()
+    default = lambda sym: [{"id": f"{sym}-1", "title": f"{sym} bad news", "published": at, "source": "Made Up", "link": ""},   # noqa: E731
+                           {"id": f"{sym}-2", "title": f"{sym} worse bad news", "published": at, "source": "Made Up", "link": ""}]
+    svc.feed.fetch_company = lambda sym, name=None: ((feeds or {}).get(sym, default(sym)), [])
     row = lambda s: {"symbol": s, "price": 10.0, "ret_6m": 0.1, "ret_12_1": 0.2, "jump": None}   # noqa: E731
+    half = len(shares) // 2
     monkeypatch.setattr(outlook, "build", lambda *a, **k: {"prices_as_of": "2026-12-23", "groups": {
-        "Mid": {"ranked": 100, "tested": outlook.TESTED["Mid"], "better": [row("UPCO"), row("QUIET")], "worse": [row("DOWNCO")]}}})
-    at = lambda days: (now - timedelta(days=days)).isoformat()   # noqa: E731
-    feeds = {"UPCO": [{"published": at(1), "title": "Auditor resigns", "sentiment": "negative"},
-                      {"published": at(2), "title": "Probe widens", "sentiment": "negative"},
-                      {"published": at(3), "title": "Wins order", "sentiment": "positive"},
-                      {"published": at(30), "title": "Old good news", "sentiment": "positive"},
-                      {"published": "not a date", "title": "x", "sentiment": "positive"}],
-             "DOWNCO": [{"published": at(1), "title": "Record profit", "sentiment": "positive"},
-                        {"published": at(1), "title": "Big order", "sentiment": "positive"}]}
-    asked = []
-    news = SimpleNamespace(for_symbol=lambda sym, name, background: asked.append((sym, background)) or {"items": feeds.get(sym, [])})
-    app = SimpleNamespace(names=None, _held_symbols=lambda: {"UPCO"}, news=news)
-    v = app_views.Views(SimpleNamespace(state_dir=tmp_path, app_outlook=True), app, clock=lambda: now)
+        "Mid": {"ranked": 100, "tested": outlook.TESTED["Mid"], "better": [row(s) for s in shares[:half]],
+                "worse": [row(s) for s in shares[half:]]}}})
+    monkeypatch.setattr(app_views, "OUTLOOK_NEWS_SHARES", len(shares))
+    app = SimpleNamespace(names=None, _held_symbols=lambda: set(), news=svc)
+    v = app_views.Views(settings, app, clock=lambda: now[0])
     v._spawn = lambda fn: fn()
-    v.write_outlook()   # the lists come first...
-    v.write_outlook()   # ...and the news the pass after it was read behind them
-    mid = __import__("json").loads((tmp_path / "app" / "outlook.json").read_text())["groups"]["Mid"]
-    up, quiet, down = mid["better"][0], mid["better"][1], mid["worse"][0]
-    assert up["news"] == {"good": 1, "bad": 2, "latest": "Auditor resigns", "latest_tone": "negative"}
-    assert up["news_against"] is True and up["held"] is True          # mostly bad news on a "better" call
+    return v, now, labelled, tick
+
+
+def _outlook_mid(tmp_path):
+    return json.loads((tmp_path / "app" / "outlook.json").read_text(encoding="utf-8"))["groups"]["Mid"]
+
+
+def test_a_slow_local_model_labels_share_after_share_and_the_rest_next_round(tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    from trading_agent import app_views
+    shares = [f"CO{i:02d}" for i in range(24)]
+    v, now, labelled, tick = _news_rig(tmp_path, monkeypatch, shares, slow_s=30.0)     # 30 s a share, 120 s a round
+    v.write_outlook()                                                                  # the lists, and the first round behind them
+    first = {i.split("-")[0] for i in labelled}
+    assert len(first) == 5, "one round labels every share its time allows, not one"
+    rounds = 1
+    while len({i.split("-")[0] for i in labelled}) < 24 and rounds < 12:
+        now[0] += timedelta(seconds=app_views.OUTLOOK_NEWS_ROUND_S)
+        v.write_outlook()
+        rounds += 1
+    assert {i.split("-")[0] for i in labelled} == set(shares) and rounds == 5          # 5, 5, 5, 5, 4
+    assert len(labelled) == len(set(labelled)) == 48                                   # no headline is labelled twice
+    now[0] += timedelta(seconds=app_views.OUTLOOK_NEWS_ROUND_S)
+    v.write_outlook()                                                                  # the answer of the last round reaches the file
+    mid = _outlook_mid(tmp_path)
+    assert all(r["news"] == {"good": 0, "bad": 2, "latest": r["news"]["latest"], "latest_tone": "negative"}
+               for r in mid["better"] + mid["worse"])
+    assert all(r["news_against"] is True for r in mid["better"]) and all(r["news_against"] is None for r in mid["worse"])
+    before = len(labelled)
+    now[0] += timedelta(seconds=app_views.OUTLOOK_NEWS_ROUND_S)
+    v.write_outlook()
+    assert len(labelled) == before                                                     # fresh shares are not read again
+
+
+@pytest.mark.parametrize("local", [True, False])
+def test_news_tagger_claude_never_makes_the_outlook_call_claude(tmp_path, monkeypatch, local):
+    from datetime import timedelta
+
+    from trading_agent import app_views
+    v, now, labelled, _ = _news_rig(tmp_path, monkeypatch, ["UPCO", "DOWNCO"], news_tagger="claude", local=local)
+    v.write_outlook()
+    now[0] += timedelta(seconds=app_views.OUTLOOK_NEWS_ROUND_S)
+    v.write_outlook()
+    up = _outlook_mid(tmp_path)["better"][0]
+    if local:                                                # the local model labelled them
+        assert len(labelled) == 4 and up["news"]["bad"] == 2 and up["news_against"] is True
+    else:                                                    # no local model: saved labels only, and there are none
+        assert labelled == [] and up["news"] == {"good": 0, "bad": 0, "latest": up["news"]["latest"], "latest_tone": "neutral"}
+        assert up["news_against"] is None
+
+
+def test_the_weeks_news_is_counted_and_an_old_or_undated_headline_is_not(tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    from trading_agent import app_views
+    feeds = {}
+    v, now, _, _ = _news_rig(tmp_path, monkeypatch, ["UPCO", "QUIET", "DOWNCO", "OLDCO"], feeds=feeds)
+    at = lambda days: (now[0] - timedelta(days=days)).isoformat()   # noqa: E731
+    item = lambda i, title, when: {"id": i, "title": title, "published": when, "source": "Made Up", "link": ""}   # noqa: E731
+    feeds.update({"UPCO": [item("u1", "Auditor resigns: bad", at(1)), item("u2", "Probe widens: bad", at(2)), item("u3", "Wins order", at(3)),
+                           item("u4", "Old good news", at(30)), item("u5", "Undated good news", "not a date")],
+                  "QUIET": [], "DOWNCO": [item("d1", "Record profit", at(1)), item("d2", "Big order", at(1))],
+                  "OLDCO": [item("o1", "Long ago", at(40))]})
+    v.write_outlook()
+    now[0] += timedelta(seconds=app_views.OUTLOOK_NEWS_ROUND_S)
+    v.write_outlook()
+    mid = _outlook_mid(tmp_path)
+    up, quiet, down, old = mid["better"][0], mid["better"][1], mid["worse"][0], mid["worse"][1]
+    assert up["news"] == {"good": 1, "bad": 2, "latest": "Auditor resigns: bad", "latest_tone": "negative"}
+    assert up["news_against"] is True                                 # mostly bad news on a "better" call
     assert quiet["news"] is None and quiet["news_against"] is None    # no headline: nothing is said
     assert down["news_against"] is True                               # mostly good news on a "worse" call
-    assert all(background for _, background in asked)                 # never waits on a feed inside the pass
+    assert old["news"] is None                                        # nothing from the last 7 days
