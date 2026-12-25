@@ -1,3 +1,5 @@
+import 'sector_map.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -166,6 +168,10 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
 
   /// A key of [screenSizes], or null for every size.
   String? _size;
+
+  /// The list as sectors, not shares; and the one sector whose shares are shown (null: every share).
+  bool _bySector = false;
+  String? _sector;
   String? _problem;
   bool _asking = false;
   bool _showFilters = false;
@@ -215,6 +221,7 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
       _filters.retainAll(filtersFor(universe));
       if (!sortsFor(universe).contains(_sort)) _sort = sortsFor(universe).first;
       _size = null;
+      _sector = null;
     });
     final store = _store;
     await store.load();
@@ -285,6 +292,17 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
         query: _query,
         size: sized ? _size : null,
       );
+      final sectors = _bySector ? sectorRows(rows) : const <Sector>[];
+      final widest = sectors.fold<double>(
+        0,
+        (m, e) => e.move != null && e.move!.abs() > m ? e.move!.abs() : m,
+      );
+      final shown = _sector == null
+          ? rows
+          : [
+              for (final r in rows)
+                if (strAt(r, 'industry') == _sector) r,
+            ];
       final pending = (numAt(s.data, 'pending') ?? 0).toInt();
       final market = ForeignMarket.of(s.data);
       final pricesFrom = dayWords(strAt(s.data, 'prices_as_of'), _sv!.now());
@@ -371,6 +389,30 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
                     setState(() => _size = v == 'any' ? null : v),
               ),
             ),
+          if (all.any((r) => strAt(r, 'industry') != null))
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _Pill(
+                    'Sectors',
+                    on: _bySector,
+                    onTap: () => setState(() {
+                      _bySector = !_bySector;
+                      if (_bySector) _sector = null;
+                    }),
+                  ),
+                  if (_sector != null)
+                    _Pill(
+                      '$_sector  ✕',
+                      on: true,
+                      onTap: () => setState(() => _sector = null),
+                    ),
+                ],
+              ),
+            ),
           if (_showFilters) const SizedBox(height: 8),
           if (_showFilters)
             Wrap(
@@ -423,7 +465,9 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
             ),
           ),
         Text(
-          _status(s, all.length, rows.length, pending),
+          _bySector
+              ? '${sectors.length} sectors of ${rows.length} shares. The figure is the plain average of each sector\'s shares today.'
+              : _status(s, all.length, shown.length, pending),
           style: const TextStyle(
             fontSize: 13,
             height: 1.4,
@@ -459,10 +503,11 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
       ];
       return ListView.builder(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, dockClearance),
-        itemCount: head.length + rows.length + 1,
+        itemCount:
+            head.length + (_bySector ? sectors.length : shown.length) + 1,
         itemBuilder: (context, i) {
           if (i < head.length) return head[i];
-          if (i == head.length + rows.length) {
+          if (i == head.length + (_bySector ? sectors.length : shown.length)) {
             return const Padding(
               padding: EdgeInsets.only(top: 14),
               child: Text(
@@ -475,15 +520,26 @@ class _ScreenerScreenState extends State<ScreenerScreen> {
               ),
             );
           }
+          if (_bySector) {
+            final sector = sectors[i - head.length];
+            return SectorRow(
+              sector,
+              widest: widest,
+              onTap: () => setState(() {
+                _sector = sector.name;
+                _bySector = false;
+              }),
+            );
+          }
           return _ScreenRow(
-            rows[i - head.length],
+            shown[i - head.length],
             sort: _sort,
             market: market,
             onTap: (symbol) => market == null
                 ? widget.onOpenStock(symbol)
                 : showForeignShare(
                     context,
-                    rows[i - head.length],
+                    shown[i - head.length],
                     market,
                     pricesFrom: pricesFrom,
                   ),
