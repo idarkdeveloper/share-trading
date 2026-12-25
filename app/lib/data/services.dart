@@ -132,6 +132,17 @@ class AppServices {
     () => _store('/v1/stock', query: {'symbol': symbol}),
   );
 
+  final Map<String, ViewStore> _quotes = {};
+
+  /// The few figures a list row shows, for many shares in ONE request (a watchlist does not ask once for each share).
+  ViewStore quotes(List<String> symbols) {
+    final key = ([...symbols]..sort()).join(',');
+    return _quotes.putIfAbsent(
+      key,
+      () => _store('/v1/quotes', query: {'symbols': key}),
+    );
+  }
+
   List<ViewStore> get all => [mode, portfolio, offers, ideas, practice, system];
   Listenable get changes => Listenable.merge([...all, update]);
   bool get unpaired => all.any((s) => s.state.unpaired);
