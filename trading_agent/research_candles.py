@@ -381,8 +381,9 @@ def format_result(r: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def load(folder: Path) -> tuple[list[str], dict[str, Share], dict[str, Any], dict[str, Any]] | None:   # pragma: no cover
-    """(sessions, shares, notes, corporate actions) from the outlook test's data folder; None when it is not one."""
+def read_folder(folder: Path) -> tuple[list[str], Callable[[str], list[dict[str, Any]]], Callable[[str, str], str],
+                                       dict[str, Any]] | None:   # pragma: no cover
+    """(sessions, one session's rows, the ticker's name today, corporate actions) from the outlook test's data folder."""
     import requests
 
     from .index_history import current_symbol, load_symbol_changes
@@ -401,7 +402,16 @@ def load(folder: Path) -> tuple[list[str], dict[str, Share], dict[str, Any], dic
     def read_day(day: str) -> list[dict[str, Any]]:
         new = day >= UDIFF_FROM
         return parse_day((bhav / (f"{day}.udiff.csv" if new else f"{day}.csv")).read_text(encoding="latin-1"), new)
-    shares, info = build_shares(days, read_day, lambda s, d: current_symbol(s, d, renames) if s in olds else s, actions)
+    return days, read_day, lambda s, d: current_symbol(s, d, renames) if s in olds else s, actions
+
+
+def load(folder: Path) -> tuple[list[str], dict[str, Share], dict[str, Any], dict[str, Any]] | None:   # pragma: no cover
+    """(sessions, shares, notes, corporate actions) from the outlook test's data folder; None when it is not one."""
+    got = read_folder(folder)
+    if got is None:
+        return None
+    days, read_day, rename, actions = got
+    shares, info = build_shares(days, read_day, rename, actions)
     print(f"{len(shares)} symbols, {sum(len(s.k) for s in shares.values())} bars, {info['dividends_skipped']} dividends skipped")
     return days, shares, info, actions
 
