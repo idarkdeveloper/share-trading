@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="350" viewBox="0 0 800 350" role="img" aria-label="The demo command, python -m trading_agent check --demo --dry-run, prints three new disclosed trades from the bundled sample data, then says it was a dry run and Claude was not called. Shortened to fit.">
+  <style>
+    @keyframes blink{50%{opacity:0}} .cur{animation:blink 1.1s steps(1) infinite}
+    @keyframes l1{0%,16%{opacity:0}18%,97%{opacity:1}100%{opacity:0}} .l1{animation:l1 14s linear -6.5s infinite}
+    @keyframes l2{0%,21%{opacity:0}23%,97%{opacity:1}100%{opacity:0}} .l2{animation:l2 14s linear -6.5s infinite}
+    @keyframes l3{0%,26%{opacity:0}28%,97%{opacity:1}100%{opacity:0}} .l3{animation:l3 14s linear -6.5s infinite}
+    @keyframes l4{0%,31%{opacity:0}33%,97%{opacity:1}100%{opacity:0}} .l4{animation:l4 14s linear -6.5s infinite}
+    @keyframes l5{0%,38%{opacity:0}40%,97%{opacity:1}100%{opacity:0}} .l5{animation:l5 14s linear -6.5s infinite}
+    @media (prefers-reduced-motion: reduce){*{animation:none!important}}
+  </style>
+  <rect width="800" height="350" rx="14" fill="#0e0f17"/><rect width="800" height="46" rx="14" fill="#1a1b28"/><rect y="30" width="800" height="16" fill="#1a1b28"/>
+  <circle cx="28" cy="23" r="7" fill="#f472b6"/><circle cx="52" cy="23" r="7" fill="#fcd34d"/><circle cx="76" cy="23" r="7" fill="#a3e635"/>
+  <text x="776" y="30" text-anchor="end" font-family="-apple-system,'Segoe UI',Inter,Helvetica,Arial,sans-serif" font-size="19" fill="#b4b6cf">Sample data, no keys needed</text>
+  <g font-family="ui-monospace,Menlo,Consolas,monospace" font-size="23" xml:space="preserve">
+    <text x="28" y="90" fill="#5eead4" textLength="720" lengthAdjust="spacingAndGlyphs">$ python -m trading_agent check --demo --dry-run</text>
+    <text class="l1" x="28" y="132" fill="#f2f2f8">New disclosed trades for ASHISH KACHOLIA: 3</text>
+    <text class="l2" x="54" y="174" fill="#a3e635">- purchase SENCO     450000 sh @ ₹345.10</text>
+    <text class="l3" x="54" y="216" fill="#f9a8d4">- sale     RATNAVEER 300000 sh @ ₹333.40</text>
+    <text class="l4" x="54" y="258" fill="#a3e635">- purchase ZAGGLE    600000 sh @ ₹412.00</text>
+    <text class="l5" x="28" y="300" fill="#b4b6cf">(dry run: Claude was not called)</text>
+    <rect class="cur" x="28" y="318" width="13" height="20" fill="#5eead4"/>
+  </g>
+</svg>
