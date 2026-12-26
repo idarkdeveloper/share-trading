@@ -229,6 +229,7 @@ Each was tested once.
 | [3-month outlook ranking](docs/research/result-outlook-2026-12-25.md), 2007–2026 | Passed for mid-size and smaller shares: right 54–58% of the time. No reliable forecast for the 100 most traded shares. It failed badly in the 2009 rebound. No charges or tax counted. |
 | [Six candlestick patterns](docs/research/result-candles-2026-12-25.md) | None works |
 | [Two or three candle signals together](docs/research/result-candles-together-2026-12-26.md) | None works |
+| [A tree model with 23 inputs, candles among them](docs/research/result-trees-2026-12-26.md), 2011–2026 | Did not beat the outlook ranking in any of eight lists, and the candle inputs added nothing |
 | [Quarterly rebalancing and volatility scaling](docs/research/result-batch4-2026-10-24.md) | Neither passed |
 
 </details>
