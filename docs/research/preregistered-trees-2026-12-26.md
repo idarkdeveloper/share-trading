@@ -185,14 +185,17 @@ predicts.
 A win above is on prices that this project has already studied three times. Before the owner is asked anything, the
 winning model must also hold up on prices nobody has seen.
 
+- **When it starts:** at the first session of the first month that begins after this test's result is merged. That
+  session is the trial's start.
 - **The model is frozen.** It is fitted once more, with the same inputs and settings, on every month whose 63 sessions
-  ended at least 21 sessions before 1 Jan 2027, and is not fitted again during the trial.
-- **For 12 months:** at the first session of each month from **January 2027 to December 2027**, the frozen model's
-  lists and the Outlook ranking's lists are made for every group, and saved in the repository **before** their outcomes
-  can be known. The commit times are the proof. The run is on the laptop; nothing is shown in the app and nothing is
-  installed on the server.
-- **Each month is judged after its 63 sessions**, by the measures above. The last one is judged around April 2028.
-- **A side of a group that won passes the trial** when, over the 12 months, the model's excess beat the ranking's in at
+  ended at least 21 sessions before the trial's start, and is not fitted again during the trial.
+- **For 12 monthly calls:** at the trial's start and at the first session of each of the 11 months after it, the frozen
+  model's lists and the Outlook ranking's lists are made, **only for the sides that won**, and saved in the repository
+  **before** their outcomes can be known. The commit times are the proof. The run is on the laptop; nothing is shown
+  in the app and nothing is installed on the server.
+- **Each call is judged after its 63 sessions**, by the measures above. The trial ends when the twelfth has been
+  judged.
+- **A side of a group that won passes the trial** when, over the 12 calls, the model's excess beat the ranking's in at
   least **9 of the 12** and on average, and the model's own hit rate was at least **52%**. For Large, where there is no
   ranking list: the model's excess was in the right direction in at least 9 of the 12 and on average, with the same
   hit rate.
@@ -200,7 +203,7 @@ winning model must also hold up on prices nobody has seen.
   the usual fate of one found on used years.
 - **Only a side that passes the trial may be put to the owner** for a switch. A switch would put scikit-learn and a
   fitted model on the server, and needs its own plan and the owner's decision. A side that fails the trial is closed.
-- The trial's lists are made only for sides that won. If nothing won, there is no trial.
+- If nothing won, there is no trial.
 
 ## Reported as information only (never used for a verdict)
 
