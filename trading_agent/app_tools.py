@@ -83,19 +83,34 @@ class Tools:
 
     # -- practice money ---------------------------------------------------------------------------------------------
     def practice(self, args: dict[str, Any]) -> dict[str, Any]:
+        demo = self.app.demo
+        if "cancel" in args:   # allowed while halted: it places nothing
+            gone = demo.cancel_limit_order(args["cancel"])
+            self._practice_written()
+            return {"ok": True, "cancelled": True, "symbol": gone.get("symbol"), "qty": gone.get("qty")}
         side, symbol, qty = args["side"], args["symbol"], args["qty"]
         killswitch.refuse(self.settings.state_dir, f"place a practice {side}")
-        demo = self.app.demo
         if side == "sell":
             order = demo.practice_sell(symbol, qty)["order"]
         else:
-            order = demo.paper_order(symbol, "buy", qty=qty, override_filters=args["anyway"])
+            limit, stop = args.get("limit"), args.get("stop_type")
+            if limit is not None and stop == "fixed" and args["stop_value"] >= limit:
+                raise ValueError("The stop price must be below your buying price, or it would sell at once.")
+            # "gtc": a day order placed after the close would lapse at once; the phone can cancel a waiting one
+            order = demo.paper_order(symbol, "buy", qty=qty, override_filters=args["anyway"], stop_type=stop,
+                                     stop_value=args.get("stop_value"), limit_price=limit, validity="gtc")
+        self._practice_written()
+        if order.get("pending"):   # the price is above the limit: it waits, and the practice checker fills it
+            return {"ok": True, "side": side, "symbol": symbol, "qty": qty, "pending": True, "limit": order.get("limit"),
+                    "last_price": order.get("last_price")}
+        return {"ok": True, "side": side, "symbol": symbol, "qty": order.get("qty"), "price": order.get("filled_avg_price"),
+                "charges": order.get("fees"), "status": order.get("status")}
+
+    def _practice_written(self) -> None:
         try:
             self.views.write_practice()
         except Exception as e:  # noqa: BLE001 - the order stands; the page catches up on the next pass
             log.warning("practice view not written (%s)", type(e).__name__)
-        return {"ok": True, "side": side, "symbol": symbol, "qty": order.get("qty"), "price": order.get("filled_avg_price"),
-                "charges": order.get("fees"), "status": order.get("status")}
 
     # -- one question to Claude -------------------------------------------------------------------------------------
     def ask(self, args: dict[str, Any]) -> dict[str, Any]:

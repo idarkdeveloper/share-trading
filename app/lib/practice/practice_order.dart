@@ -25,7 +25,11 @@ class PracticeOrderCard extends StatefulWidget {
 class _PracticeOrderCardState extends State<PracticeOrderCard> {
   late final _symbol = TextEditingController(text: widget.symbol);
   final _qty = TextEditingController();
+  final _limit = TextEditingController();
+  final _stopValue = TextEditingController();
   var _side = 'buy';
+  var _price = 'market'; // or 'custom': buy only at this price or lower
+  var _stop = 'auto'; // auto (the server's trailing stop), percent, fixed, none
   String? _problem;
 
   // kept by the services: the order may be filled while another page is open
@@ -36,6 +40,8 @@ class _PracticeOrderCardState extends State<PracticeOrderCard> {
   void dispose() {
     _symbol.dispose();
     _qty.dispose();
+    _limit.dispose();
+    _stopValue.dispose();
     super.dispose();
   }
 
@@ -47,17 +53,36 @@ class _PracticeOrderCardState extends State<PracticeOrderCard> {
   Future<void> _send() async {
     final code = _symbol.text.trim().toUpperCase();
     final qty = int.tryParse(_qty.text) ?? 0;
-    if (code.isEmpty || qty < 1) {
+    final buy = _side == 'buy';
+    final limit = double.tryParse(_limit.text),
+        stop = double.tryParse(_stopValue.text);
+    final wrong = code.isEmpty
+        ? 'Type the NSE code of the share.'
+        : qty < 1
+        ? 'Type how many shares, 1 or more.'
+        : buy && _price == 'custom' && (limit == null || limit <= 0)
+        ? 'Type the price you want to buy at.'
+        : buy && _stop == 'percent' && (stop == null || stop < 0.5 || stop > 50)
+        ? 'Type a stop between 0.5 and 50 percent.'
+        : buy && _stop == 'fixed' && (stop == null || stop <= 0)
+        ? 'Type the stop price.'
+        : null;
+    if (wrong != null) {
       _job(context).forget();
-      setState(
-        () => _problem = code.isEmpty
-            ? 'Type the NSE code of the share.'
-            : 'Type how many shares, 1 or more.',
-      );
+      setState(() => _problem = wrong);
       return;
     }
     setState(() => _problem = null);
-    await _order({'side': _side, 'symbol': code, 'qty': qty, 'anyway': false});
+    await _order({
+      'side': _side,
+      'symbol': code,
+      'qty': qty,
+      'anyway': false,
+      // only what differs from a plain market buy: a server from before these fields still takes that one
+      if (buy && _price == 'custom') 'limit': limit,
+      if (buy && _stop != 'auto') 'stop_type': _stop,
+      if (buy && (_stop == 'percent' || _stop == 'fixed')) 'stop_value': stop,
+    });
   }
 
   Future<void> _order(Map<String, Object?> body) async {
@@ -101,6 +126,15 @@ class _PracticeOrderCardState extends State<PracticeOrderCard> {
       );
     }
     final n = (numAt(body, 'qty') ?? sent['qty'] as int).toInt();
+    if (body['pending'] == true) {
+      return (
+        problem: null,
+        warning: null,
+        done:
+            'Waiting to buy $n ${sent['symbol']} at ${formatInr(numAt(body, 'limit'))} or lower with practice money. '
+            'Nothing is bought until the price gets there. You can cancel it on the Practice page.',
+      );
+    }
     final price = numAt(body, 'price'), charges = numAt(body, 'charges');
     return (
       problem: null,
@@ -120,6 +154,80 @@ class _PracticeOrderCardState extends State<PracticeOrderCard> {
       builder: (context, _) => _card(job),
     );
   }
+
+  static final _decimal = [
+    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+    LengthLimitingTextInputFormatter(10),
+  ];
+
+  /// The buying price (the market's, or one of your own to wait for) and the stop-loss the position starts with.
+  List<Widget> _buyChoices(bool sending) => [
+    const Hint('Buying price'),
+    const SizedBox(height: 6),
+    PickRow<String>(
+      options: const {'market': 'Market', 'custom': 'Custom'},
+      value: _price,
+      onPick: sending
+          ? null
+          : (v) {
+              _changed();
+              setState(() => _price = v);
+            },
+    ),
+    const SizedBox(height: 8),
+    if (_price == 'custom') ...[
+      FormBox(
+        label: 'Price in rupees',
+        controller: _limit,
+        onChanged: (_) => _changed(),
+        keyboard: const TextInputType.numberWithOptions(decimal: true),
+        formatters: _decimal,
+      ),
+      const SizedBox(height: 4),
+      const Hint(
+        'Buys only at this price or lower. Above it, the order waits until you cancel it.',
+      ),
+    ] else
+      const Hint('Buys now, at the latest price the server has.'),
+    const SizedBox(height: 12),
+    const Hint('Stop-loss'),
+    const SizedBox(height: 6),
+    PickRow<String>(
+      options: const {
+        'auto': 'Trailing',
+        'percent': 'Percent',
+        'fixed': 'Price',
+        'none': 'None',
+      },
+      value: _stop,
+      onPick: sending
+          ? null
+          : (v) {
+              _changed();
+              setState(() => _stop = v);
+            },
+    ),
+    const SizedBox(height: 8),
+    if (_stop == 'percent' || _stop == 'fixed') ...[
+      FormBox(
+        label: _stop == 'percent'
+            ? 'Percent below your buy price'
+            : 'Stop price in rupees',
+        controller: _stopValue,
+        onChanged: (_) => _changed(),
+        keyboard: const TextInputType.numberWithOptions(decimal: true),
+        formatters: _decimal,
+      ),
+      const SizedBox(height: 4),
+    ],
+    Hint(switch (_stop) {
+      'percent' => 'Sells in practice when the price falls this far below your average buy price.',
+      'fixed' => 'Sells in practice when the price falls to this.',
+      'none' => 'No stop-loss: nothing sells this for you.',
+      _ => 'A stop that follows the price up. A share you already hold keeps the stop it has.',
+    }),
+    const SizedBox(height: 12),
+  ];
 
   Widget _card(ActionJob job) {
     final sending = job.waiting;
@@ -169,6 +277,7 @@ class _PracticeOrderCardState extends State<PracticeOrderCard> {
             ],
           ),
           const SizedBox(height: 12),
+          if (_side == 'buy') ..._buyChoices(sending),
           FilledButton(
             onPressed: sending ? null : _send,
             child: Text(

@@ -44,6 +44,9 @@ _METHODS = {"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"}
 _OFFER = re.compile(r"[0-9a-f]{12}")   # an offer's id (secrets.token_hex(6)); its 4-letter code is only shown, never sent
 _SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9&._-]{0,19}")
 _LENGTH = re.compile(r"[0-9]{1,18}")
+_WAITING = re.compile(r"[0-9a-f]{10}")   # a waiting practice order's id (practice_limits)
+_STOPS = ("trailing", "fixed", "percent", "none")   # risk.STOP_TYPES
+_BUY_EXTRAS = {"stop_type", "stop_value", "limit"}   # optional, practice buys only: a stop-loss, and a price to wait for
 _FIELDS = {"stop": {"cancel_gtt"}, "review": {"offer"}, "approve": {"offer", "code", "at", "sig"}, "reject": {"offer"},
            "pair": {"pubkey"}, "lookup": {"symbol"}, "practice": {"side", "symbol", "qty", "anyway"},
            "ask": {"question", "symbol"}}
@@ -92,10 +95,21 @@ def _tool_args(kind: str, body: Any) -> dict[str, Any] | None:
     if not isinstance(body, dict):
         return None
     if kind == "practice":
-        sym, qty = _share(body.get("symbol")), body.get("qty")
-        ok = (set(body) == _FIELDS[kind] and body["side"] in ("buy", "sell") and sym and isinstance(qty, int)
-              and _number(qty, 1, MAX_QTY) and isinstance(body["anyway"], bool))
-        return {"side": body["side"], "symbol": sym, "qty": qty, "anyway": body["anyway"]} if ok else None
+        if set(body) == {"cancel"}:   # take back a practice order that is still waiting for its price
+            wid = body["cancel"]
+            return {"cancel": wid} if isinstance(wid, str) and _WAITING.fullmatch(wid) else None
+        if not _FIELDS[kind] <= set(body) <= _FIELDS[kind] | _BUY_EXTRAS:
+            return None
+        sym, qty, stop = _share(body["symbol"]), body["qty"], body.get("stop_type")
+        ok = (body["side"] in ("buy", "sell") and sym and isinstance(qty, int)
+              and _number(qty, 1, MAX_QTY) and isinstance(body["anyway"], bool)
+              and (body["side"] == "buy" or set(body) == _FIELDS[kind])
+              and ("stop_type" not in body or (isinstance(stop, str) and stop in _STOPS))
+              and ("stop_value" in body) == (stop in ("fixed", "percent"))   # a value with these two, and only with them
+              and ("stop_value" not in body or _number(body["stop_value"], 0.01, MAX_RUPEES))
+              and ("limit" not in body or _number(body["limit"], 0.01, MAX_RUPEES)))
+        return ({"side": body["side"], "symbol": sym, "qty": qty, "anyway": body["anyway"],
+                 **{k: body[k] for k in sorted(_BUY_EXTRAS) if k in body}} if ok else None)
     if kind == "ask":
         q, sym = body.get("question"), body.get("symbol")
         if not isinstance(q, str):

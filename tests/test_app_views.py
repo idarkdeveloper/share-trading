@@ -85,6 +85,11 @@ class FakePrices:
         return [{"date": f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}", "open": 10.0 + i, "high": 11.0 + i, "low": 9.0 + i,
                  "close": 10.5 + i, "volume": 100 + i} for i in range(300)]
 
+    def history_intraday(self, symbol, interval="15m", range_="5d", ttl=300.0):
+        assert (interval, range_) == ("5m", "1d")
+        return [{"ts": f"2026-12-{day}T09:{15 + 5 * i:02d}:00+05:30", "date": f"2026-12-{day}", "open": 50.0 + i,
+                 "high": 51.0 + i, "low": 49.0 + i, "close": 50.5 + i, "volume": 7} for day in (10, 11) for i in range(3)]
+
 
 def _deal(ticker="SAMPLEA", investor="Alpha Person", source="bulk", n=1):
     return DisclosedTrade(source=source, investor=investor, ticker=ticker, transaction="Purchase",
@@ -517,6 +522,16 @@ def test_practice_is_read_from_the_practice_file_without_a_broker(settings, view
     assert pos == {"symbol": "SAMPLEA", "qty": 100, "avg_price": 200.0, "price": 250.0, "value": 25_000.0,
                    "pl": 5_000.0, "pl_pct": 0.25, "stop": {"type": "percent", "value": 10}}
     assert doc["orders"][0]["symbol"] == "SAMPLEA" and "token" not in doc["orders"][0]
+    assert doc["waiting"] == []
+    (settings.state_dir / "practice_limits.json").write_text(json.dumps([
+        {"id": "0123456789", "symbol": "SAMPLEB", "side": "buy", "limit": 90.0, "qty": 2.0, "notional": None,
+         "validity": "gtc", "stop": {"type": "fixed", "value": 80.0, "nested": ["no"]}, "status": "open",
+         "placed_at": AS_OF, "day": AS_OF[:10], "secret": {"no": 1}},
+        {"id": "aaaaaaaaaa", "symbol": "SAMPLEC", "side": "buy", "limit": 5.0, "qty": 1.0, "notional": None,
+         "validity": "gtc", "stop": None, "status": "cancelled", "placed_at": AS_OF, "day": AS_OF[:10]}]), encoding="utf-8")
+    assert views.write_practice()["waiting"] == [
+        {"id": "0123456789", "symbol": "SAMPLEB", "side": "buy", "qty": 2.0, "limit": 90.0, "placed_at": AS_OF,
+         "validity": "gtc", "stop": {"type": "fixed", "value": 80.0}}]
     assert doc["accounts"]["accounts"][0]["key"] == "forward"
     assert "practice_broker" not in fake.called and "broker" not in fake.called
 
@@ -565,6 +580,13 @@ def test_stock_file_contents(settings, views, fake):
     assert doc["price"] == 123.5 and doc["prev_close"] == 120.0
     assert len(doc["candles"]["1w"]) == 5 and len(doc["candles"]["1m"]) == 22 and len(doc["candles"]["1y"]) == 252
     assert set(doc["candles"]["1w"][0]) == {"d", "o", "h", "l", "c", "v"}
+    assert doc["candles"]["1d"] == [   # only the last session, by the minute
+        {"d": f"2026-12-11T09:{15 + 5 * i:02d}", "o": 50.0 + i, "h": 51.0 + i, "l": 49.0 + i, "c": 50.5 + i, "v": 7}
+        for i in range(3)]
+    months = doc["candles"]["max"]   # 300 days in months of 28: eleven bars, each a month's first open and last close
+    assert len(months) == 11 and months[0] == {"d": "2026-01-28", "o": 10.0, "h": 38.0, "l": 9.0, "c": 37.5,
+                                               "v": sum(range(100, 128))}
+    assert months[-1]["d"] == "2026-11-20" and months[-1]["c"] == 309.5
     assert doc["holding"] == {"qty": 7, "avg_price": 100.0, "source": "saved", "saved_at": AS_OF}
     assert doc["claude"] == {"action": "buy", "summary": "Alpha is cheap", "confidence": "high",
                              "at": "2026-12-12T05:00:00+00:00"}

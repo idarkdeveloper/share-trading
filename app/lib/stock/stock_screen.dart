@@ -27,11 +27,19 @@ import 'stock_technicals.dart';
 
 const _ranges = ['1D', '1W', '1M', '1Y', 'Max'];
 const _candleKey = {
+  '1D': '1d',
   '1W': '1w',
   '1M': '1m',
   '1Y': '1y',
-}; // 1D and Max are not in the file: shown, disabled
-const _rangeName = {'1W': '1 week', '1M': '1 month', '1Y': '1 year'};
+  'Max': 'max',
+}; // a range an older server does not send is shown, disabled
+const _rangeName = {
+  '1D': 'Last session',
+  '1W': '1 week',
+  '1M': '1 month',
+  '1Y': '1 year',
+  'Max': 'All years',
+};
 
 /// One share, in five tabs. The name, price, change, watch star and Stop stay in view above them. Overview: the chart
 /// with your average cost marked, your position and a what-if calculator. Technicals: indicators worked out from the
@@ -404,10 +412,13 @@ class _StockScreenState extends State<StockScreen>
         .toList();
     final range =
         _range ??
-        _ranges.firstWhere(
-          (r) => _closes(d, r).length >= 2,
-          orElse: () => '1M',
-        );
+        const [
+          '1W',
+          '1M',
+          '1Y',
+          'Max',
+          '1D',
+        ].firstWhere((r) => _closes(d, r).length >= 2, orElse: () => '1M');
     return [
       if (s.loading) const LinearProgressIndicator(minHeight: 2),
       _priceLine(sv, s),

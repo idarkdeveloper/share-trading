@@ -48,9 +48,18 @@ class ChartBar {
   final String time;
   final double open, high, low, close;
   final double? volume;
+
+  /// A bar within a day ("2026-12-24T09:15", India time), not a whole day.
+  bool get minute => time.length > 10;
+
+  /// What the chart library takes: the day as text, or for a minute bar its clock time read as UTC, in seconds (the
+  /// library draws UTC, so the axis then shows India's clock).
+  Object get at => minute
+      ? DateTime.parse('$time:00Z').millisecondsSinceEpoch ~/ 1000
+      : time;
 }
 
-final _isoDay = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+final _isoDay = RegExp(r'^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$');
 
 /// The rows the chart can draw: a real date, and finite open, high, low and close. Oldest first, one per day (the chart
 /// refuses repeated or out-of-order days). A missing volume stays missing.
@@ -98,19 +107,19 @@ String buildChartHtml({
     for (final b in bars)
       candles
           ? {
-              'time': b.time,
+              'time': b.at,
               'open': b.open,
               'high': b.high,
               'low': b.low,
               'close': b.close,
             }
-          : {'time': b.time, 'value': b.close},
+          : {'time': b.at, 'value': b.close},
   ]);
   final volume = jsonEncode([
     for (final b in bars)
       if (b.volume != null)
         {
-          'time': b.time,
+          'time': b.at,
           'value': b.volume,
           'color': b.close >= b.open
               ? 'rgba(79,224,176,0.40)'
@@ -132,7 +141,7 @@ const chart = LightweightCharts.createChart(document.getElementById('c'), {
   layout: { background: { type: 'solid', color: 'transparent' }, textColor: '$_muted', fontSize: 11 },
   grid: { vertLines: { color: 'rgba(29,60,92,0.7)' }, horzLines: { color: 'rgba(29,60,92,0.7)' } },
   rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.28 } },
-  timeScale: { borderVisible: false, fixLeftEdge: true, fixRightEdge: true },
+  timeScale: { borderVisible: false, fixLeftEdge: true, fixRightEdge: true, timeVisible: ${bars.isNotEmpty && bars.last.minute}, secondsVisible: false },
   crosshair: { mode: 1 },
   trackingMode: { exitMode: 0 },
   handleScroll: { vertTouchDrag: false },
@@ -143,14 +152,14 @@ series.setData($price);
 const vol = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol', lastValueVisible: false, priceLineVisible: false });
 chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
 vol.setData($volume);
-${average == null || !average.isFinite || average <= 0 ? '' : "series.createPriceLine({ price: $average, color: '$_amber', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'You' });"}
+${average == null || !average.isFinite || average <= 0 ? '' : "series.createPriceLine({ price: $average, color: '$_amber', lineWidth: 1, lineStyle: 2, axisLabelVisible: true });"}
 ${stop == null || !stop.isFinite || stop <= 0 ? '' : "series.createPriceLine({ price: $stop, color: '$_down', lineWidth: 1, lineStyle: 1, axisLabelVisible: true, title: 'Stop' });"}
 const days = ${jsonEncode([
-    for (final b in bars) [b.time, b.open, b.high, b.low, b.close],
+    for (final b in bars) [b.at, b.open, b.high, b.low, b.close, b.time.replaceFirst('T', ' ')],
   ])};
-const say = (d) => { document.getElementById('l').textContent = d[0] + '   O ' + d[1].toFixed(2) + '   H ' + d[2].toFixed(2) + '   L ' + d[3].toFixed(2) + '   C ' + d[4].toFixed(2); };
+const say = (d) => { document.getElementById('l').textContent = d[5] + '   O ' + d[1].toFixed(2) + '   H ' + d[2].toFixed(2) + '   L ' + d[3].toFixed(2) + '   C ' + d[4].toFixed(2); };
 const byDay = new Map(days.map((d) => [d[0], d]));
-const key = (t) => typeof t === 'string' ? t : [t.year, String(t.month).padStart(2, '0'), String(t.day).padStart(2, '0')].join('-');
+const key = (t) => typeof t !== 'object' ? t : [t.year, String(t.month).padStart(2, '0'), String(t.day).padStart(2, '0')].join('-');
 if (days.length) say(days[days.length - 1]);
 chart.subscribeCrosshairMove((p) => { const d = p.time && byDay.get(key(p.time)); if (days.length) say(d || days[days.length - 1]); });
 chart.timeScale().fitContent();
