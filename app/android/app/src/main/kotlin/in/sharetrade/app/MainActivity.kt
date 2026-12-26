@@ -69,6 +69,12 @@ class MainActivity : FlutterFragmentActivity() {
                             },
                         ))
                     }
+                    "rate" -> result.success(speechRate().toDouble())
+                    "setRate" -> {
+                        val rate = ((call.arguments as Number).toFloat()).coerceIn(0.5f, 1.5f)
+                        voicePrefs().edit().putFloat("rate", rate).apply()
+                        result.success(null)
+                    }
                     "setVoice" -> {
                         val id = call.arguments as String?
                         voicePrefs().edit().apply { if (id == null) remove("id") else putString("id", id) }.apply()
@@ -106,6 +112,9 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun voicePrefs() = getSharedPreferences("voice", Context.MODE_PRIVATE)
 
+    // how fast answers are read: 1.0 is the engine's own speed, which is quick for figures; a little slower by default
+    private fun speechRate() = voicePrefs().getFloat("rate", 0.85f)
+
     // the English voices already on the phone (none that needs the network or a download)
     private fun englishVoices(t: TextToSpeech) = try {
         (t.voices ?: emptySet()).filter {
@@ -126,6 +135,7 @@ class MainActivity : FlutterFragmentActivity() {
             ?: voices.firstOrNull()
             ?: return false
         t.voice = pick
+        t.setSpeechRate(speechRate())
         return t.voice?.isNetworkConnectionRequired == false
     }
 

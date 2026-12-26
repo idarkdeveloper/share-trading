@@ -24,7 +24,82 @@ const _pages = <String, (int, int)>{
   'deals': (tabIntelligence, 4),
 };
 
+/// The app's own pages by the names people say: (tab, section, the name it answers with). "Open analytics" or
+/// "show my watchlist" is done on the phone at once, with nothing sent to the server.
+const _own = <String, (int, int, String)>{
+  'home': (tabHome, 0, 'Home'),
+  'markets': (tabMarkets, 0, 'Markets'),
+  'market': (tabMarkets, 0, 'Markets'),
+  'market analysis': (tabMarkets, 0, 'Markets'),
+  'screener': (tabMarkets, 0, 'the Screener'),
+  'sectors': (tabMarkets, 0, 'the Screener'),
+  'watchlist': (tabMarkets, 1, 'your watchlist'),
+  'watch list': (tabMarkets, 1, 'your watchlist'),
+  'news': (tabMarkets, 2, 'the news on your holdings'),
+  'holdings news': (tabMarkets, 2, 'the news on your holdings'),
+  'portfolio': (tabPortfolio, 0, 'your portfolio'),
+  'holdings': (tabPortfolio, 0, 'your holdings'),
+  'shares': (tabPortfolio, 0, 'your holdings'),
+  'analytics': (tabPortfolio, 1, 'Analytics'),
+  'analysis': (tabPortfolio, 1, 'Analytics'),
+  'portfolio analysis': (tabPortfolio, 1, 'Analytics'),
+  'portfolio analytics': (tabPortfolio, 1, 'Analytics'),
+  'allocation': (tabPortfolio, 1, 'Analytics'),
+  'ai insights': (tabPortfolio, 2, 'AI Insights'),
+  'insights': (tabPortfolio, 2, 'AI Insights'),
+  'intelligence': (tabIntelligence, 0, 'Intelligence'),
+  'claude': (tabIntelligence, 0, 'Claude\'s recommendations'),
+  'recommendations': (tabIntelligence, 0, 'Claude\'s recommendations'),
+  'outlook': (tabIntelligence, 1, 'the Outlook'),
+  'forecast': (tabIntelligence, 1, 'the Outlook'),
+  'ask': (tabIntelligence, 2, 'Ask Claude'),
+  'ask claude': (tabIntelligence, 2, 'Ask Claude'),
+  'research': (tabIntelligence, 3, 'Research'),
+  'tools': (tabIntelligence, 3, 'Research'),
+  'smart money': (tabIntelligence, 4, 'Smart money'),
+  'deals': (tabIntelligence, 4, 'Smart money'),
+  'track record': (tabIntelligence, 5, 'the track record'),
+  'activity': (tabActivity, 0, 'Activity'),
+  'orders': (tabActivity, 0, 'your orders'),
+  'practice': (tabActivity, 1, 'the practice account'),
+  'practice account': (tabActivity, 1, 'the practice account'),
+  'paper accounts': (tabActivity, 2, 'the paper accounts'),
+  'paper account': (tabActivity, 2, 'the paper accounts'),
+  'replays': (tabActivity, 3, 'Replays'),
+  'replay': (tabActivity, 3, 'Replays'),
+};
+final _verb = RegExp(
+  r'^(please )?(open|show|go to|goto|take me to|view|display|see)( me)?( up)? ',
+);
+final _filler = RegExp(r'\b(my|the|a|page|tab|screen|section|please)\b');
+
+/// The page a sentence asks to open, when it is only that: "open my portfolio page". A sentence with anything else in
+/// it ("show Infosys", "open the news about Tata Steel") is not a page command and goes to the server.
+(int, int, String)? ownPage(String sentence) {
+  final t = sentence
+      .toLowerCase()
+      .replaceAll(RegExp(r"[^a-z ]"), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  final m = _verb.firstMatch('$t ');
+  if (m == null) return null;
+  final rest = t
+      .substring(m.end > t.length ? t.length : m.end)
+      .replaceAll(_filler, ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  return _own[rest];
+}
+
 enum _Now { idle, listening, thinking, claude, speaking }
+
+/// The reading speeds offered (1.0 is the phone's own).
+const _speeds = [
+  (0.7, 'Slower'),
+  (0.85, 'Slow'),
+  (1.0, 'Normal'),
+  (1.2, 'Fast'),
+];
 
 const _label = {
   _Now.listening: 'LISTENING',
@@ -69,6 +144,7 @@ class _AssistantMicState extends State<AssistantMic>
   String? _forClaude;
   int _turn = 0;
   ({String? chosen, List<VoiceOption> voices})? _voices;
+  double _rate = defaultSpeechRate;
 
   @override
   void initState() {
@@ -154,6 +230,22 @@ class _AssistantMicState extends State<AssistantMic>
     FocusScope.of(context).unfocus();
     // found before the wait: the page may have changed by the time the answer comes
     final go = ShellNavScope.maybeOf(context)?.select;
+    final own = ownPage(q);
+    if (own != null && go != null) {
+      // one of this app's own pages: opened at once, nothing sent, and the panel gets out of the page's way
+      await _ears.stop();
+      await _voice.stop();
+      if (!mounted || turn != _turn) return;
+      setState(() {
+        _heard = q;
+        _answer = 'Opening ${own.$3}.';
+        _forClaude = null;
+        _picking = _open = false;
+        _text.clear();
+      });
+      go(own.$1, own.$2);
+      return _read('Opening ${own.$3}.', turn);
+    }
     final actions = ServicesScope.of(context).actions;
     await _ears.stop(); // typed while it was listening: the microphone goes off
     await _voice.stop();
@@ -193,6 +285,7 @@ class _AssistantMicState extends State<AssistantMic>
       widget.onOpenStock(symbol);
     } else if (page != null && go != null) {
       go(page.$1, page.$2);
+      setState(() => _open = false); // the page it opened is not left covered
     }
     await _read(said, turn);
   }
@@ -232,7 +325,13 @@ class _AssistantMicState extends State<AssistantMic>
     setState(() => _picking = !_picking);
     if (_picking && _voices == null) {
       final got = await _voice.voices();
-      if (mounted) setState(() => _voices = got);
+      final rate = await _voice.rate();
+      if (mounted) {
+        setState(() {
+          _voices = got;
+          _rate = rate;
+        });
+      }
     }
   }
 
@@ -560,6 +659,32 @@ class _AssistantMicState extends State<AssistantMic>
                       () => _voices = (chosen: chosen, voices: v.voices),
                     );
                   }
+                },
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Speed',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: Tokens.muted),
+              ),
+              DropdownButton<double>(
+                isExpanded: true,
+                // the saved speed, or the nearest one offered
+                value: _speeds
+                    .map((e) => e.$1)
+                    .reduce(
+                      (a, b) => (a - _rate).abs() <= (b - _rate).abs() ? a : b,
+                    ),
+                dropdownColor: Tokens.glass,
+                style: const TextStyle(fontSize: 15, color: Tokens.text),
+                items: [
+                  for (final e in _speeds)
+                    DropdownMenuItem(value: e.$1, child: Text(e.$2)),
+                ],
+                onChanged: (v) async {
+                  if (v == null) return;
+                  await _voice.setRate(v);
+                  if (mounted) setState(() => _rate = v);
                 },
               ),
               const SizedBox(height: 6),

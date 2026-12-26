@@ -338,6 +338,12 @@ class _SummaryCard extends StatelessWidget {
       percent: true,
     );
     final left = unpricedWords(holdings);
+    // on a day with no trading the change is the last traded day's: it is headed with that day, not "Today"
+    final sv = ServicesScope.maybeOf(context), from = sv?.portfolio.state;
+    final dayLabel =
+        sv == null || from?.asOf == null || sameIstDay(from!.asOf!, sv.now())
+        ? 'Today'
+        : (dayWords(strAt(from.data, 'as_of'), sv.now()) ?? 'Last day');
     Tone calm(Tone t) => t == Tone.none ? Tone.flat : t;
     String money(num? v) => hide ? hiddenAmount : formatInr(v);
     // with amounts hidden the percentage stands in, so the card still says whether it is up or down
@@ -450,7 +456,7 @@ class _SummaryCard extends StatelessWidget {
                             ),
                             divider,
                             stat(
-                              'Today',
+                              dayLabel,
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [

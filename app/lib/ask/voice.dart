@@ -16,7 +16,14 @@ abstract class Speaker {
   Future<({String? chosen, List<VoiceOption> voices})> voices() async =>
       (chosen: null, voices: const <VoiceOption>[]);
   Future<void> choose(String? id) async {}
+
+  /// How fast answers are read: 1.0 is the phone's own speed.
+  Future<double> rate() async => defaultSpeechRate;
+  Future<void> setRate(double rate) async {}
 }
+
+/// A little slower than the phone's own speed, which is quick for figures.
+const defaultSpeechRate = 0.85;
 
 class PhoneSpeaker extends Speaker {
   PhoneSpeaker() {
@@ -65,4 +72,11 @@ class PhoneSpeaker extends Speaker {
 
   @override
   Future<void> choose(String? id) => _call<void>('setVoice', id);
+
+  @override
+  Future<double> rate() async =>
+      await _call<double>('rate') ?? defaultSpeechRate;
+
+  @override
+  Future<void> setRate(double rate) => _call<void>('setRate', rate);
 }

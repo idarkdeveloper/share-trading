@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import re
 import threading
 import time
 from collections import deque
@@ -165,8 +166,18 @@ class Tools:
         if intent == "portfolio_summary":
             # The dashboard answers from the holdings its own Live page has loaded, and this process has no such page.
             # The phone's own feed has the same figures the phone shows: the answer is made again from those.
-            from .ask import compose_portfolio
-            say = str(compose_portfolio(str(args.get("topic") or "summary"), self._feed_figures()).get("say") or say)
+            from .ask import _pct_speech, compose_portfolio, inr_speech
+            figures = self._feed_figures()
+            say = str(compose_portfolio(str(args.get("topic") or "summary"), figures).get("say") or say)
+            last = figures.get("last")
+            if last and "I do not have today's change yet" in say:
+                # no trading today (or not yet): the last trading day's change is what there is, said with its date
+                a, f = last["abs"], last.get("pct")
+                moved = "was flat" if round(a) == 0 else (
+                    f"was {'up' if a > 0 else 'down'} {inr_speech(a)}" + (f", {_pct_speech(f)}" if f is not None else ""))
+                say = re.sub(r"I do not have today's change yet[^.]*\.",
+                             f"There is no change for today yet. On {last['date']}, the last day traded, your portfolio {moved}.",
+                             say, count=1)
             tab = "portfolio" if args.get("open") else None
         if intent == "news_today":
             try:
@@ -201,6 +212,8 @@ class Tools:
                 "today": {"abs": day, "pct": feed.get("day_change_pct")} if fresh and isinstance(day, (int, float)) else None,
                 "movers": [{"symbol": h.get("symbol"), "pct": h.get("day_change_pct"), "abs": h.get("day_change")} for h in rows
                            if fresh and isinstance(h.get("day_change_pct"), (int, float))],
+                "last": {"abs": day, "pct": feed.get("day_change_pct"), "date": f"{at.day} {at:%B}"}
+                if at is not None and not fresh and isinstance(day, (int, float)) else None,
                 "unpriced": list(feed.get("unpriced") or []), "as_of": f"{at:%H:%M} IST" if at else "",
                 "as_of_date": f"{at.day} {at:%b}" if at else "", "delayed": False}
 
