@@ -1142,7 +1142,7 @@ class Bridge:
 # running each request kind and a full views pass on a fresh interpreter (tests/test_app_bridge.py checks it stays so).
 # That run has no network, so what only a successful read imports (bulletin, claude_tools, fundamentals, index_history,
 # price_archive, quote) was found by reading the code.
-_PRELOAD = ("report_analysis",
+_PRELOAD = ("report_analysis", "monthly_report",
             "ask", "backtest", "bands", "bse", "bse_announcements", "bulletin", "claude_tools", "collar", "day_brake",
             "equity_history", "factor_backtest", "filing_time", "forward", "forward_schedule", "forward_telemetry", "fundamentals", "groww",
             "groww_logins", "groww_reports", "health", "history_cache", "index_history", "indian_filters", "instruments", "integration",

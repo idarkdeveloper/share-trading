@@ -24,7 +24,7 @@ import threading
 import time
 import webbrowser
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
@@ -1785,20 +1785,23 @@ class App:
 
     REPORTS_TTL_SECONDS = 900.0
 
-    def groww_reports(self) -> dict[str, Any]:
+    def groww_reports(self, today: date | None = None) -> dict[str, Any]:
         """GET /api/groww-reports: what the imported Groww reports say (groww_reports.py, report_analysis.py): dividends by
         quarter, realised profit and charges, and the XIRR against index funds. The XIRR reads the funds' prices (cached by the
-        price service) and is itself kept 15 minutes; a fund whose prices do not reach back to the first buy is left out."""
+        price service) and is itself kept 15 minutes; a fund whose prices do not reach back to the first buy is left out.
+        ``monthly`` is the same comparison in rupees after charges (monthly_report.py)."""
         from . import groww_reports as gr
+        from . import monthly_report as mr
         from . import report_analysis as ra
         root = self._parent or self
         data = gr.load(root.settings.state_dir)
-        stamp = (data.get("dividends", {}).get("imported_at"), data.get("pnl", {}).get("imported_at"))
+        today = today or mr.today_ist()
+        stamp = (data.get("dividends", {}).get("imported_at"), data.get("pnl", {}).get("imported_at"), today)
         hit = root._reports_cache
         if hit is not None and hit[0] == stamp and time.time() - hit[1] < self.REPORTS_TTL_SECONDS:
             return hit[2]
         out: dict[str, Any] = {"dividends": ra.dividends_summary(data["dividends"]) if "dividends" in data else None,
-                               "pnl": ra.pnl_summary(data["pnl"]) if "pnl" in data else None, "returns": None, "skipped": []}
+                               "pnl": ra.pnl_summary(data["pnl"]) if "pnl" in data else None, "returns": None, "skipped": [], "monthly": None}
         if "pnl" in data:
             series: dict[str, dict[str, float]] = {}
             for sym, _label in ra.BENCHMARKS:
@@ -1809,6 +1812,7 @@ class App:
             out["returns"] = ra.returns_summary(data["pnl"], data.get("dividends"), series)
             got = {b["symbol"] for b in (out["returns"].get("benchmarks") or [])}
             out["skipped"] = [label for sym, label in ra.BENCHMARKS if sym not in got]
+            out["monthly"] = mr.build(data, series.get(mr.FUND) or {}, mr.load_months(root.settings.state_dir), today)
         root._reports_cache = (stamp, time.time(), out)
         return out
 
@@ -3450,7 +3454,10 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             elif path == "/api/trade-worst":
                 self._json(app.trade_worst())
             elif path == "/api/groww-reports":
-                self._json(app.groww_reports())
+                got = app.groww_reports()
+                from .monthly_report import record   # a complete month is kept here, by the dashboard only (the phone bridge just reads)
+                record((app._parent or app).settings.state_dir, got["monthly"])
+                self._json(got)
             elif path == "/api/portfolio-news":
                 from .ask import RateLimited
                 try:
