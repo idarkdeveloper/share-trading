@@ -1980,6 +1980,20 @@ def cmd_groww_report(args: argparse.Namespace) -> int:
     return status
 
 
+def cmd_monthly_report(args: argparse.Namespace) -> int:
+    """Your real shares against the same money in the Nifty 50 fund, in rupees after charges. Prints only: sends nothing."""
+    from . import groww_reports as gr
+    from . import monthly_report as mr
+    from .runner import free_prices
+    settings = _settings(args)
+    data = gr.load(settings.state_dir)
+    series = mr.fund_series(free_prices(settings)) if data.get("pnl") else {}
+    report = mr.build(data, series, mr.load_months(settings.state_dir), mr.today_ist())
+    mr.record(settings.state_dir, report)
+    print(mr.as_text(report))
+    return 0
+
+
 def cmd_paper_refs(args: argparse.Namespace) -> int:
     """Store the Nifty 50 fund's closes for the Paper accounts tab now (the watch service does it after each close)."""
     from .paper_refs import update
@@ -2944,6 +2958,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("groww-report", help="import Groww's Dividend Report (PDF) and Stocks P&L report (xlsx) for the Portfolio analysis card")
     sp.add_argument("files", nargs="+", help="the downloaded report files")
     sp.set_defaults(func=cmd_groww_report)
+    sub.add_parser("monthly-report", help="your real shares against the same money in the Nifty 50 fund, from the imported Groww reports").set_defaults(func=cmd_monthly_report)
     sub.add_parser("paper-refs", help="store the Nifty 50 fund's closes for the Paper accounts tab's reference lines").set_defaults(func=cmd_paper_refs)
     sp = sub.add_parser("brake-paper", help="the drawdown brake's (100-day average) paper account (practice money only)")
     sp.add_argument("--run", action="store_true", help="do today's after-close run now (brake check, monthly rebalance, mark)")

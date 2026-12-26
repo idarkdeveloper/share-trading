@@ -188,6 +188,15 @@ It then shows:
 - **Realised profit and charges:** realised profit split by how long each lot was held (over a year, under a year, same day),
   the charges paid and the largest of them, and what you still hold. The split is information, not tax advice.
 
+**In rupees, after charges** (under *Returns*, and `python -m trading_agent monthly-report`, which prints it and sends nothing): what
+your shares made after charges, what the same money would have made in the Nifty 50 fund, and how far ahead or behind you are. Each
+purchase is set beside the same rupees in NIFTYBEES from the day you bought to the day you sold (or the report's last price), so the
+shares that **helped** and **hurt** are measured against the fund: a share up 5% while the fund rose 12% hurt. Your charges are the
+report's own; the fund side pays an estimate of its own. A share above 10% of your shares is named. When something is missing (older sales,
+a gap between reports, a fund price, or the last finished month) it says what, and gives no total. A report that ends on a month's
+last day is kept in `state/monthly_report.json`, and the next month's shows the change since. **Once a month:** download the Stocks P&L
+report for the finished month (from the day after your last one, or from your first trade) and import it. Information only, before tax.
+
 The reports cover the period you chose when downloading them; the card shows that period. Import them again after a new
 download to refresh. (`/api/groww-reports`, `POST /api/groww-report`.)
 

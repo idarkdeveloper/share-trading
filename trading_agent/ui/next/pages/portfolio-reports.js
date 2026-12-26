@@ -36,10 +36,23 @@
 
   function big(t) { return '<div class="pf-big" data-tone="' + tone(t.tone) + '">' + esc(t.text) + "</div>"; }
   function pairs(list) { return '<ul class="pf-pairs">' + list.map(function (x) { return "<li><span>" + x[0] + "</span><span>" + x[1] + "</span></li>"; }).join("") + "</ul>"; }
+  function monthlyBody(m) {
+    if (!m) return "";
+    var head = '<h3 class="pf-sub">In rupees, after charges</h3>', note = function (t) { return '<p class="ov-note">' + esc(t) + "</p>"; };
+    if (m.state !== "ready") return head + "<p class=\"ov-line\">No total yet.</p>" + m.why.map(note).join("") + (m.last ? note(m.last) : "");
+    var fig = function (t) { return '<span data-tone="' + tone(t.tone) + '">' + esc(t.text) + "</span>"; };
+    var rows = [["Your shares", fig(m.yours)], ["Same money in the " + esc(m.fundLabel) + " fund", fig(m.fund)]];
+    if (m.month) rows.push(["Since " + esc(m.month.since), fig(m.month.change)]);
+    m.helped.forEach(function (s) { rows.push(["Helped: " + esc(s.name), fig(s.lead)]); });
+    m.hurt.forEach(function (s) { rows.push(["Hurt: " + esc(s.name), fig(s.lead)]); });
+    m.large.forEach(function (s) { rows.push(["Large holding: " + esc(s.name), esc(s.share) + " of your shares"]); });
+    return head + big(m.headline) + note("to " + m.to) + pairs(rows) +
+      note("Helped and hurt are against the fund, before charges and dividends. Charges so far " + m.charges + ", dividends " + m.dividends + ". Before tax. Information only.") + m.notes.map(note).join("");
+  }
   function returnsBody(r) {
     return big(r.headline) + '<p class="ov-note">a year, before charges · ' + esc(r.period) + " · " + esc(r.bought) + " bought" + (r.withDividends ? ", dividends included" : "") + "</p>" +
       pairs(r.rows.map(function (b) { return ["The same money in " + esc(b.label), '<span data-tone="' + tone(b.xirr.tone) + '">' + esc(b.xirr.text) + '</span> · <span data-tone="' + tone(b.gap.tone) + '">' + esc(b.gap.text) + "</span>"]; })) +
-      (r.skipped ? '<p class="ov-note">' + esc(r.skipped) + "</p>" : "") + '<p class="ov-note">' + esc(r.imported) + "</p>";
+      (r.skipped ? '<p class="ov-note">' + esc(r.skipped) + "</p>" : "") + monthlyBody(r.monthly) + '<p class="ov-note">' + esc(r.imported) + "</p>";
   }
   function dividendsBody(d) {
     return '<div class="pf-big">' + esc(d.total) + '</div><p class="ov-note pf-gap">' + esc(d.line) + "</p>" + Bars.html(d.quarters) +

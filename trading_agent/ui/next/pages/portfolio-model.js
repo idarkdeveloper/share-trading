@@ -277,6 +277,28 @@
   function importedLine(at, now) { return F.isTime(at) ? "Imported " + F.ist(at, now) + "." : "Import time not known."; }
   var NEED_PNL = "Import your Groww Stocks P&L report (xlsx) to see this.", NEED_DIV = "Import your Groww Dividend Report (PDF) to see this.";
 
+  // "Did my shares beat the index fund?" (monthly_report.py): every figure and every sentence about what is missing is the engine's.
+  function whole(v) { return isNum(v) ? Math.round(v) : v; }   // shown to the rupee
+  function money(v) { var s = F.signed(whole(v), "inr"); return {text: s.text, tone: s.tone}; }
+  function place(v) {
+    var s = money(v);
+    if (s.text === NA) return {text: NA, tone: "none"};
+    return s.tone === "profit" || s.tone === "loss" ? {text: F.inr(Math.abs(whole(v))) + (s.tone === "profit" ? " ahead of the fund" : " behind the fund"), tone: s.tone} : {text: "Level with the fund", tone: "flat"};
+  }
+  function monthly(m) {
+    if (!isObj(m)) return null;
+    var words = function (l) { return Array.isArray(l) ? l.filter(function (x) { return text(x); }) : []; };   // sentences: arr() keeps only objects
+    if (m.state !== "ready") return {state: "waiting", why: words(m.why), last: isObj(m.last) ? "Last complete month, to " + day(m.last.to) + ": " + place(m.last.lead).text + "." : ""};
+    var names = function (l) { return (arr(l) || []).map(function (s) { return {name: text(s.name) || NA, lead: money(s.lead)}; }); };
+    var ch = isObj(m.month) ? money(m.month.change) : null, notes = words(m.notes);
+    if (m.as_of !== m.to) notes.push("Shares you still hold are priced on " + day(m.as_of) + ".");
+    if (m.few_months === true) notes.push("A month or two proves nothing: judge this after a year.");
+    return {state: "ready", headline: place(m.lead), to: day(m.to), fundLabel: text(m.fund_label) || "index", yours: money(m.yours), fund: money(m.fund),
+      month: ch && ch.text !== NA ? {since: day(m.month.since), change: {text: ch.tone === "profit" || ch.tone === "loss" ? F.inr(Math.abs(whole(m.month.change))) + (ch.tone === "profit" ? " better" : " worse") : "no change", tone: ch.tone}} : null,
+      helped: names(m.helped), hurt: names(m.hurt), large: (arr(m.large) || []).map(function (s) { return {name: text(s.name) || NA, share: F.pctWhole(s.share)}; }),
+      charges: F.inr(whole(m.charges)), dividends: F.inr(whole(m.dividends)), notes: notes};
+  }
+
   function reports(raw, now) {
     now = typeof now === "number" ? now : null;
     var d = dataOf(isObj(raw) ? raw.reports : null);
@@ -294,7 +316,7 @@
       var head = F.signed(rt.xirr, "pct");
       returns = {state: "ready", message: "", headline: {text: head.text, tone: head.tone}, period: period(rt.from, rt.to), bought: F.inr(rt.bought), withDividends: rt.with_dividends === true,
         rows: (arr(rt.benchmarks) || []).map(function (b) { var x = F.signed(b.xirr, "pct"); return {label: text(b.label) || NA, xirr: {text: x.text, tone: x.tone}, gap: gapOf(b.gap)}; }),
-        skipped: skipped.length ? "Not shown (its price history is too short for this period): " + skipped.join(", ") + "." : "", imported: importedLine(d.pnl.imported_at, now)};
+        skipped: skipped.length ? "Not shown (its price history is too short for this period): " + skipped.join(", ") + "." : "", monthly: monthly(d.monthly), imported: importedLine(d.pnl.imported_at, now)};
     }
     // dividends
     var dv = d.dividends, dividends;

@@ -3,7 +3,8 @@
   "dividends": null,
   "pnl": null,
   "returns": null,
-  "skipped": []
+  "skipped": [],
+  "monthly": null
  },
  "reports_dividends_only": {
   "dividends": {
@@ -62,7 +63,8 @@
   },
   "pnl": null,
   "returns": null,
-  "skipped": []
+  "skipped": [],
+  "monthly": null
  },
  "reports": {
   "dividends": {
@@ -190,7 +192,47 @@
   },
   "skipped": [
    "Nifty Smallcap 250"
-  ]
+  ],
+  "monthly": {
+   "state": "ready",
+   "from": "2025-05-01",
+   "to": "2026-12-10",
+   "as_of": "2026-12-10",
+   "fund_label": "Nifty 50",
+   "yours": 3661.0,
+   "fund": 94.86,
+   "lead": 3566.14,
+   "charges": 39.0,
+   "fund_charges": 77.52,
+   "dividends": 1700.0,
+   "with_dividends": true,
+   "notes": [],
+   "month_end": false,
+   "month": null,
+   "helped": [
+    {
+     "name": "Sample Company A",
+     "lead": 1058.63
+    },
+    {
+     "name": "Sample Company D",
+     "lead": 718.99
+    },
+    {
+     "name": "Sample Company B",
+     "lead": 50.0
+    }
+   ],
+   "hurt": [],
+   "large": [
+    {
+     "name": "Sample Company A",
+     "share": 1.0
+    }
+   ],
+   "months": 0,
+   "few_months": true
+  }
  },
  "reports_pnl_only": {
   "dividends": null,
@@ -265,7 +307,49 @@
   },
   "skipped": [
    "Nifty Smallcap 250"
-  ]
+  ],
+  "monthly": {
+   "state": "ready",
+   "from": "2025-05-01",
+   "to": "2026-12-10",
+   "as_of": "2026-12-10",
+   "fund_label": "Nifty 50",
+   "yours": 1961.0,
+   "fund": 94.86,
+   "lead": 1866.14,
+   "charges": 39.0,
+   "fund_charges": 77.52,
+   "dividends": 0.0,
+   "with_dividends": false,
+   "notes": [
+    "Your dividends are not counted: import the Dividend Report. The fund's are counted."
+   ],
+   "month_end": false,
+   "month": null,
+   "helped": [
+    {
+     "name": "Sample Company A",
+     "lead": 1058.63
+    },
+    {
+     "name": "Sample Company D",
+     "lead": 718.99
+    },
+    {
+     "name": "Sample Company B",
+     "lead": 50.0
+    }
+   ],
+   "hurt": [],
+   "large": [
+    {
+     "name": "Sample Company A",
+     "share": 1.0
+    }
+   ],
+   "months": 0,
+   "few_months": true
+  }
  },
  "reports_no_return": {
   "dividends": null,
@@ -316,7 +400,36 @@
    "Nifty 50",
    "Nifty Midcap 150",
    "Nifty Smallcap 250"
-  ]
+  ],
+  "monthly": {
+   "state": "ready",
+   "from": "2026-12-10",
+   "to": "2026-12-10",
+   "as_of": "2026-12-10",
+   "fund_label": "Nifty 50",
+   "yours": 45.0,
+   "fund": 0.0,
+   "lead": 45.0,
+   "charges": 5.0,
+   "fund_charges": 0,
+   "dividends": 0.0,
+   "with_dividends": false,
+   "notes": [
+    "Your dividends are not counted: import the Dividend Report. The fund's are counted."
+   ],
+   "month_end": false,
+   "month": null,
+   "helped": [
+    {
+     "name": "Sample Company A",
+     "lead": 50.0
+    }
+   ],
+   "hurt": [],
+   "large": [],
+   "months": 0,
+   "few_months": true
+  }
  },
  "import_pnl": {
   "ok": true,

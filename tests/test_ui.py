@@ -1993,6 +1993,26 @@ def test_the_analysis_card_is_on_the_holdings_tab_and_hidden_off_the_live_page()
     assert "loadAnalysis(!!force)" in html[html.index("function renderMyPortfolio"):][:400]
 
 
+def test_the_dashboard_keeps_a_finished_month_and_a_plain_read_does_not(server, monkeypatch):
+    from datetime import date
+
+    from tests import test_monthly_report as t
+    from trading_agent import groww_reports as gr
+    from trading_agent import monthly_report as mr
+    base, app = server
+    monkeypatch.setattr(mr, "today_ist", lambda: t.TODAY)
+    app.demo_trades = None
+    app.prices = t._Prices()
+    monkeypatch.setattr("trading_agent.report_analysis.BENCHMARKS", (("NIFTYBEES", "Nifty 50"),))
+    gr.save(app.settings.state_dir, "pnl", t.PART_SOLD)
+    assert app.groww_reports()["monthly"]["state"] == "ready" and mr.load_months(app.settings.state_dir) == {}   # the phone bridge's way in
+    assert _get(base + "/api/groww-reports")[1]["monthly"]["month_end"] is True
+    assert list(mr.load_months(app.settings.state_dir)) == ["2027-01"]
+    monkeypatch.setattr(mr, "today_ist", lambda: date(2027, 3, 1))                # a new month: the answer kept for 15 minutes is not reused
+    late = _get(base + "/api/groww-reports")[1]["monthly"]
+    assert late["state"] == "waiting" and "28 Feb 2027" in late["why"][0] and late["last"]["to"] == "2027-01-31"
+
+
 def test_groww_reports_are_imported_summarised_and_cached(server, monkeypatch):
     import base64
     from tests.test_groww_reports import DIV_TEXT, PNL_ROWS, make_xlsx
@@ -2004,7 +2024,7 @@ def test_groww_reports_are_imported_summarised_and_cached(server, monkeypatch):
     with pytest.raises(PermissionError, match="Live page"):
         app.demo.import_groww_report("a.xlsx", b64(xlsx))                                   # the Demo page has no Groww reports
     app.demo_trades = []
-    assert _get(base + "/api/groww-reports")[1] == {"dividends": None, "pnl": None, "returns": None, "skipped": []}
+    assert _get(base + "/api/groww-reports")[1] == {"dividends": None, "pnl": None, "returns": None, "skipped": [], "monthly": None}
     status, j = _post(base + "/api/groww-report", {"name": "pnl.xlsx", "data": b64(xlsx)})
     assert status == 200 and j == {"ok": True, "kind": "pnl", "lots": 4, "realised": 1210.0, "unrealised": 200.0}
     monkeypatch.setattr(gr, "parse_dividend_pdf", lambda data: gr.parse_dividend_text(DIV_TEXT))

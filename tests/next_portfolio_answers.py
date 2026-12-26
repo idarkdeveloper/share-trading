@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -180,22 +180,22 @@ def _reports(state_dir: Path) -> dict[str, Any]:
     out: dict[str, Any] = {}
     app = _app(state_dir)
     app.prices = _Prices()   # type: ignore[assignment]
-    out["reports_empty"] = app.groww_reports()
+    out["reports_empty"] = app.groww_reports(today=date(2026, 12, 12))
     div = gr.parse_dividend_text(DIV_TEXT)
     pnl = gr.parse_pnl_rows({"Trade Level": PNL_ROWS})
     _save(state_dir, "dividends", div)
     app._reports_cache = None
-    out["reports_dividends_only"] = app.groww_reports()
+    out["reports_dividends_only"] = app.groww_reports(today=date(2026, 12, 12))
     _save(state_dir, "pnl", pnl, keep=json.loads(gr.path_for(state_dir).read_text(encoding="utf-8")))
     app._reports_cache = None
-    out["reports"] = app.groww_reports()
+    out["reports"] = app.groww_reports(today=date(2026, 12, 12))
     gr.path_for(state_dir).unlink()
     _save(state_dir, "pnl", pnl)
     app._reports_cache = None
-    out["reports_pnl_only"] = app.groww_reports()
+    out["reports_pnl_only"] = app.groww_reports(today=date(2026, 12, 12))
     _save(state_dir, "pnl", gr.parse_pnl_rows({"Trade Level": PNL_ONE_DAY}))
     app._reports_cache = None
-    out["reports_no_return"] = app.groww_reports()
+    out["reports_no_return"] = app.groww_reports(today=date(2026, 12, 12))
     return out
 
 

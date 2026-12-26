@@ -994,7 +994,7 @@ function pfRig(fixtureName, over) {
   const fxa = fx("portfolio-analysis"), fxr = fx("portfolio-reports"), pick = (o) => (over && over.answers && over.answers[o.k]) || o.d;
   const answer = (src, name, key) => (arg) => {
     calls.push([name]); counts[name] = (counts[name] || 0) + 1;
-    const run = () => { const v = src[pick({k: name, d: key})]; return v && v.__error ? Promise.reject({status: v.__error.status, message: v.__error.message}) : Promise.resolve(clone(v)); };
+    const run = () => { const p = pick({k: name, d: key}), v = typeof p === "string" ? src[p] : p; return v && v.__error ? Promise.reject({status: v.__error.status, message: v.__error.message}) : Promise.resolve(clone(v)); };
     return gates[name] ? gates[name].p.then(run) : run();
   };
   const imports = [];
@@ -1313,6 +1313,28 @@ check("reports model: returns, dividends and realised profit are the engine's fi
   assert.strictEqual(f.realised.tile.value, "Not available");
   const nr = JSON.parse(JSON.stringify(FR.reports)); nr.pnl.realised = null; const q = PortfolioModel.reports({reports: res(nr)}, NOW);
   assert.strictEqual(q.realised.stats.realised.text, "Not available"); assert.strictEqual(q.realised.tile.value, "Not available");
+});
+const withMonthly = (m) => { const d = JSON.parse(JSON.stringify(FR.reports)); d.monthly = m; return d; };
+const MONTHLY = {state: "ready", from: "2026-10-01", to: "2027-01-31", as_of: "2027-02-02", fund_label: "Nifty 50", yours: 18400, fund: 21900, lead: -3500, charges: 1150, dividends: 820, notes: ["A <b>note</b>."],
+  month: {since: "2026-12-31", before: -5100, change: 1600}, helped: [{name: "ALPHA", lead: 4200}], hurt: [{name: "<img src=x>", lead: -6300}], large: [{name: "ALPHA", share: 0.24}], months: 2, few_months: true};
+check("reports: the monthly comparison is the engine's own figures, in words", () => {
+  const m = rep("reports").returns.monthly; assert.strictEqual(m.state, "ready"); assert.strictEqual(m.headline.text, "₹3,566 ahead of the fund"); assert.strictEqual(m.month, null); assert.strictEqual(m.to, "10 Dec 2026");
+  const x = PortfolioModel.reports({reports: res(withMonthly(MONTHLY))}, NOW).returns.monthly;
+  assert.deepStrictEqual([x.headline.text, x.headline.tone, x.month.since, x.month.change.text, x.month.change.tone], ["₹3,500 behind the fund", "loss", "31 Dec 2026", "₹1,600 better", "profit"]);
+  assert.ok(x.notes.some((n) => /priced on 2 Feb 2027/.test(n)) && x.notes.some((n) => /proves nothing/.test(n)));
+  const level = PortfolioModel.reports({reports: res(withMonthly(Object.assign({}, MONTHLY, {lead: 0, month: {since: "2026-12-31", change: 0}})))}, NOW).returns.monthly;
+  assert.deepStrictEqual([level.headline.text, level.month.change.text], ["Level with the fund", "no change"]);
+  assert.strictEqual(PortfolioModel.reports({reports: res(withMonthly(undefined))}, NOW).returns.monthly, null);   // an engine from before this
+});
+check("portfolio page: the return card shows the comparison in rupees, or what is missing and no figure", async () => {
+  const ready = withMonthly(MONTHLY); const waiting = withMonthly({state: "waiting", why: ["The report stops <i>early</i>."], last: {to: "2026-12-31", lead: -5100}});
+  const show = async (k) => { const r = pfRig(null, {answers: {reports: k}}); await r.page.render(r.root); await settle(); await settle(); const h = r.root.html("pf-returns"); r.page.leave(); return h; };
+  const a = await show(ready);
+  assert.ok(/In rupees, after charges/.test(a) && /₹3,500 behind the fund/.test(a) && /24% of your shares/.test(a) && /Helped: ALPHA/.test(a) && /Information only/.test(a));
+  assert.ok(!a.includes("<img") && !a.includes("<b>note") && /A &lt;b&gt;note/.test(a) && !/NaN|undefined|\bnull\b/.test(a));
+  const w = await show(waiting);
+  assert.ok(/No total yet/.test(w) && /&lt;i&gt;early/.test(w) && /Last complete month, to 31 Dec 2026: ₹5,100 behind the fund\./.test(w) && !/Same money in the/.test(w));
+  assert.ok(!/In rupees/.test(await show(withMonthly(null))));
 });
 check("importCheck: type by the name's end (any case), 1 byte to the engine's limit, and its three sentences", () => {
   const C = PortfolioModel.importCheck, T = "Choose a Groww report: a PDF or an Excel file.", E = "That file is empty.", B = "That file is too large (3 MB at most).";

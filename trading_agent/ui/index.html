@@ -1751,6 +1751,23 @@
   // The imported Groww reports (dividends, XIRR, realised profit): GET /api/groww-reports. The import itself is further down.
   let GR = null;
   const anPts = v => v == null ? "" : (v >= 0 ? "ahead by " : "behind by ") + Math.abs(v * 100).toFixed(2) + " pts";
+  // In rupees, after charges, against the same money in the Nifty 50 fund (monthly_report.py). The figures and what is missing are the engine's.
+  function anMonthly(m, row){
+    if(!m) return "";
+    const day = d => esc(shortDate(d)), note = t => `<div class="sub">${t}</div>`;
+    const place = v => Math.round(v) ? `${inr(Math.abs(v))} ${v > 0 ? "ahead of" : "behind"} the fund` : "Level with the fund";
+    const fig = v => `<b class="${toneOf(v)}">${esc(sinr(v))}</b>`;
+    let h = '<div class="sub an-top" style="font-weight:600">In rupees, after charges</div>';
+    if(m.state !== "ready") return h + note("No total yet.") + m.why.map(w => note(esc(w))).join("") + (m.last ? note(`Last complete month, to ${day(m.last.to)}: ${esc(place(m.last.lead))}.`) : "");
+    h += `<div class="an-big ${toneOf(m.lead)}">${esc(place(m.lead))}</div>` + note("to " + day(m.to))
+      + row("Your shares", fig(m.yours)) + row(`Same money in the ${esc(m.fund_label)} fund`, fig(m.fund));
+    if(m.month) h += row(`Since ${day(m.month.since)}`, `<b class="${toneOf(m.month.change)}">${Math.round(m.month.change) ? esc(inr(Math.abs(m.month.change))) + (m.month.change > 0 ? " better" : " worse") : "no change"}</b>`);
+    h += m.helped.map(s => row(`Helped: ${esc(s.name)}`, fig(s.lead))).join("") + m.hurt.map(s => row(`Hurt: ${esc(s.name)}`, fig(s.lead))).join("")
+      + m.large.map(s => row(`Large holding: ${esc(s.name)}`, `<b>${(s.share * 100).toFixed(0)}%</b> of your shares`)).join("");
+    return h + note(`Helped and hurt are against the fund, before charges and dividends. Charges so far ${esc(inr(m.charges))}, dividends ${esc(inr(m.dividends))}. Before tax. Information only.`)
+      + (m.as_of !== m.to ? note(`Shares you still hold are priced on ${day(m.as_of)}.`) : "") + m.notes.map(n => note(esc(n))).join("")
+      + (m.few_months ? note("A month or two proves nothing: judge this after a year.") : "");
+  }
   function renderReports(){
     const d = GR && GR.dividends, p = GR && GR.pnl, r = GR && GR.returns;
     const none = '<div class="sub">Import your Groww reports to see this: the Dividend Report (PDF) and the Stocks P&amp;L report (xlsx), from the Reports section of Groww.</div>';
@@ -1760,6 +1777,7 @@
         + (r.benchmarks || []).map(b => row(`The same money in ${esc(b.label)}`, `<b>${esc(spct(b.xirr))}</b> · <span class="${toneOf(b.gap)}">${esc(anPts(b.gap))}</span>`)).join("")
         + ((GR.skipped || []).length ? `<div class="sub">Not shown (its price history is too short for this period): ${esc(GR.skipped.join(", "))}.</div>` : "")
       : (p ? '<div class="sub">The XIRR could not be worked out from this report.</div>' : none);
+    $("an-ret").innerHTML += anMonthly(GR && GR.monthly, row);
     const qs = d ? d.quarters.slice(-8).reverse() : [], mx = Math.max(1, ...qs.map(q => q.amount));
     $("an-div").innerHTML = d
       ? `<div class="an-big">${esc(inr(d.total, 2))}</div><div class="sub">${d.count} payment${d.count === 1 ? "" : "s"} from ${d.stocks} stock${d.stocks === 1 ? "" : "s"}${d.from ? ` · ex-dates ${esc(shortDate(d.from))} to ${esc(shortDate(d.to))}` : ""}</div>`
