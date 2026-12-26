@@ -88,6 +88,27 @@ def test_the_page_helpers_run_as_they_stand():
 # (A later edit to this page must add its own pair here, so that it is listed and reviewed.)
 BEFORE_SHA256 = "4a4549996071f4d8a5ab5d652ff31fb8a4cfce15c640339922c63a70ecb8e17e"
 REVERTS: list[tuple[str, str]] = [
+    # 2026-12-26: the monthly report, in the card with your return: your shares against the same money in the Nifty 50 fund, in rupees
+    ('''  // In rupees, after charges, against the same money in the Nifty 50 fund (monthly_report.py). The figures and what is missing are the engine's.
+  function anMonthly(m, row){
+    if(!m) return "";
+    const day = d => esc(shortDate(d)), note = t => `<div class="sub">${t}</div>`;
+    const place = v => Math.round(v) ? `${inr(Math.abs(v))} ${v > 0 ? "ahead of" : "behind"} the fund` : "Level with the fund";
+    const fig = v => `<b class="${toneOf(v)}">${esc(sinr(v))}</b>`;
+    let h = '<div class="sub an-top" style="font-weight:600">In rupees, after charges</div>';
+    if(m.state !== "ready") return h + note("No total yet.") + m.why.map(w => note(esc(w))).join("") + (m.last ? note(`Last complete month, to ${day(m.last.to)}: ${esc(place(m.last.lead))}.`) : "");
+    h += `<div class="an-big ${toneOf(m.lead)}">${esc(place(m.lead))}</div>` + note("to " + day(m.to))
+      + row("Your shares", fig(m.yours)) + row(`Same money in the ${esc(m.fund_label)} fund`, fig(m.fund));
+    if(m.month) h += row(`Since ${day(m.month.since)}`, `<b class="${toneOf(m.month.change)}">${Math.round(m.month.change) ? esc(inr(Math.abs(m.month.change))) + (m.month.change > 0 ? " better" : " worse") : "no change"}</b>`);
+    h += m.helped.map(s => row(`Helped: ${esc(s.name)}`, fig(s.lead))).join("") + m.hurt.map(s => row(`Hurt: ${esc(s.name)}`, fig(s.lead))).join("")
+      + m.large.map(s => row(`Large holding: ${esc(s.name)}`, `<b>${(s.share * 100).toFixed(0)}%</b> of your shares`)).join("");
+    return h + note(`Helped and hurt are against the fund, before charges and dividends. Charges so far ${esc(inr(m.charges))}, dividends ${esc(inr(m.dividends))}. Before tax. Information only.`)
+      + (m.as_of !== m.to ? note(`Shares you still hold are priced on ${day(m.as_of)}.`) : "") + m.notes.map(n => note(esc(n))).join("")
+      + (m.few_months ? note("A month or two proves nothing: judge this after a year.") : "");
+  }
+''', ""),
+    ('''    $("an-ret").innerHTML += anMonthly(GR && GR.monthly, row);
+''', ""),
     # 2026-12-20: the Telegram commands label and help say what the chat can do
     ('Telegram commands</label></div><div class="sub">Type /lookup, /size, /portfolio, /brief, /stops, and practice /buy and /sell in your own bot chat; company names work. Only your private chat is obeyed. Takes effect when the watch service restarts; the Health tab shows whether it is listening. Typed /buy and /sell are practice only. When real orders are enabled, a real order offered in the chat can be placed there with Review and Place.</div>', 'Telegram commands (practice only)</label></div><div class="sub">Type /lookup, /size, /portfolio, /brief, /stops, and practice /buy and /sell in your own bot chat; company names work. Only your private chat is obeyed and no command can place a real order. Takes effect when the watch service restarts; the Health tab shows whether it is listening.</div>'),
     # 2026-12-20: the webhook box behaves like the token box (never shows the saved address; empty keeps it; "clear" removes it)
