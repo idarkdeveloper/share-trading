@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="690" viewBox="0 0 800 690" role="img" aria-label="How it works in five steps: a big investor trades; the agent spots the published deal; it checks your Groww portfolio, read-only; Claude gives its view; you get the answer. Orders go to practice money. Real orders are locked until you switch them on.">
+  <style>
+    @keyframes run{0%{transform:translateY(0);opacity:0}6%{opacity:1}88%{transform:translateY(424px);opacity:1}94%,100%{transform:translateY(424px);opacity:0}}
+    @keyframes lit{0%,14%,100%{stroke-opacity:.35}4%{stroke-opacity:1}}
+    .run{animation:run 10s linear infinite} .lit{animation:lit 10s linear infinite}
+    @media (prefers-reduced-motion: reduce){*{animation:none!important}.run{display:none}}
+  </style>
+  <rect width="800" height="690" rx="18" fill="#12131c"/>
+  <rect x="66" y="66" width="4" height="424" rx="2" fill="#2a2c3d"/>
+  <circle class="run" cx="68" cy="66" r="13" fill="#fff" fill-opacity=".9"/>
+  <g font-family="-apple-system,'Segoe UI',Inter,Helvetica,Arial,sans-serif">
+    <rect class="lit" style="animation-delay:0.00s" x="112" y="24" width="656" height="86" rx="12" fill="#1a1b28" stroke="#8b7cf6" stroke-width="2.5" stroke-opacity=".7"/>
+    <circle cx="68" cy="66" r="22" fill="#12131c" stroke="#8b7cf6" stroke-width="3"/><text x="68" y="74" text-anchor="middle" font-size="22" font-weight="700" fill="#8b7cf6">1</text>
+    <text x="138" y="62" font-size="27" font-weight="700" fill="#f2f2f8">A big investor trades</text><text x="138" y="92" font-size="22" fill="#b4b6cf">NSE or BSE publishes the deal</text>
+    <rect class="lit" style="animation-delay:2.05s" x="112" y="130" width="656" height="86" rx="12" fill="#1a1b28" stroke="#60a5fa" stroke-width="2.5" stroke-opacity=".7"/>
+    <circle cx="68" cy="172" r="22" fill="#12131c" stroke="#60a5fa" stroke-width="3"/><text x="68" y="180" text-anchor="middle" font-size="22" font-weight="700" fill="#60a5fa">2</text>
+    <text x="138" y="168" font-size="27" font-weight="700" fill="#f2f2f8">The agent spots it</text><text x="138" y="198" font-size="22" fill="#b4b6cf">Checked every few minutes in market hours</text>
+    <rect class="lit" style="animation-delay:4.10s" x="112" y="236" width="656" height="86" rx="12" fill="#1a1b28" stroke="#2dd4bf" stroke-width="2.5" stroke-opacity=".7"/>
+    <circle cx="68" cy="278" r="22" fill="#12131c" stroke="#2dd4bf" stroke-width="3"/><text x="68" y="286" text-anchor="middle" font-size="22" font-weight="700" fill="#2dd4bf">3</text>
+    <text x="138" y="274" font-size="27" font-weight="700" fill="#f2f2f8">It checks your portfolio</text><text x="138" y="304" font-size="22" fill="#b4b6cf">Your Groww holdings, read-only</text>
+    <rect class="lit" style="animation-delay:6.15s" x="112" y="342" width="656" height="86" rx="12" fill="#1a1b28" stroke="#f472b6" stroke-width="2.5" stroke-opacity=".7"/>
+    <circle cx="68" cy="384" r="22" fill="#12131c" stroke="#f472b6" stroke-width="3"/><text x="68" y="392" text-anchor="middle" font-size="22" font-weight="700" fill="#f472b6">4</text>
+    <text x="138" y="380" font-size="27" font-weight="700" fill="#f2f2f8">Claude gives its view</text><text x="138" y="410" font-size="22" fill="#b4b6cf">Buy, hold or leave alone, with reasons</text>
+    <rect class="lit" style="animation-delay:8.20s" x="112" y="448" width="656" height="86" rx="12" fill="#1a1b28" stroke="#a3e635" stroke-width="2.5" stroke-opacity=".7"/>
+    <circle cx="68" cy="490" r="22" fill="#12131c" stroke="#a3e635" stroke-width="3"/><text x="68" y="498" text-anchor="middle" font-size="22" font-weight="700" fill="#a3e635">5</text>
+    <text x="138" y="486" font-size="27" font-weight="700" fill="#f2f2f8">You get the answer</text><text x="138" y="516" font-size="22" fill="#b4b6cf">Email, Telegram, dashboard or phone</text>
+    <rect x="32" y="566" width="360" height="96" rx="12" fill="#10231f" stroke="#2dd4bf" stroke-width="2"/><text x="56" y="606" font-size="25" font-weight="700" fill="#5eead4">Practice money</text><text x="56" y="640" font-size="21" fill="#b4b6cf">Where orders go by default</text>
+    <rect x="408" y="566" width="360" height="96" rx="12" fill="#1a1b28" stroke="#f472b6" stroke-width="2" stroke-dasharray="8 7"/><text x="432" y="606" font-size="25" font-weight="700" fill="#f9a8d4">Real orders: locked</text><text x="432" y="640" font-size="21" fill="#b4b6cf">Until you switch them on</text>
+  </g>
+</svg>

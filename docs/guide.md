@@ -128,7 +128,7 @@ exact steps.
 
 ### The phone: Stop and Approve
 
-The phone's Stop and Approve are set up from the runbook, sections 17 (the phone can look) and 18 (the phone can stop and approve). The server's side of this is built; the Android app that uses it is a later stage.
+The phone's Stop and Approve are set up from the runbook, sections 17 (the phone can look) and 18 (the phone can stop and approve). The Android app that uses them is in [`app/`](../app/README.md).
 Nothing is on until you have done those steps: updating the server switches none of it on.
 
 ## Replay and Demo
