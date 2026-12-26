@@ -381,22 +381,18 @@ def format_result(r: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def main(argv: list[str]) -> int:   # pragma: no cover - the one real run, on NSE's files
+def load(folder: Path) -> tuple[list[str], dict[str, Share], dict[str, Any], dict[str, Any]] | None:   # pragma: no cover
+    """(sessions, shares, notes, corporate actions) from the outlook test's data folder; None when it is not one."""
     import requests
 
     from .index_history import current_symbol, load_symbol_changes
     from .nse import NSEClient
     from .research_india import UDIFF_FROM, fetch_actions, parse_actions, with_mends
-    folder = Path(argv[1])
-    done = folder / "candles_result.json"
-    if done.exists():
-        print(f"This test has been run ({done}); it is run once.")
-        return 2
     bhav = folder / "bhav"
     days = sorted({f.name[:10] for f in bhav.glob("*.csv") if DATA_FROM <= f.name[:10] <= DATA_TO})
     if not days:
         print(f"No daily files in {bhav}: give the outlook test's data folder.")
-        return 1
+        return None
     print(f"{len(days)} daily files, {days[0]} to {days[-1]}")
     renames = load_symbol_changes(requests.Session())
     olds = {old for old, _, _ in renames}
@@ -407,6 +403,19 @@ def main(argv: list[str]) -> int:   # pragma: no cover - the one real run, on NS
         return parse_day((bhav / (f"{day}.udiff.csv" if new else f"{day}.csv")).read_text(encoding="latin-1"), new)
     shares, info = build_shares(days, read_day, lambda s, d: current_symbol(s, d, renames) if s in olds else s, actions)
     print(f"{len(shares)} symbols, {sum(len(s.k) for s in shares.values())} bars, {info['dividends_skipped']} dividends skipped")
+    return days, shares, info, actions
+
+
+def main(argv: list[str]) -> int:   # pragma: no cover - the one real run, on NSE's files
+    folder = Path(argv[1])
+    done = folder / "candles_result.json"
+    if done.exists():
+        print(f"This test has been run ({done}); it is run once.")
+        return 2
+    got = load(folder)
+    if got is None:
+        return 1
+    days, shares, info, actions = got
     result = run(days, shares, info["funds"], actions, progress=print)
     text = format_result(result)
     if result["gate"]["passed"]:
