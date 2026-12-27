@@ -143,7 +143,7 @@ class Dividends extends StatelessWidget {
           ),
         const SizedBox(height: 6),
         const Text(
-          'From a free price source, adjusted for later splits and bonuses. The ex-date is the day the share starts trading without the dividend; you are paid later.',
+          'From a free price source, adjusted for later splits and bonuses; two dividends with the same ex-date are shown as one amount. The ex-date is the day the share starts trading without the dividend; you are paid later.',
           style: TextStyle(fontSize: 12, color: Tokens.muted, height: 1.4),
         ),
       ],
