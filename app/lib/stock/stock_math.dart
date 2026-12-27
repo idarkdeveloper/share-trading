@@ -52,7 +52,12 @@ double? heldShares(Json? holding) {
 /// them starts at the close before the first, so a week needs 6 rows and a month 22 (fewer when there are no more).
 List<Json> rangeRows(Json? candles, String range) {
   final sessions = const {'1W': 5, '1M': 21}[range];
-  if (sessions == null) return rowsAt(candles, range == '1Y' ? '1y' : '-');
+  if (sessions == null) {
+    return rowsAt(
+      candles,
+      const {'1D': '1d', '1Y': '1y', 'Max': 'max'}[range] ?? '-',
+    );
+  }
   for (final key in ['1y', '1m', '1w']) {
     final r = rowsAt(candles, key);
     if (r.isNotEmpty && (key != '1y' || r.length > sessions)) {

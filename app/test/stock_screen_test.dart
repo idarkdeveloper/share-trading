@@ -465,6 +465,46 @@ void main() {
     expect(find.bySemanticsLabel('Max, no data'), findsOneWidget);
   });
 
+  testWidgets(
+    'one session is measured from the close before it, not from its first bar',
+    (t) async {
+      Map<String, dynamic> bar(String d, num c) => {
+        'd': d,
+        'o': c,
+        'h': c,
+        'l': c,
+        'c': c,
+        'v': 1,
+      };
+      final s = sampleStock()..['prev_close'] = 200;
+      (s['candles'] as Map)['1d'] = [
+        bar('2026-12-24T09:15', 220),
+        bar('2026-12-24T09:20', 230),
+      ];
+      await _open(t, {'/v1/stock?symbol=SAMPLEA': (200, s)});
+      await t.tap(find.text('1D'));
+      await t.pumpAndSettle();
+      expect(find.text('Last session'), findsOneWidget);
+      // 230 against the 200 it closed at the day before, in the heading and under the chart; not against 220
+      expect(find.textContaining('15.00%'), findsNWidgets(2));
+      expect(find.textContaining('4.55%'), findsNothing);
+    },
+  );
+
+  testWidgets('one session with no close before it shows no change', (t) async {
+    final none = sampleStock()..['prev_close'] = null;
+    (none['candles'] as Map)['1d'] = [
+      for (final (m, c) in [('15', 220), ('20', 230)])
+        {'d': '2026-12-24T09:$m', 'o': c, 'h': c, 'l': c, 'c': c, 'v': 1},
+    ];
+    await _open(t, {'/v1/stock?symbol=SAMPLEA': (200, none)});
+    await t.tap(find.text('1D'));
+    await t.pumpAndSettle();
+    expect(find.text('Last session'), findsOneWidget);
+    expect(find.textContaining('4.55%'), findsNothing);
+    expect(find.textContaining('15.00%'), findsNothing);
+  });
+
   testWidgets('a range can be chosen when it has data', (t) async {
     await _open(t, {'/v1/stock?symbol=SAMPLEA': (200, sampleStock())});
     await t.tap(find.text('1W'));
