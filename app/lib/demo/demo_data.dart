@@ -635,7 +635,7 @@ Map<String, dynamic> _offerNow(DateTime n, String status) => {
   'qty': 2,
   'ref_price': 100,
   'est_value': 200,
-  'cost': 'Charges about ₹48 to buy and later sell. The price must rise 24.00% before you are ahead. (sample)',
+  'cost': 'Charges about ₹36 to buy and later sell. The price must rise 17.94% before you are ahead. Small order: charges take a large share of it. (sample)',
   'status': status,
   'mode': 'dry',
   'created_at': n.toUtc().toIso8601String(),
