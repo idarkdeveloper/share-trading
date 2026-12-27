@@ -491,6 +491,10 @@ Map<String, dynamic> sampleResearch() => {
     'verdict': 'weak',
     'as_of': '2026-12-22',
   },
+  'dividends': [
+    {'date': '2026-07-15', 'amount': 6.5},
+    {'date': '2025-07-18', 'amount': 5},
+  ],
   'announcements': [
     {
       'at': '2026-12-18 17:52:01',

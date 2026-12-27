@@ -870,6 +870,20 @@ class Views:
                 "above_200dma": above if isinstance(above, bool) else None, "verdict": _text(m.get("verdict"), 20),
                 "as_of": _text(str(m.get("as_of") or "")[:10], 10) or None}
 
+    def _dividends(self, code: str) -> list[dict[str, Any]] | None:
+        """The last dividends per share by ex-date, newest first (the free price source's, so adjusted for later splits
+        and bonuses). An empty list is "none in ten years"; None is "could not be read"."""
+        try:
+            got = self.app.prices.dividends(code, "10y")
+        except _FAILURES:
+            return None
+        rows: list[dict[str, Any]] = []
+        for d in got if isinstance(got, list) else []:
+            day, amount = (str(d.get("date"))[:10], _num(d.get("amount"))) if isinstance(d, dict) else ("", None)
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) and amount is not None and amount > 0:
+                rows.append({"date": day, "amount": round(amount, 4)})
+        return sorted(rows, key=lambda r: str(r["date"]), reverse=True)[:12]
+
     def _announcements(self, code: str, now: datetime | None) -> list[dict[str, Any]]:
         """The share's latest exchange announcements (when, kind, text; no file link), read at most every
         ANNOUNCEMENTS_TTL_S. A failed read keeps what was read before. A pass over many shares never waits for the
@@ -956,6 +970,7 @@ class Views:
         doc["market_closed"] = self._market_closed(now)
         doc["momentum"] = self._momentum(code)
         doc["announcements"] = self._announcements(code, now)
+        doc["dividends"] = self._dividends(code)
         if error:
             doc["error"] = error
         return doc

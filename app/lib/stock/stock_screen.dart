@@ -852,6 +852,10 @@ class _StockScreenState extends State<StockScreen>
         Announcements(rowsAt(d, 'announcements')),
         const SizedBox(height: 10),
       ],
+      if (d.containsKey('dividends')) ...[
+        Dividends(d['dividends'] is List ? rowsAt(d, 'dividends') : null),
+        const SizedBox(height: 16),
+      ],
       const Padding(
         padding: EdgeInsets.only(bottom: 8),
         child: Text(
@@ -876,9 +880,8 @@ class _StockScreenState extends State<StockScreen>
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
         child: Text(
-          d.containsKey('announcements')
-              ? 'Earnings dates, dividends and splits are not sent by the server yet.'
-              : 'Earnings dates, dividends, splits and company announcements are not sent by the server yet.',
+          // what an older server leaves out is named; what this one sends is not
+          '${['Earnings dates', if (!d.containsKey('dividends')) 'dividends', 'splits', if (!d.containsKey('announcements')) 'company announcements'].join(', ').replaceFirst(RegExp(r', (?=[^,]*$)'), ' and ')} are not sent by the server yet.',
           style: const TextStyle(fontSize: 12, color: Tokens.muted),
         ),
       ),

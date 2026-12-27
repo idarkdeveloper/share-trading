@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/json_read.dart';
+import '../theme/format.dart';
 import '../theme/glass.dart';
 import '../theme/symbols.dart';
 import '../theme/tokens.dart';
@@ -67,6 +68,87 @@ String filingTime(String at) {
     return at;
   }
   return '${at.substring(8, 10)} ${_months[int.parse(at.substring(5, 7)) - 1]} ${at.substring(0, 4)} · ${at.substring(11, 16)}';
+}
+
+/// "15 Jul 2026" from "2026-07-15"; anything else unchanged.
+String exDay(String day) => RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(day)
+    ? '${day.substring(8)} ${_months[(int.parse(day.substring(5, 7)) - 1).clamp(0, 11)]} ${day.substring(0, 4)}'
+    : day;
+
+/// The dividends the server sent for one share: per share, by ex-date, newest first. [rows] is null when the server
+/// could not read them, which is not the same as none paid. Nothing is worked out here: no yield, no total.
+class Dividends extends StatelessWidget {
+  const Dividends(this.rows, {super.key});
+  final List<Json>? rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = this.rows;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Dividends',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: Tokens.text,
+          ),
+        ),
+        const SizedBox(height: 2),
+        const Text(
+          'Per share, by ex-date, newest first',
+          style: TextStyle(fontSize: 14, color: Tokens.muted),
+        ),
+        const SizedBox(height: 10),
+        if (rows == null || rows.isEmpty)
+          Text(
+            rows == null
+                ? 'The dividends could not be read just now.'
+                : 'No dividend in the last ten years.',
+            style: const TextStyle(fontSize: 14, color: Tokens.muted),
+          )
+        else
+          Glass(
+            child: Column(
+              children: [
+                for (final r in rows)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            exDay(strAt(r, 'date') ?? 'Date not known'),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Tokens.text,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          formatInr(numAt(r, 'amount')),
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: Tokens.text,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 6),
+        const Text(
+          'From a free price source, adjusted for later splits and bonuses; two dividends with the same ex-date are shown as one amount. The ex-date is the day the share starts trading without the dividend; you are paid later.',
+          style: TextStyle(fontSize: 12, color: Tokens.muted, height: 1.4),
+        ),
+      ],
+    );
+  }
 }
 
 IconData _icon(FilingKind k) => switch (k) {

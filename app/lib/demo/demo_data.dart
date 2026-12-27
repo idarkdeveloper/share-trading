@@ -319,6 +319,12 @@ MockClient demoClient({DateTime Function()? now}) {
               'confidence': null,
             },
             'deals': [_deal(s, 'institution')],
+            // invented, like every figure here
+            'dividends': [
+              {'date': '2026-07-15', 'amount': 2.5},
+              {'date': '2026-01-20', 'amount': 1.5},
+              {'date': '2025-07-16', 'amount': 2},
+            ],
             'offer': s == 'SAMPLEA' ? 'a1b2c3d4e5f6' : null,
           };
         }

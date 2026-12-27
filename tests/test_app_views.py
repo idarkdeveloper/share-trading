@@ -85,6 +85,13 @@ class FakePrices:
         return [{"date": f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}", "open": 10.0 + i, "high": 11.0 + i, "low": 9.0 + i,
                  "close": 10.5 + i, "volume": 100 + i} for i in range(300)]
 
+    def dividends(self, symbol, range_="10y"):
+        assert range_ == "10y"
+        if symbol == "NODIV":
+            raise LookupError("no dividend data")
+        return [{"date": f"20{10 + i}-07-15", "amount": 1.0 + i} for i in range(14)] + [
+            {"date": "not a day", "amount": 5.0}, {"date": "2026-01-01", "amount": 0.0}, "junk"]
+
     def history_intraday(self, symbol, interval="15m", range_="5d", ttl=300.0):
         assert (interval, range_) == ("5m", "1d")
         return [{"ts": f"2026-12-{day}T09:{15 + 5 * i:02d}:00+05:30", "date": f"2026-12-{day}", "open": 50.0 + i,
@@ -580,6 +587,10 @@ def test_stock_file_contents(settings, views, fake):
     assert doc["price"] == 123.5 and doc["prev_close"] == 120.0
     assert len(doc["candles"]["1w"]) == 5 and len(doc["candles"]["1m"]) == 22 and len(doc["candles"]["1y"]) == 252
     assert set(doc["candles"]["1w"][0]) == {"d", "o", "h", "l", "c", "v"}
+    # the twelve newest, newest first; a row with no real day or no amount is left out
+    assert len(doc["dividends"]) == 12 and doc["dividends"][0] == {"date": "2023-07-15", "amount": 14.0}
+    assert doc["dividends"][-1] == {"date": "2012-07-15", "amount": 3.0}
+    assert views.write_stock("NODIV")["dividends"] is None   # could not be read: not "none paid"
     assert doc["candles"]["1d"] == [   # only the last session, by the minute
         {"d": f"2026-12-11T09:{15 + 5 * i:02d}", "o": 50.0 + i, "h": 51.0 + i, "l": 49.0 + i, "c": 50.5 + i, "v": 7}
         for i in range(3)]
