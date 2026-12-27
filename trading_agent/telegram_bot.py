@@ -51,6 +51,7 @@ import requests
 
 from . import self_update
 from .notify import add_log_secret, redact
+from .offer_costs import cost_text
 from .state import atomic_write
 from .timezones import IST
 
@@ -993,6 +994,9 @@ class CommandBot:
         lines = [f"<b>REVIEW {'PRACTICE ' if dry else 'REAL '}{e(o['side']).upper()} #{e(o['code'])}</b>",
                  f"{e(o['side']).upper()} {o['qty']} × <b>{e(o['symbol'])}</b>: price now {inr(r['price'], 2)} (offer {inr(o['ref_price'], 2)}), "
                  f"about {inr(o['qty'] * r['price'])}"]
+        cost = cost_text(o)
+        if cost:
+            lines.append(e(cost))
         if "cash" in r:
             lines.append(f"Cash {inr(r['cash'])} · budget {inr(r['budget']['budget'])}")
         lines += [f"{'✅' if ok else '❌'} {e(name)}: {e(text)}" for name, ok, text in r["checks"]]

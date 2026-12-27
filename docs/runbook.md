@@ -1298,6 +1298,14 @@ run** on the card switches it off again at any time. `GROWW_GTT_STOPS` is a sepa
 
 **Where state lives:** `state/live_offers.json` (offers and what the feature holds), `state/live_budget.json`,
 `state/live_approval.json` (the Enable switch), and the real orders also appear in the order history (source `approval`).
+`state/offer_record.json` is a lasting copy of every offer and every buy or sell call: the watch service adds to it every five minutes,
+because the offers file keeps about 300 offers and the list of calls 500. It is information only: no rule or order reads it. If it cannot
+be read it is set aside as `state/offer_record.damaged-<time>.json`, a new one is started, and you are told; an earlier copy is in
+`state/backups`.
+
+**The cost line on an offer** ("Charges about ₹69 to buy and later sell. The price must rise 0.70% before you are ahead.") is an estimate
+from Groww's charges for the offer's value. It leaves out tax and the gap between the offer price and the price paid. "Small order" is added
+when the rise needed is above 0.75%, an order under about ₹8,000. It is a note: nothing is blocked by it.
 
 
 **If an order's outcome is not known** (a message "outcome NOT KNOWN", or "Outcome not known: check Groww" on a page). The engine sent an
