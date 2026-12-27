@@ -114,6 +114,50 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a waiting order and each stop-loss are shown; Cancel sends one cancel',
+    (t) async {
+      final d = samplePractice()
+        ..['waiting'] = [
+          {
+            'id': '0123456789',
+            'symbol': 'SAMPLEB',
+            'side': 'buy',
+            'qty': 2.0,
+            'limit': 90.0,
+            'stop': {'type': 'fixed', 'value': 80.0},
+          },
+        ];
+      (d['positions'] as List).first['stop'] = {
+        'type': 'percent',
+        'value': 5.0,
+      };
+      final server = FakeServer(standardRoutes()..['/v1/practice'] = (200, d))
+        ..results['practice'] = {'ok': true, 'cancelled': true};
+      final sv = server.services();
+      setScreen(t, const Size(390, 1800));
+      await t.pumpWidget(
+        wrap(
+          ServicesScope(
+            services: sv,
+            child: PracticeScreen(onOpenStock: (_) {}),
+          ),
+          overlay: true,
+          size: const Size(390, 1800),
+        ),
+      );
+      await sv.loadAll();
+      await t.pumpAndSettle();
+      expect(find.text('Stop-loss 5% below your buy price'), findsOneWidget);
+      expect(find.text('Waiting orders'), findsOneWidget);
+      expect(find.text('at ₹90 or lower  ·  Stop-loss at ₹80'), findsOneWidget);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(server.posts.single.$1, '/v1/practice');
+      expect(server.posts.single.$2, {'cancel': '0123456789'});
+    },
+  );
+
   testWidgets('a share with no price says so, not a profit of 0', (t) async {
     final d = samplePractice();
     (d['positions'] as List).first

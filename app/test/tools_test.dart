@@ -120,6 +120,55 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a buy can name its own price and stop-loss, and says when it waits',
+    (t) async {
+      final server = await _open(
+        t,
+        const PracticeOrderCard(symbol: 'SAMPLEA'),
+        results: {
+          'practice': {'ok': true, 'qty': 3, 'pending': true, 'limit': 95.5},
+        },
+      );
+      await t.enterText(find.byType(TextField).at(0), '3');
+      await t.tap(find.text('Custom'));
+      await t.tap(find.text('Percent'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Practice buy'));
+      await t.pumpAndSettle();
+      expect(find.text('Type the price you want to buy at.'), findsOneWidget);
+      expect(server.posts, isEmpty);
+      await t.enterText(find.byType(TextField).at(1), '95.5');
+      await t.enterText(find.byType(TextField).at(2), '80');
+      await t.tap(find.text('Practice buy'));
+      await t.pumpAndSettle();
+      expect(
+        find.text('Type a stop between 0.5 and 50 percent.'),
+        findsOneWidget,
+      );
+      await t.enterText(find.byType(TextField).at(2), '5');
+      await t.tap(find.text('Practice buy'));
+      await t.pumpAndSettle();
+      expect(server.posts.single.$2, {
+        'side': 'buy',
+        'symbol': 'SAMPLEA',
+        'qty': 3,
+        'anyway': false,
+        'limit': 95.5,
+        'stop_type': 'percent',
+        'stop_value': 5.0,
+      });
+      expect(
+        find.textContaining('Waiting to buy 3 SAMPLEA at ₹95.50 or lower'),
+        findsOneWidget,
+      );
+      // a sell has no price or stop of its own
+      await t.tap(find.text('Sell'));
+      await t.pumpAndSettle();
+      expect(find.text('Stop-loss'), findsNothing);
+    },
+  );
+
   testWidgets('a warning is shown first, and only a second tap goes past it', (
     t,
   ) async {

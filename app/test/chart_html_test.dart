@@ -113,6 +113,40 @@ void main() {
     });
   });
 
+  test(
+    'bars within a day are drawn by the clock, and no tag sits on the line',
+    () {
+      final bars = chartBars([
+        row('2026-12-24T09:20', 12),
+        row('2026-12-24T09:15', 10),
+        row('2026-12-24 09:25', 13), // not a time the server sends
+      ]);
+      expect(bars.map((b) => b.time), ['2026-12-24T09:15', '2026-12-24T09:20']);
+      // 09:15 read as UTC: the chart draws UTC, so its axis shows India's clock
+      expect(
+        bars.first.at,
+        DateTime.utc(2026, 12, 24, 9, 15).millisecondsSinceEpoch ~/ 1000,
+      );
+      final html = buildChartHtml(
+        bars: bars,
+        candles: false,
+        libJs: '',
+        average: 11,
+      );
+      expect(html, contains('timeVisible: true'));
+      expect(html, contains('"2026-12-24 09:20"'));
+      expect(html, contains('price: 11.0'));
+      expect(html, isNot(contains("title: 'You'")));
+      final daily = buildChartHtml(
+        bars: chartBars([row('2026-03-01', 10)]),
+        candles: false,
+        libJs: '',
+      );
+      expect(daily, contains('timeVisible: false'));
+      expect(daily, contains('"time":"2026-03-01"'));
+    },
+  );
+
   test('a recorded stop is drawn as its own line, and none is made up', () {
     final bars = [const ChartBar('2026-03-01', 1, 2, 0.5, 1.5, 10)];
     final withStop = buildChartHtml(

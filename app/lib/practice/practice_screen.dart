@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../data/action_client.dart';
 import '../data/json_read.dart';
 import '../data/services.dart';
 import '../shell/app_shell.dart';
@@ -11,6 +12,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/on_card.dart';
 import '../widgets/performance_chart.dart';
 import '../widgets/figure_text.dart';
+import '../widgets/form_parts.dart';
 import '../widgets/status_pill.dart';
 import '../widgets/store_view.dart';
 import 'practice_order.dart';
@@ -186,6 +188,14 @@ class _Portfolio extends StatelessWidget {
                                 color: Tokens.muted,
                               ),
                             ),
+                            if (stopWords(mapAt(p, 'stop')) != null)
+                              Text(
+                                stopWords(mapAt(p, 'stop'))!,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Tokens.muted,
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -218,9 +228,99 @@ class _Portfolio extends StatelessWidget {
                   ),
                 ),
               ),
+            if (rowsAt(d, 'waiting').isNotEmpty) _Waiting(rowsAt(d, 'waiting')),
           ],
         ],
       ),
+    );
+  }
+}
+
+/// The stop-loss the server keeps for a practice position, in words; null when it sent none.
+String? stopWords(Json? stop) => switch (strAt(stop, 'type')) {
+  'fixed' => 'Stop-loss at ${formatInr(numAt(stop, 'value'))}',
+  'percent' =>
+    'Stop-loss ${numAt(stop, 'value')?.toString().replaceFirst(RegExp(r'\.0$'), '')}% below your buy price',
+  'trailing' => 'Trailing stop-loss',
+  'none' => 'No stop-loss',
+  _ => null,
+};
+
+/// Practice buys still waiting for their price, each with a Cancel. Cancelling places nothing.
+class _Waiting extends StatelessWidget {
+  const _Waiting(this.rows);
+  final List<Json> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final sv = ServicesScope.of(context), job = sv.job('practice-cancel');
+    return ListenableBuilder(
+      listenable: job,
+      builder: (context, _) {
+        final r = job.result;
+        final problem = r == null || r is Done ? null : problemWords(r);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 12),
+            const Text(
+              'Waiting orders',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: Tokens.text,
+              ),
+            ),
+            for (final o in rows)
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${strAt(o, 'side') == 'sell' ? 'Sell' : 'Buy'} ${strAt(o, 'symbol') ?? 'Unknown'}  ×${qtyText(numAt(o, 'qty'))}',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: Tokens.text,
+                          ),
+                        ),
+                        Text(
+                          'at ${formatInr(numAt(o, 'limit'))} or ${strAt(o, 'side') == 'sell' ? 'higher' : 'lower'}'
+                          '${stopWords(mapAt(o, 'stop')) == null ? '' : '  ·  ${stopWords(mapAt(o, 'stop'))}'}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Tokens.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(64, Tokens.minTouch),
+                    ),
+                    onPressed: job.waiting || strAt(o, 'id') == null
+                        ? null
+                        : () => job.send(
+                            sv.actions,
+                            'practice',
+                            {'cancel': strAt(o, 'id')},
+                            waitFor: const Duration(seconds: 60),
+                            then: sv.practice.refresh,
+                          ),
+                    child: Text(
+                      'Cancel',
+                      semanticsLabel:
+                          'Cancel the waiting order for ${strAt(o, 'symbol') ?? 'this share'}',
+                    ),
+                  ),
+                ],
+              ),
+            if (problem != null) Problem(problem),
+          ],
+        );
+      },
     );
   }
 }

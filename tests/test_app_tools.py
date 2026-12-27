@@ -75,6 +75,34 @@ def test_a_practice_buy_and_sell_change_only_the_practice_account(tools, india):
     assert r["ok"] is False and "not in the practice account" in r["refused"]
 
 
+def test_a_practice_buy_can_carry_a_stop_and_wait_for_a_price(tools, india):
+    r = tools.run("practice", {**buy(), "stop_type": "percent", "stop_value": 5})
+    assert r["ok"] is True and r["price"] == 100.0 and "pending" not in r
+    pos = json.loads((india.state_dir / "paper_broker.json").read_text())["positions"]["SAMPLEA"]
+    assert pos["stop"] == {"type": "percent", "value": 5} and pos["qty"] == 5
+    # a price below the market's 100: nothing is bought, the order waits until it is cancelled
+    r = tools.run("practice", {**buy("SAMPLEB", qty=2), "limit": 90, "stop_type": "fixed", "stop_value": 80})
+    assert r == {"ok": True, "side": "buy", "symbol": "SAMPLEB", "qty": 2, "pending": True, "limit": 90.0, "last_price": 100.0}
+    assert "SAMPLEB" not in json.loads((india.state_dir / "paper_broker.json").read_text())["positions"]
+    waiting = json.loads((india.state_dir / "practice_limits.json").read_text())
+    assert [(o["symbol"], o["status"], o["validity"], o["stop"]) for o in waiting] == [
+        ("SAMPLEB", "open", "gtc", {"type": "fixed", "value": 80.0})]
+    # a price at or above the market's fills at once, like a real limit order
+    assert tools.run("practice", {**buy("SAMPLEC", qty=1), "limit": 120})["price"] == 100.0
+    # a stop at or above the buying price would sell the moment it is bought
+    r = tools.run("practice", {**buy("SAMPLED"), "limit": 90, "stop_type": "fixed", "stop_value": 90})
+    assert r["ok"] is False and "below your buying price" in r["refused"]
+    r = tools.run("practice", {**buy("SAMPLED"), "stop_type": "fixed", "stop_value": 100})
+    assert r["ok"] is False and "sell at once" in r["refused"]
+    written = tools.views.written
+    killswitch.path(india.state_dir).write_text(json.dumps({"at": "2026-12-14T09:00:00+05:30", "by": "terminal", "cancel_gtt": False}))
+    r = tools.run("practice", {"cancel": waiting[0]["id"]})   # allowed while halted: it places nothing
+    assert r == {"ok": True, "cancelled": True, "symbol": "SAMPLEB", "qty": 2.0} and tools.views.written == written + 1
+    assert json.loads((india.state_dir / "practice_limits.json").read_text())[0]["status"] == "cancelled"
+    assert "already cancelled" in tools.run("practice", {"cancel": waiting[0]["id"]})["refused"]
+    assert "no such" in tools.run("practice", {"cancel": "0000000000"})["refused"]
+
+
 def test_the_kill_switch_stops_practice_too_and_a_filter_warning_can_be_overridden(tools, india):
     r = tools.run("practice", buy("RISKY"))
     assert r["ok"] is False and "watch list" in r["warning"] and "refused" not in r
@@ -191,6 +219,17 @@ def test_a_backtest_is_started_then_polled(tools, monkeypatch):
     ("practice", {"side": "buy", "symbol": "SAMPLEA", "qty": True, "anyway": False}, False),
     ("practice", {"side": "buy", "symbol": "SAMPLEA", "qty": 1, "anyway": False, "real": True}, False),
     ("practice", {"side": ["buy"], "symbol": "SAMPLEA", "qty": 1, "anyway": False}, False),
+    ("practice", {"side": "buy", "symbol": "SAMPLEA", "qty": 1, "anyway": False, "stop_type": "percent", "stop_value": 5, "limit": 95.5}, True),
+    ("practice", {"side": "buy", "symbol": "SAMPLEA", "qty": 1, "anyway": False, "stop_type": "none"}, True),
+    ("practice", {"side": "buy", "symbol": "SAMPLEA", "qty": 1, "anyway": False, "stop_type": "none", "stop_value": 5}, False),
+    ("practice", {"side": "buy", "symbol": "SAMPLEA", "qty": 1, "anyway": False, "stop_type": "fixed"}, False),
+    ("practice", {"side": "buy", "symbol": "SAMPLEA", "qty": 1, "anyway": False, "stop_value": 5}, False),
+    ("practice", {"side": "buy", "symbol": "SAMPLEA", "qty": 1, "anyway": False, "stop_type": ["fixed"], "stop_value": 5}, False),
+    ("practice", {"side": "buy", "symbol": "SAMPLEA", "qty": 1, "anyway": False, "stop_type": "fixed", "stop_value": "90"}, False),
+    ("practice", {"side": "buy", "symbol": "SAMPLEA", "qty": 1, "anyway": False, "limit": 0}, False), ("practice", {"side": "buy", "symbol": "SAMPLEA", "qty": 1, "anyway": False, "limit": True}, False),
+    ("practice", {"side": "sell", "symbol": "SAMPLEA", "qty": 1, "anyway": False, "limit": 95}, False),
+    ("practice", {"cancel": "0123456789"}, True), ("practice", {"cancel": "../x"}, False),
+    ("practice", {"cancel": "0123456789", "side": "buy"}, False), ("practice", {"cancel": 5}, False),
     ("ask", {"question": "Is it cheap?", "symbol": None}, True),
     ("ask", {"question": " ", "symbol": None}, False),
     ("ask", {"question": "x" * 501, "symbol": None}, False),

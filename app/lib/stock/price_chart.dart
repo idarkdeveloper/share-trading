@@ -274,7 +274,16 @@ class _Candles extends CustomPainter {
 
 /// High, low, average volume and the change over the range, read from the candles. Missing values say "Not available".
 class RangeStats extends StatelessWidget {
-  const RangeStats(this.rows, {super.key});
+  const RangeStats(
+    this.rows, {
+    super.key,
+    this.session = false,
+    this.prevClose,
+  });
+
+  /// One session's bars: the change is then from [prevClose], the close before it, and is left out without one.
+  final bool session;
+  final double? prevClose;
   final List<Map<String, dynamic>> rows;
 
   @override
@@ -305,9 +314,9 @@ class RangeStats extends StatelessWidget {
         vol = formatInr(v.reduce((a, b) => a + b) / v.length)
             .replaceFirst('₹', '');
       }
-      final first = (c.first['c'] as num).toDouble(),
+      final first = session ? prevClose : (c.first['c'] as num).toDouble(),
           last = (c.last['c'] as num).toDouble();
-      if (first != 0) {
+      if (first != null && first > 0) {
         final s = formatSigned(last / first - 1, percent: true);
         chg = s.text;
         chgColor = s.tone == Tone.profit

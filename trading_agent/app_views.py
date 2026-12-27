@@ -624,13 +624,20 @@ class Views:
                "cash": round(cash, 2), "starting_cash": round(start, 2),
                "value": None if unpriced else round(total, 2), "pl": None if unpriced else round(total - start, 2),
                "pl_pct": round(total / start - 1, 4) if start and not unpriced else None,
-               "fees_paid": _num(d.get("fees_paid")), "positions": positions,
+               "fees_paid": _num(d.get("fees_paid")), "positions": positions, "waiting": self._practice_waiting(),
                "orders": [{k: (v if v is None or isinstance(v, _SCALARS) else None) for k, v in o.items()} for o in orders],
                "priced_at": min((t for t in (self._file_time(d) if stored or not from_nse else None,   # the older one
                                             f"{nse_day}T15:30:00+05:30" if from_nse else None) if t), default=None),
                "equity": self._practice_days(), "accounts": _scrub_tree(self.app.paper_accounts())}
         self._put(app_feed.PRACTICE_FILE, doc)
         return doc
+
+    def _practice_waiting(self) -> list[dict[str, Any]]:
+        """Practice orders still waiting for their price (practice_limits), oldest first."""
+        from .practice_limits import LimitBook
+        return [{**_plain({k: o.get(k) for k in ("id", "symbol", "side", "qty", "limit", "placed_at", "validity")}),
+                 "stop": _plain(o.get("stop")) or None}
+                for o in LimitBook(self.settings.state_dir).orders() if o.get("status") == "open"]
 
     def _practice_days(self) -> list[dict[str, Any]]:
         """The practice account's value at the end of each day the engine recorded it, oldest first (the last 400)."""
@@ -791,20 +798,35 @@ class Views:
 
     # -- one share ------------------------------------------------------------------------------------------------
     def _candles(self, code: str) -> dict[str, list[dict[str, Any]]]:
-        try:
-            bars = self.app.prices.history_ohlc(code, "1y")
-        except _FAILURES:
-            bars = []
-        rows = []
-        for b in bars if isinstance(bars, list) else []:
-            if not isinstance(b, dict):
-                continue
-            o, h, lo, c, v = (_num(b.get(k)) for k in ("open", "high", "low", "close", "volume"))
-            if c is None or o is None or h is None or lo is None:
-                continue
-            rows.append({"d": str(b.get("date"))[:10], "o": round(o, 2), "h": round(h, 2), "l": round(lo, 2),
-                         "c": round(c, 2), "v": v})
-        return {"1w": rows[-5:], "1m": rows[-22:], "1y": rows[-252:]}
+        def rows_of(get: Any, when: str = "date", size: int = 10) -> list[dict[str, Any]]:
+            try:
+                bars = get()
+            except _FAILURES:
+                bars = []
+            rows = []
+            for b in bars if isinstance(bars, list) else []:
+                if not isinstance(b, dict):
+                    continue
+                o, h, lo, c, v = (_num(b.get(k)) for k in ("open", "high", "low", "close", "volume"))
+                if c is None or o is None or h is None or lo is None:
+                    continue
+                rows.append({"d": str(b.get(when))[:size], "o": round(o, 2), "h": round(h, 2), "l": round(lo, 2),
+                             "c": round(c, 2), "v": v})
+            return rows
+        prices = self.app.prices
+        rows = rows_of(lambda: prices.history_ohlc(code, "1y"))
+        # the last session in 5-minute bars ("2026-12-24T09:15", India time); delayed like every free price here
+        day = rows_of(lambda: prices.history_intraday(code, "5m", "1d"), "ts", 16)
+        day = [r for r in day if r["d"][:10] == day[-1]["d"][:10]]
+        months: dict[str, dict[str, Any]] = {}   # every year there is, one bar a month: a day's bars would be megabytes
+        for r in rows_of(lambda: prices.history_ohlc(code, "max", ttl=86400.0)):
+            m = months.get(r["d"][:7])
+            if m is None:
+                months[r["d"][:7]] = dict(r)
+            else:
+                m.update(d=r["d"], h=max(m["h"], r["h"]), l=min(m["l"], r["l"]), c=r["c"],
+                         v=None if m["v"] is None or r["v"] is None else m["v"] + r["v"])
+        return {"1d": day, "1w": rows[-5:], "1m": rows[-22:], "1y": rows[-252:], "max": list(months.values())}
 
     def _holding(self, code: str) -> dict[str, Any] | None:
         snap = load_groww_snapshot(self.settings)   # the saved holdings file: no login, no call

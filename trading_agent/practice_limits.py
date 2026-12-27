@@ -10,6 +10,7 @@ The kill switch stops fills too (the checker does not run while HALT is set).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -17,7 +18,7 @@ import threading
 import uuid
 from datetime import datetime, time as dtime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from .timezones import IST
 
@@ -43,6 +44,14 @@ class LimitBook:
         self._now_fn = now_fn or (lambda: datetime.now(IST))
 
     # -- storage --------------------------------------------------------------
+    @contextlib.contextmanager
+    def _locked(self) -> Iterator[None]:
+        """One load-change-save at a time, across processes too: the dashboard's checker and the phone's bridge both
+        write this file (the same lock file scheme as the paper account's). Never held while an order is filled."""
+        from .news import _file_lock
+        with _LOCK, _file_lock(self.path.with_name(self.path.name + ".lock"), what="practice orders"):
+            yield
+
     def _load(self) -> list[dict[str, Any]]:
         try:
             data = json.loads(self.path.read_text())
@@ -94,7 +103,7 @@ class LimitBook:
         if (qty is not None and not qty > 0) or (notional is not None and not notional > 0):
             raise ValueError("the amount or number of shares must be above zero")
         now = self._now()
-        with _LOCK:
+        with self._locked():
             orders = self._load()
             self._expire(orders, now)
             if sum(1 for o in orders if o["status"] == "open") >= MAX_OPEN:
@@ -108,7 +117,7 @@ class LimitBook:
 
     def cancel(self, order_id: str) -> dict[str, Any]:
         now = self._now()
-        with _LOCK:
+        with self._locked():
             orders = self._load()
             self._expire(orders, now)
             o = next((x for x in orders if x["id"] == str(order_id)), None)
@@ -124,7 +133,7 @@ class LimitBook:
     def orders(self) -> list[dict[str, Any]]:
         """Open orders first (oldest first), then the most recent closed ones (newest first)."""
         now = self._now()
-        with _LOCK:
+        with self._locked():
             orders = self._load()
             if self._expire(orders, now):
                 self._save(orders)
@@ -139,7 +148,7 @@ class LimitBook:
         orders filled. A failed fill (a price outage, not enough cash, nothing to sell) leaves the order waiting, with
         the reason kept on it, and is tried again next minute."""
         now = now.astimezone(IST) if now is not None and now.tzinfo is not None else (now or self._now())
-        with _LOCK:
+        with self._locked():
             orders = self._load()
             changed = self._expire(orders, now)
             pending = [dict(o) for o in orders if o["status"] == "open"]
@@ -168,7 +177,7 @@ class LimitBook:
             results[o["id"]] = done
             filled.append({**o, **done})
         if results or changed:
-            with _LOCK:   # merge into the file as it is now: a cancel made meanwhile wins over a note, not over a fill
+            with self._locked():   # merge into the file as it is now: a cancel made meanwhile wins over a note, not over a fill
                 orders = self._load()
                 self._expire(orders, now)
                 for cur in orders:
