@@ -866,6 +866,7 @@
     return `<div class="apr-offer" data-offer="${esc(o.id)}">
       <div><b>${esc(o.side.toUpperCase())} ${esc(o.qty)} × ${esc(o.symbol)}</b> <span class="sub">#${esc(o.code)} · price ${inr(o.ref_price, 2)} · about ${inr(o.est_value)} · until ${esc(aprTime(o.expires_at))} IST</span></div>
       ${o.headline ? `<div class="sub">${esc(o.headline)}</div>` : ""}
+      ${o.cost ? `<div class="sub">${esc(o.cost)}</div>` : ""}
       ${rv ? `<ul class="apr-checks">${rv.checks.map(c => `<li class="${c.ok ? "ok" : "bad"}"><b aria-hidden="true">${c.ok ? "✓" : "✗"}</b> <span><b>${esc(c.name)}</b>: ${esc(c.text)}</span></li>`).join("")}</ul>
         <div class="sub">Price now ${inr(rv.price, 2)} · cash ${rv.cash != null ? inr(rv.cash) : "n/a"}</div>` : ""}
       <div class="row">

@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from .broker import OrderOutcomeUnknown
+from .offer_costs import cost_text
 from .state import atomic_write
 from .timezones import IST
 
@@ -1448,6 +1449,9 @@ def offer_text(offer: dict[str, Any], *, approvals_url: str | None = None, today
     lines = [f"<b>{'PRACTICE ' if dry else 'REAL '}{verb} OFFER #{_e(offer['code'])}</b>",
              f"{verb} {offer['qty']} × <b>{_e(offer['symbol'])}</b>, price {offer['ref_price']:,.2f}, about {_inr(offer['est_value'])}",
              f"Valid until {until} IST."]
+    cost = cost_text(offer)
+    if cost:
+        lines.insert(2, _e(cost))
     if offer.get("headline"):
         lines.append(_e(offer["headline"]))
     if today is not None:

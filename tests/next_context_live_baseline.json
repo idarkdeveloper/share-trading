@@ -12,12 +12,12 @@
   "sha256": "808b330e63304bf6733942499cd4bd2042a4671234361de5b2f8aae2883b5641"
  },
  "deals-dry": {
-  "bytes": 45180,
-  "sha256": "b9f86527da8172e089bf02fcf9240d0656962ae872a3d9fadd2fcf44516516b6"
+  "bytes": 45383,
+  "sha256": "2c352aef884666f28a648088b9932e21961227e1df1f9dfd5f496db1c1fc3418"
  },
  "deals-live": {
-  "bytes": 42787,
-  "sha256": "33fe66f694479ee8a2ea7da43b66aaa245224d69eed259ff3de17eca1d1615d1"
+  "bytes": 42947,
+  "sha256": "4c277a633310b6703411d3f5bf682c3cbe54b7b47d61a09757816065ddd08979"
  },
  "deals-off": {
   "bytes": 40313,

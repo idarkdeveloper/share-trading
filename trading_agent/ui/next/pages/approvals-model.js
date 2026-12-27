@@ -220,14 +220,14 @@
     else status = orderStatus({status: "pending"});
 
     return {id: idOk ? o.id : null, code: codeOk(o) ? o.code : NA, title: titleOf(o), modeWord: real ? "REAL" : "Practice", modeTone: real ? "loss" : "warning",
-      price: F.inr(o.ref_price), value: valueOf(o), until: F.ist(o.expires_at, ctx.now), expired: expired, headline: text(o.headline) || NA, confidence: text(o.confidence) || NA,
+      price: F.inr(o.ref_price), value: valueOf(o), cost: text(o.cost), until: F.ist(o.expires_at, ctx.now), expired: expired, headline: text(o.headline) || NA, confidence: text(o.confidence) || NA,
       made: F.ist(o.created_at, ctx.now), review: reviewView(entry, o, v, ctx.mode, ctx.now), status: status, actions: {review: review, place: place, reject: reject}};
   }
 
   // An offer that could not even be read: everything off, nothing thrown.
   function closedOffer(o) {
     var off = {enabled: false, reason: "This offer could not be read, so nothing can be done with it here."};
-    return {id: null, code: NA, title: NA, modeWord: "REAL", modeTone: "loss", price: NA, value: NA, until: "time not known", expired: true, headline: NA, confidence: NA, made: "time not known",
+    return {id: null, code: NA, title: NA, modeWord: "REAL", modeTone: "loss", price: NA, value: NA, cost: null, until: "time not known", expired: true, headline: NA, confidence: NA, made: "time not known",
       review: null, status: {word: "Unknown: " + NA, tone: "warning"}, actions: {review: Object.assign({helper: ""}, off), place: Object.assign({label: "Place REAL order"}, off), reject: Object.assign({}, off)}};
   }
 
@@ -319,6 +319,7 @@
         {label: "Price at review", value: F.inr(a.price) + " (" + when + ")"},
         {label: "Price in the offer", value: F.inr(o.ref_price)},
         {label: "Value in the offer", value: valueOf(o)},
+        {label: "Charges", value: text(o.cost) || NA},
         {label: "Cash at review", value: F.inr(a.cash)},
         {label: "Budget free", value: F.inr(ap.remaining)},
         {label: "Checks", value: passed ? "All " + checks.length + " passed at " + when : "Not all checks passed"},

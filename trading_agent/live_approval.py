@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .live_offers import Approvals, Deps, Refused, offer_text
+from .offer_costs import cost_text
 from .state import atomic_write
 from .timezones import IST
 
@@ -338,11 +339,12 @@ def offer_for_recommendation(settings: Any, rec: dict[str, Any], notifier: Any) 
 
 # ----------------------------------------------------------------------------------------------- the dashboard's API
 PUBLIC_FIELDS = ("id", "code", "side", "symbol", "qty", "ref_price", "est_value", "status", "mode", "created_at", "expires_at",
-                 "headline", "confidence", "filled", "fill_price", "error", "approved_via", "approved_at")
+                 "headline", "confidence", "filled", "fill_price", "error", "approved_via", "approved_at", "cost")   # cost: a sentence worked out here, not kept in the file
 
 
 def _public(o: dict[str, Any]) -> dict[str, Any]:
     out = {k: o.get(k) for k in PUBLIC_FIELDS}
+    out["cost"] = cost_text(o)
     out["remark"] = (o.get("order") or {}).get("remark")
     return out
 

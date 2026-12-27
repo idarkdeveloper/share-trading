@@ -16,7 +16,7 @@ import time
 from datetime import datetime, time as dtime, timedelta, timezone, tzinfo
 from typing import Any, Callable
 
-from . import fdwatch, killswitch
+from . import fdwatch, killswitch, offer_record
 from .config import Settings
 from .groww import GrowwTokenUnavailable, warn_token_block_once
 from .risk import check_stops
@@ -112,6 +112,7 @@ class Watcher:
         self._integration = integration  # IntegrationScheduler: the read-only live-services check at 08:35 IST
         self._app_feed = app_feed  # app_feed.AppFeed: the phone app's feed file (read-only, off unless APP_FEED)
         self._app_feed_thread: threading.Thread | None = None
+        self._record_at: float | None = None   # when the lasting offer record was last copied (offer_record.py)
         self._insider_thread: threading.Thread | None = None   # the insider-book refresh (insider_watch.py)
         self._unpollable: dict[str, Any] = {}   # BSE holding symbol -> the day its "no scrip code" note was logged
         self._ann_failed: dict[str, Any] = {}   # ticker -> the day its announcement failure was last warned about
@@ -764,6 +765,13 @@ class Watcher:
                                                       f"{d['qty_to']:g}, buy price {d['avg_from']:g} -> {d['avg_to']:g}" for d in done))
             except Exception:  # noqa: BLE001 - never stops the watch
                 log.exception("corporate-action normaliser failed")
+        if self._record_at is None or time.monotonic() - self._record_at >= offer_record.EVERY_S:
+            self._record_at = time.monotonic()   # set first: a failing copy is tried again in five minutes, not every tick
+            try:   # reads the offer book and the calls, writes only its own file
+                if offer_record.update(self.settings.state_dir, now, self._notifier):
+                    info["offer_record"] = "updated"
+            except Exception:  # noqa: BLE001 - the record never stops the watch
+                log.exception("offer record failed")
         if self._forward is not None:  # once a trading day after the close; returns at once (its own worker thread)
             try:
                 info["forward"] = self._forward.tick(now)

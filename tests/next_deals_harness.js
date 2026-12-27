@@ -1596,6 +1596,17 @@ check("shell: the count of offers is the engine's rows, shown only from 1, and t
   const v = App.interpret({ok: true, value: fxd("state_live")}, {ok: true, value: fxd("dry")}); assert.strictEqual(v.offers, 2);
 });
 
+check("offer cost: the engine's own sentence is on the offer and in the confirmation; without one the offer is as it was", () => {
+  const raw = AP("dry"), o = raw.approvals.data.open[0], c = ApprovalsModel.confirmation(o, fxd("review_ok"), raw.approvals.data, NOW);
+  assert.ok(/^Charges about ₹/.test(o.cost)); assert.strictEqual(mb(raw).offers[0].cost, o.cost);
+  assert.strictEqual(c.rows.find((r) => r.label === "Charges").value, o.cost);
+  for (const bad of [undefined, null, "", 5, {}]) {
+    const r2 = AP("dry"); r2.approvals.data.open[0].cost = bad; const v = mb(r2).offers[0], full = mb(raw).offers[0];
+    assert.strictEqual(v.cost, null); assert.deepStrictEqual(v.actions, full.actions);
+    assert.strictEqual(ApprovalsModel.confirmation(r2.approvals.data.open[0], fxd("review_ok"), r2.approvals.data, NOW).rows.find((r) => r.label === "Charges").value, "Not available");
+  }
+});
+
 // ==== Deals and orders in the Practice context (stage 9b, part 1, task 7) =====================================================================================================
 // The real page and its real sections over the document model (tests/next_context_rigs.js). In Practice the approvals and the order history are not drawn at all.
 const CTX = require("./next_context_rigs.js");

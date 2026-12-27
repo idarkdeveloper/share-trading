@@ -95,7 +95,7 @@
     return '<li class="dl-offer" tabindex="-1" data-offer="' + F.esc(id || "") + '" data-mode="' + F.esc(o.modeWord) + '">' +
       '<div class="dl-offer-top">' + Badge.html(TONE_BADGE[tone(o.modeTone)], o.modeWord) + '<strong class="dl-title">' + esc(o.title) + '</strong><span class="dl-code">#' + esc(o.code) + "</span></div>" +
       '<p class="dl-headline">' + esc(o.headline) + "</p>" +
-      '<dl class="dl-facts">' + dlRow("Price in the offer", o.price) + dlRow("Value", o.value) + dlRow("Valid until", o.until) + dlRow("Offered", o.made) + dlRow("Confidence", o.confidence) + "</dl>" +
+      '<dl class="dl-facts">' + dlRow("Price in the offer", o.price) + dlRow("Value", o.value) + dlRow("Valid until", o.until) + dlRow("Offered", o.made) + dlRow("Confidence", o.confidence) + "</dl>" + (o.cost ? '<p class="dl-note">' + esc(o.cost) + "</p>" : "") +
       '<p class="dl-status" data-tone="' + tone(o.status.tone) + '">' + Badge.html(TONE_BADGE[tone(o.status.tone)], o.status.word) + "</p>" +
       (result ? '<p class="dl-result" data-tone="' + tone(result.tone) + '">Result: ' + esc(result.text) + "</p>" : "") +
       reviewHtml(o.review) +

@@ -88,6 +88,9 @@ def test_the_page_helpers_run_as_they_stand():
 # (A later edit to this page must add its own pair here, so that it is listed and reviewed.)
 BEFORE_SHA256 = "4a4549996071f4d8a5ab5d652ff31fb8a4cfce15c640339922c63a70ecb8e17e"
 REVERTS: list[tuple[str, str]] = [
+    # 2026-12-27: what a waiting offer costs, the engine's own sentence (offer_costs.py)
+    ('''      ${o.cost ? `<div class="sub">${esc(o.cost)}</div>` : ""}
+''', ""),
     # 2026-12-26: the monthly report, in the card with your return: your shares against the same money in the Nifty 50 fund, in rupees
     ('''  // In rupees, after charges, against the same money in the Nifty 50 fund (monthly_report.py). The figures and what is missing are the engine's.
   function anMonthly(m, row){
