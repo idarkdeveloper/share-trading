@@ -393,6 +393,58 @@ void main() {
       expect(find.textContaining('http'), findsNothing);
     });
 
+    testWidgets('Events: dividends per share by ex-date, as sent', (t) async {
+      await open(t);
+      await t.tap(find.text('Events'));
+      await t.pumpAndSettle();
+      expect(find.text('Dividends'), findsOneWidget);
+      expect(find.text('15 Jul 2026'), findsOneWidget);
+      expect(find.text('₹6.50'), findsOneWidget);
+      expect(find.text('18 Jul 2025'), findsOneWidget);
+      expect(
+        find.text('Earnings dates and splits are not sent by the server yet.'),
+        findsOneWidget,
+      );
+    });
+
+    for (final (name, value, words) in <(String, Object?, String)>[
+      ('none paid', <Object>[], 'No dividend in the last ten years.'),
+      ('not read', null, 'The dividends could not be read just now.'),
+    ]) {
+      testWidgets('Events: dividends $name says so and shows no amount', (
+        t,
+      ) async {
+        await open(t, extra: {'dividends': value});
+        await t.tap(find.text('Events'));
+        await t.pumpAndSettle();
+        expect(find.text(words), findsOneWidget);
+        expect(find.text('₹6.50'), findsNothing);
+      });
+    }
+
+    testWidgets(
+      'Events: an older server sends no dividends, and the page says so',
+      (t) async {
+        await _open(t, {
+          '/v1/stock?symbol=SAMPLEA': (
+            200,
+            sampleStock()
+              ..addAll(sampleResearch())
+              ..remove('dividends'),
+          ),
+        });
+        await t.tap(find.text('Events'));
+        await t.pumpAndSettle();
+        expect(find.text('Dividends'), findsNothing);
+        expect(
+          find.text(
+            'Earnings dates, dividends and splits are not sent by the server yet.',
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
     testWidgets('a shareholding filing that could not be read says so', (
       t,
     ) async {
