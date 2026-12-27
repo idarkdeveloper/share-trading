@@ -8,7 +8,9 @@ import 'helpers.dart';
 
 const _id = 'a1b2c3d4e5f6';
 
-Map<String, dynamic> _offer({String mode = 'dry'}) => {
+const _cost = 'Charges about ₹12 to buy and later sell. (sample)';
+
+Map<String, dynamic> _offer({String mode = 'dry', Object? cost}) => {
   'id': _id,
   'code': 'A1B2',
   'side': 'buy',
@@ -16,6 +18,7 @@ Map<String, dynamic> _offer({String mode = 'dry'}) => {
   'qty': 2,
   'ref_price': 100,
   'est_value': 200,
+  'cost': ?cost,
   'status': 'pending',
   'mode': mode,
   'created_at': '2026-12-14T07:50:00+00:00',
@@ -55,11 +58,14 @@ Future<(FakeServer, AppServices)> _open(
   String mode = 'dry',
   Size size = const Size(390, 1800),
   double? price = 100.5,
+  Object? cost,
 }) async {
   final routes = standardRoutes(
     mode: sampleMode(badge: mode == 'dry' ? 'dry' : 'approve', text: 'x'),
     offers: {
-      ...sampleOffers(open: [_offer(mode: mode)]),
+      ...sampleOffers(
+        open: [_offer(mode: mode, cost: cost)],
+      ),
       'remaining': 99800,
     },
   );
@@ -124,6 +130,38 @@ void main() {
       expect(find.text('Safety checks, run again just now'), findsOneWidget);
     },
   );
+
+  testWidgets("the server's cost sentence is shown under the order value", (
+    t,
+  ) async {
+    await _open(t, cost: _cost);
+    expect(find.text(_cost), findsOneWidget);
+    expect(
+      t.getTopLeft(find.text(_cost)).dy,
+      greaterThan(t.getTopLeft(find.text('Order value')).dy),
+    );
+    expect(
+      t.getTopLeft(find.text(_cost)).dy,
+      lessThan(t.getTopLeft(find.text('Cash after')).dy),
+    );
+  });
+
+  for (final (name, cost) in <(String, Object?)>[
+    ('missing', null),
+    ('empty', ''),
+    ('blank', '   '),
+    ('not text', 12),
+  ]) {
+    testWidgets('no cost line when the field is $name', (t) async {
+      await _open(t, cost: cost);
+      expect(find.textContaining('Charges'), findsNothing);
+      expect(
+        find.text('₹200'),
+        findsOneWidget,
+      ); // the order value is still there
+      expect(find.text('12'), findsNothing);
+    });
+  }
 
   testWidgets('the amounts use the rupee format and never show NaN', (t) async {
     await _open(t, price: null);
