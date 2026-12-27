@@ -150,7 +150,7 @@ def update(state_dir: Path, now: datetime | None = None, notifier: Any = None) -
     if moved is not None:
         log.error("the offer record could not be read; it was set aside as %s and a new one was started", moved.name)
         if notifier is not None:
-            notifier.send("[RECORD] the offer record could not be read",
+            notifier.send("[RECORD] the lasting record of calls could not be read",
                           f"It was set aside as state/{moved.name} and a new record was started with what is still kept. No order or offer "
                           "is affected. An earlier copy is in state/backups.")
     return changed

@@ -133,11 +133,10 @@ def test_the_watch_copies_every_five_minutes_and_a_failure_never_stops_it(settin
         raise RuntimeError("disk full")
     monkeypatch.setattr(rec_mod, "update", boom)
     w = watch_mod.Watcher(settings, every=60)
-    monkeypatch.setattr(w, "market_window_open", lambda now=None: False)
-    night = datetime(2026, 12, 27, 22, 0, tzinfo=IST)   # a Sunday night: the record is copied outside market hours too
+    monkeypatch.setattr(w, "market_window_open", lambda now=None: False)   # the record is copied outside market hours too
     for _ in range(3):
-        assert w.tick(night)["skipped"] is True
+        assert w.tick()["skipped"] is True
     assert calls == [settings.state_dir]
     clock[0] += 301
-    w.tick(night)
+    w.tick()
     assert len(calls) == 2
