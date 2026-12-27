@@ -106,7 +106,11 @@ MockClient demoClient({DateTime Function()? now}) {
           'summary': 'Sample mode: nothing real was stopped.',
         },
       };
-      return http.Response(jsonEncode(res), 200);
+      return http.Response(
+        jsonEncode(res),
+        200,
+        headers: const {'content-type': 'application/json; charset=utf-8'},
+      );
     }
     final n = (now ?? DateTime.now)();
     final stamp =
@@ -401,7 +405,12 @@ MockClient demoClient({DateTime Function()? now}) {
         code = 404;
         body = {'error': 'not found'};
     }
-    return http.Response(jsonEncode(body), code);
+    // utf-8 said out loud: without it the reply is Latin-1 and a rupee sign in sample text cannot be sent
+    return http.Response(
+      jsonEncode(body),
+      code,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
   });
 }
 
@@ -626,6 +635,7 @@ Map<String, dynamic> _offerNow(DateTime n, String status) => {
   'qty': 2,
   'ref_price': 100,
   'est_value': 200,
+  'cost': 'Charges about ₹36 to buy and later sell. The price must rise 17.94% before you are ahead. Small order: charges take a large share of it. (sample)',
   'status': status,
   'mode': 'dry',
   'created_at': n.toUtc().toIso8601String(),

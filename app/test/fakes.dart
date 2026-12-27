@@ -103,7 +103,7 @@ class FakeServer {
       posts.add((r.url.path, jsonDecode(r.body) as Map<String, dynamic>));
       final hit = postRoutes[r.url.path];
       return hit != null
-          ? http.Response(jsonEncode(hit.$2), hit.$1)
+          ? _json(hit.$2, hit.$1)
           : http.Response(
               jsonEncode({'request': _idFor(r.url.path.split('/').last)}),
               202,
@@ -118,7 +118,7 @@ class FakeServer {
           results[kind] ??
           (kind == 'stop' ? result : null) ??
           {'ok': true, 'kind': kind, 'summary': 'Stopped.'};
-      return http.Response(jsonEncode(body), 200);
+      return _json(body, 200);
     }
     final key = r.url.query.isEmpty
         ? r.url.path
@@ -128,7 +128,7 @@ class FakeServer {
     if (hit == null) {
       return http.Response(jsonEncode({'error': 'not found'}), 404);
     }
-    return http.Response(jsonEncode(hit.$2), hit.$1);
+    return _json(hit.$2, hit.$1);
   });
 
   AppServices services({DateTime? now, AppUpdate? update}) {
@@ -613,3 +613,10 @@ class ThrowingStore implements LeftAtStore {
   @override
   Future<void> write(DateTime? t) async {}
 }
+
+/// A reply as the real server sends it: JSON in UTF-8 (the http package's default is Latin-1, which has no rupee sign).
+http.Response _json(Object? body, int code) => http.Response(
+  jsonEncode(body),
+  code,
+  headers: const {'content-type': 'application/json; charset=utf-8'},
+);

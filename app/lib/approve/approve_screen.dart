@@ -224,6 +224,19 @@ class _Body extends StatelessWidget {
                       : 'about ${formatInr(bound.price)}',
                 ),
               _row('Order value', formatInr(est)),
+              // the server's own sentence, shown as sent: no cost is worked out here
+              if ((strAt(l, 'cost') ?? '').trim().isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Text(
+                    strAt(l, 'cost')!.trim(),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Tokens.muted,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
               _row('Cash after', formatInr(cashAfter)),
               _row('Budget left after', formatInr(budgetAfter)),
               const SizedBox(height: 6),
