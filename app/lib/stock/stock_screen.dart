@@ -640,10 +640,14 @@ class _StockScreenState extends State<StockScreen>
         if (strAt(r, 'symbol') == widget.symbol) numAt(r, 'trigger'),
     ].nonNulls.firstOrNull?.toDouble();
     final closes = _closes(d, range);
-    final change = closes.length >= 2 && closes.first != 0
+    // one session is measured from the close before it, as the header is; the first 5-minute bar is not a start
+    final from = range == '1D'
+        ? numAt(d, 'prev_close')?.toDouble()
+        : (closes.length >= 2 ? closes.first : null);
+    final change = closes.isNotEmpty && from != null && from > 0
         ? (
-            amount: formatSigned(closes.last - closes.first),
-            pct: formatSigned(closes.last / closes.first - 1, percent: true),
+            amount: formatSigned(closes.last - from),
+            pct: formatSigned(closes.last / from - 1, percent: true),
           )
         : null;
     return Glass(
@@ -691,7 +695,11 @@ class _StockScreenState extends State<StockScreen>
           const SizedBox(height: 8),
           Row(children: [for (final r in _ranges) _rangeChip(d, r, range)]),
           const SizedBox(height: 8),
-          RangeStats(_rows(d, range)),
+          RangeStats(
+            _rows(d, range),
+            session: range == '1D',
+            prevClose: numAt(d, 'prev_close')?.toDouble(),
+          ),
         ],
       ),
     );

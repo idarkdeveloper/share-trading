@@ -82,6 +82,37 @@ def test_cancel_and_a_failed_fill_keeps_waiting_with_its_reason(tmp_path):
         book.cancel("nope")
 
 
+_ADDER = """
+import sys, time
+from pathlib import Path
+from trading_agent.practice_limits import LimitBook
+book, tag = LimitBook(Path(sys.argv[1])), sys.argv[2]
+while not (Path(sys.argv[1]) / "go").exists():
+    time.sleep(0.01)
+for i in range(12):
+    book.add(f"{tag}{i}", "buy", 10.0, qty=1.0, validity="gtc")
+    book.orders()
+"""
+
+
+def test_two_processes_placing_orders_at_once_lose_none(tmp_path):
+    """The dashboard's checker and the phone's bridge are two processes on one file: every order placed must be there."""
+    import subprocess
+    import sys
+    procs = [subprocess.Popen([sys.executable, "-c", _ADDER, str(tmp_path), tag]) for tag in ("A", "B", "C")]
+    (tmp_path / "go").write_text("")   # all three start together
+    book = LimitBook(tmp_path)
+    while any(p.poll() is None for p in procs):   # this process cancels and sweeps meanwhile, like the checker
+        for o in book.orders():
+            if o["status"] == "open" and o["symbol"].endswith("0"):
+                book.cancel(o["id"])
+    assert [p.returncode for p in procs] == [0, 0, 0]
+    import json
+    saved = json.loads((tmp_path / "practice_limits.json").read_text())
+    assert sorted(o["symbol"] for o in saved) == sorted(f"{t}{i}" for t in "ABC" for i in range(12))
+    assert not list(tmp_path.glob("*.lock"))
+
+
 def test_orders_are_validated(tmp_path):
     book = LimitBook(tmp_path, now_fn=Clock(MON_10))
     for kw in ({"qty": 1, "limit": 0}, {"qty": None, "limit": 10}, {"qty": -1, "limit": 10}):

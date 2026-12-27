@@ -239,7 +239,8 @@ class _Portfolio extends StatelessWidget {
 /// The stop-loss the server keeps for a practice position, in words; null when it sent none.
 String? stopWords(Json? stop) => switch (strAt(stop, 'type')) {
   'fixed' => 'Stop-loss at ${formatInr(numAt(stop, 'value'))}',
-  'percent' => 'Stop-loss ${numAt(stop, 'value')}% below your buy price',
+  'percent' =>
+    'Stop-loss ${numAt(stop, 'value')?.toString().replaceFirst(RegExp(r'\.0$'), '')}% below your buy price',
   'trailing' => 'Trailing stop-loss',
   'none' => 'No stop-loss',
   _ => null,

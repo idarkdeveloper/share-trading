@@ -128,7 +128,10 @@ void main() {
             'stop': {'type': 'fixed', 'value': 80.0},
           },
         ];
-      (d['positions'] as List).first['stop'] = {'type': 'percent', 'value': 5};
+      (d['positions'] as List).first['stop'] = {
+        'type': 'percent',
+        'value': 5.0,
+      };
       final server = FakeServer(standardRoutes()..['/v1/practice'] = (200, d))
         ..results['practice'] = {'ok': true, 'cancelled': true};
       final sv = server.services();
