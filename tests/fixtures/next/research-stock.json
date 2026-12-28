@@ -95,7 +95,8 @@
    "avg_entry_price": 112.5,
    "stop": 103.19,
    "stop_type": "trailing",
-   "stop_label": "trailing"
+   "stop_label": "trailing",
+   "paper": true
   },
   "band": null,
   "band_note": null,
