@@ -622,6 +622,7 @@ class Settings:
     digest_claude_model: str = "claude-haiku-5-5"
     digest_bulletin: bool = True  # the market bulletin (Nifty levels, global markets, commodities, concept) in the evening email
     digest_charts: bool = True  # its chart images (needs matplotlib); False sends the bulletin as text only
+    monthly_report: bool = False  # MONTHLY_REPORT: a reminder to import the Groww report, then one message a month (monthly_message.py)
     # Dead-man's switch: the watch loop pings this https URL every minute (healthchecks.io style); the path is a secret.
     heartbeat_url: str | None = None
     # Extra Host names the dashboard answers to besides localhost (a tailnet name); anything else gets 421.
@@ -865,6 +866,7 @@ def load_settings(dotenv: Path | None = Path(".env")) -> Settings:
         digest_claude_model=env("DIGEST_CLAUDE_MODEL") or "claude-haiku-5-5",
         digest_bulletin=_bool(env("DIGEST_BULLETIN"), True),
         digest_charts=_bool(env("DIGEST_CHARTS"), True),
+        monthly_report=_bool(env("MONTHLY_REPORT"), False),
         heartbeat_url=heartbeat_url,
         allowed_hosts=allowed_hosts,
         telegram_bot_token=telegram_token,

@@ -1,6 +1,6 @@
 # Plan: a monthly report, "Did my shares beat the index fund?"
 
-Status: draft, 27 Dec 2026. Nothing is built. Three choices for the owner are at the end; each has a default.
+Status: approved 27 Dec 2026 with all three defaults. Parts 1 and 2 are built; part 3 (the phone) is not.
 
 **Goal.** Once a month, one short message that says, in rupees and after charges, whether the owner's real shares did
 better than the same money in a Nifty 50 fund, which shares caused it, and whether too much sits in one share.

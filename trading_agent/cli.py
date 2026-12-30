@@ -2570,6 +2570,8 @@ def cmd_watch(args: argparse.Namespace) -> int:
     holidays = _market_holidays(settings)
     digest = make_scheduler(settings, notifier, data=data, prices=free_prices(settings), news=news, holidays=holidays,
                             practice=broker if isinstance(broker, LocalPaperBroker) else None)
+    from .monthly_message import MonthlyScheduler
+    monthly = MonthlyScheduler(settings, notifier, free_prices(settings), holidays)
     from .forward_schedule import ForwardScheduler, run_forward_due
     from .heartbeat import Heartbeat
     from .backup import make_scheduler as make_backup_scheduler
@@ -2607,7 +2609,7 @@ def cmd_watch(args: argparse.Namespace) -> int:
         from .paper_refs import update as update_paper_refs   # the Nifty 50 line beside every account (never raises)
         print(update_paper_refs(settings.state_dir, forward_prices))
     forward = ForwardScheduler(settings.state_dir, after_close, holidays=holidays)
-    w = Watcher(settings, every=args.every, news=news, digest=digest, forward=forward,
+    w = Watcher(settings, every=args.every, news=news, digest=digest, monthly=monthly, forward=forward,
                 integration=make_integration_scheduler(settings, notifier, holidays),
                 backup=make_backup_scheduler(settings, holidays), close_snapshot=close_snapshot, app_feed=app_feed,
                 heartbeat=Heartbeat(settings.heartbeat_url, fail_enabled=True if settings.heartbeat_fail else None),

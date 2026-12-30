@@ -3455,7 +3455,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 self._json(app.trade_worst())
             elif path == "/api/groww-reports":
                 got = app.groww_reports()
-                from .monthly_report import record   # a complete month is kept here, by the dashboard only (the phone bridge just reads)
+                from .monthly_report import record   # a complete month is kept here and by the monthly message; the phone bridge just reads
                 record((app._parent or app).settings.state_dir, got["monthly"])
                 self._json(got)
             elif path == "/api/portfolio-news":

@@ -82,7 +82,7 @@ class Watcher:
                  news: Any | None = None, broker_factory: Callable[[], Any] | None = None,
                  digest: Any | None = None, forward: Any | None = None, heartbeat: Any | None = None,
                  integration: Any | None = None, backup: Any | None = None, close_snapshot: Any | None = None,
-                 app_feed: Any | None = None):
+                 app_feed: Any | None = None, monthly: Any | None = None):
         self.settings = settings
         self._broker_factory = broker_factory  # builds the broker later when it could not be built at start
         self._blocked_until: datetime | None = None
@@ -107,6 +107,7 @@ class Watcher:
         self._warned_news_tg = False
         self._story_thread: threading.Thread | None = None
         self._digest = digest  # DigestScheduler: the morning and evening emails (own worker thread)
+        self._monthly = monthly  # MonthlyScheduler: the monthly reminder and report (own worker thread; off unless MONTHLY_REPORT)
         self._forward = forward  # ForwardScheduler: the paper forward test, once a trading day after the close
         self._backup = backup  # BackupScheduler: copies the state files once a trading day after the close
         self._integration = integration  # IntegrationScheduler: the read-only live-services check at 08:35 IST
@@ -748,6 +749,11 @@ class Watcher:
                 info["digest"] = self._digest.tick(now)
             except Exception:  # noqa: BLE001 - the emails never stop the watch
                 log.exception("daily email check failed")
+        if self._monthly is not None:  # returns at once
+            try:
+                info["monthly"] = self._monthly.tick(now)
+            except Exception:  # noqa: BLE001 - never stops the watch
+                log.exception("monthly report check failed")
         self._mark("market data")
         info["market_data"] = self.poll_market_data(now)
         self._mark("insider book")
