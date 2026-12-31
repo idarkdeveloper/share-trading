@@ -535,11 +535,12 @@ async function checkPortfolioBigFigures(browser, base, problems) {
 }
 
 // The Portfolio holdings table, fed from the fixture (the sample dashboard has no Groww holdings): the Stop at Groww column must be inside the
-// visible box without scrolling sideways at 1024 and 768 px, and the Symbol column must stay in view when the table is scrolled to its end.
+// visible box without scrolling sideways at 1024 px, and the Symbol column must stay in view when the table is scrolled to its end. Below 1024 px each holding is a card:
+// every figure of it must be inside the box, with nothing to scroll sideways and no two cells on top of each other.
 async function checkPortfolioStopColumn(browser, base, problems) {
   const fx = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'next', 'portfolio-live.json'), 'utf8'));
   const origin = new URL(base).origin;
-  for (const width of [1024, 768]) {
+  for (const width of [1024, 768, 390, 360]) {
     const ctx = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
     const fail = (msg) => problems.push(`portfolio stop column @${width}: ${msg}`);
@@ -557,6 +558,21 @@ async function checkPortfolioStopColumn(browser, base, problems) {
     await page.goto(`${base}/next#portfolio`, { waitUntil: 'load', timeout: 30000 });
     try { await page.waitForSelector('.pf-table tbody tr', { timeout: 15000 }); } catch (e) { fail('the holdings table did not draw'); await ctx.close(); continue; }
     await page.evaluate(() => document.fonts.ready);
+    if (width < 1024) {
+      const c = await page.evaluate(() => {
+        const box = document.querySelector('.pf-table'), b = box.getBoundingClientRect(), bad = [];
+        box.querySelectorAll('tbody tr').forEach((tr) => {
+          const cells = [...tr.children].map((td) => [td.className || 'symbol', td.getBoundingClientRect(), td.scrollWidth - td.clientWidth]);
+          cells.forEach(([n, r, more], i) => {
+            if (r.width < 1 || r.left < b.left - 0.5 || r.right > b.right + 0.5 || more > 1) bad.push(`${n} is cut`);
+            cells.slice(i + 1).forEach(([m, q]) => { if (r.left < q.right - 0.5 && q.left < r.right - 0.5 && r.top < q.bottom - 0.5 && q.top < r.bottom - 0.5) bad.push(`${n} is over ${m}`); });
+          });
+        });
+        return { bad, wide: box.scrollWidth > box.clientWidth + 1, rows: box.querySelectorAll('tbody tr').length, page: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+      });
+      if (!c.rows || c.wide || c.page || c.bad.length) fail(`the holdings cards do not fit: ${JSON.stringify(c)}`);
+      await ctx.close(); continue;
+    }
     const r = await page.evaluate(() => {
       const box = document.querySelector('.pf-table'), b = box.getBoundingClientRect();
       const th = [...box.querySelectorAll('thead th')].find((t) => /Stop at Groww/.test(t.textContent)), tb = th.getBoundingClientRect();
@@ -2557,13 +2573,15 @@ async function scRatingCheck(page, fail) { ratingProblems(await scRatingUnits(pa
 const SC_SHELL_READS = ['/api/state', '/api/approvals', '/api/freshness', '/api/search'];
 const SC_BIG = ['NIFTY100', 'NIFTY200', 'NIFTY500', 'NIFTYMIDCAP150', 'NIFTYSMALLCAP250', 'SP500_US', 'FTSE100_UK', 'TOPIX100_JP'];
 const SC_SHELL_FILES = /^\/(next(\/[A-Za-z0-9._\/-]*)?|static\/[A-Za-z0-9._-]+|fonts\/[A-Za-z0-9._-]+|favicon[^/]*)$/;
+// one of the shell's files, with nothing after its name but the stamp of its contents that the server writes into the page (?v= and 16 hex digits)
+const shellFile = (p, search) => SC_SHELL_FILES.test(p) && (search === '' || (p.startsWith('/next/static/') && /^\?v=[0-9a-f]{16}$/.test(search)));
 function scHandler(st) {
   return (origin, fail) => (route) => {
     const r = route.request(), u = new URL(r.url()), p = u.pathname;
     if (u.origin !== origin) { fail(`blocked request to another host ${r.method()} ${r.url()}`); return route.abort(); }
     if (r.method() !== 'GET') { fail(`blocked ${r.method()} ${p}`); return route.abort(); }
     if (st.strict && !p.startsWith('/api/')) {
-      if (!SC_SHELL_FILES.test(p) || u.search) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
+      if (!shellFile(p, u.search)) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
       return route.continue();
     }
     if (!p.startsWith('/api/')) return route.continue();
@@ -3055,7 +3073,7 @@ function h9Handler(st) {
     if (u.origin !== origin) { fail(`blocked request to another host ${r.method()} ${r.url()}`); return route.abort(); }
     if (r.method() !== 'GET') { fail(`blocked ${r.method()} ${p}: the page only reads`); return route.abort(); }
     if (!p.startsWith('/api/')) {
-      if (!SC_SHELL_FILES.test(p) || u.search) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
+      if (!shellFile(p, u.search)) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
       return route.continue();
     }
     const n = st.log.filter((l) => l.path === p).length;
@@ -3521,7 +3539,7 @@ function s9sHandler(st) {
     if (u.origin !== origin) { fail(`blocked request to another host ${m} ${r.url()}`); return route.abort(); }
     if (m === 'GET') {
       if (!p.startsWith('/api/')) {
-        if (!SC_SHELL_FILES.test(p) || u.search) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
+        if (!shellFile(p, u.search)) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
         return route.continue();
       }
       const n = st.log.filter((l) => l.method === 'GET' && l.path === p).length;
@@ -4216,7 +4234,7 @@ function s9bHandler(st) {
     const answer = (v) => (v && v.__error ? json(v.__error.status, Object.assign({ error: v.__error.message }, Object.fromEntries(Object.entries(v.__error).filter(([k]) => k !== 'status' && k !== 'message')))) : json(200, v));   // a refusal keeps the flags the engine sends beside its words
     if (m === 'GET') {
       if (!practice && !p.startsWith('/api/')) {
-        if (!SC_SHELL_FILES.test(p) || u.search) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
+        if (!shellFile(p, u.search)) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
         return route.continue();
       }
       st.log.push({ method: 'GET', path: p, search: u.search });
@@ -4506,7 +4524,7 @@ function s9b2Handler(st) {
     const answer = (v) => (v && v.__error ? json(v.__error.status, Object.assign({ error: v.__error.message }, Object.fromEntries(Object.entries(v.__error).filter(([k]) => k !== 'status' && k !== 'message')))) : json(200, v));
     if (m === 'GET') {
       if (!practice && !p.startsWith('/api/')) {
-        if (!SC_SHELL_FILES.test(p) || u.search) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
+        if (!shellFile(p, u.search)) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
         return route.continue();   // (the sample server serves the shell's own files; nothing else gets past this handler)
       }
       st.log.push({ method: 'GET', path: p, search: u.search });
@@ -4878,7 +4896,7 @@ function s9b3Handler(st) {
     const answer = (v) => (v && v.__error ? json(v.__error.status, { error: v.__error.message }) : json(200, v));
     if (m === 'GET') {
       if (!practice && !replay && !p.startsWith('/api/')) {
-        if (!SC_SHELL_FILES.test(p) || u.search) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
+        if (!shellFile(p, u.search)) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
         return route.continue();   // (the sample server serves the shell's own files; nothing else gets past this handler)
       }
       st.log.push({ method: 'GET', path: p, search: u.search });
@@ -5546,7 +5564,7 @@ function s9b4Handler(st) {
     if (m !== 'GET') { st.log.push({ method: m, path: p, key: p }); fail(`blocked ${m} ${p}: this part sends nothing`); return route.abort(); }
     const json = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (!practice && !p.startsWith('/api/')) {
-      if (!SC_SHELL_FILES.test(p) || u.search) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
+      if (!shellFile(p, u.search)) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`);
       return route.continue();   // (the sample server serves the shell's own files; nothing else gets past this handler)
     }
     const rec = { method: m, path: p, key: s9b4Key(p, u) };
@@ -6090,7 +6108,7 @@ function s9cHandler(st) {
       return json(202, job);
     }
     if (m !== 'GET') { fail(`blocked ${m} ${p}`); return route.abort(); }
-    if (!p.startsWith('/api/')) { if (!SC_SHELL_FILES.test(p) || u.search) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`); return route.continue(); }
+    if (!p.startsWith('/api/')) { if (!shellFile(p, u.search)) fail(`a request that is not one of the shell's files: GET ${p}${u.search}`); return route.continue(); }
     S9C_TALLY.gets += 1;
     const a = p === '/api/state' ? st.state : st.answers[p], v = typeof a === 'function' ? a(u) : a;
     if (v === undefined) { fail(`no fixture for GET ${p}${u.search}`); return json(404, { error: 'no fixture' }); }
@@ -6098,11 +6116,17 @@ function s9cHandler(st) {
   };
 }
 async function s9cChecks(page, st, width, fail) {
-  const bar = await page.evaluate(() => {   // the bar of pages: all eight inside the window and readable, and at the end of the page nothing is left behind it
+  const more = page.locator('#nav-more'), folded = await more.isVisible();   // on a phone the last four pages wait behind More
+  if (folded !== (width < 700)) fail(`More is ${folded ? 'drawn' : 'missing'} at ${width} px`);
+  const top = await page.evaluate(() => document.querySelector('#nav').getBoundingClientRect().top);
+  const press = folded && !st.def.dialog;   // an open dialog covers the bar
+  if (press) await more.click();
+  const bar = await page.evaluate((top) => {   // the bar of pages: all eight inside the window and readable, and at the end of the page nothing is left behind it
     window.scrollTo(0, document.documentElement.scrollHeight);
-    const n = document.querySelector('#nav').getBoundingClientRect(), links = [...document.querySelectorAll('#nav a')], w = document.documentElement.clientWidth, h = window.innerHeight;
-    return { names: links.map((a) => a.querySelector('.nav-label').textContent), out: links.filter((a) => { const b = a.getBoundingClientRect(), t = a.querySelector('.nav-label'); return b.left < 0 || b.right > w || b.top < 0 || b.bottom > h || t.scrollWidth > t.clientWidth + 1 || t.getBoundingClientRect().height > 20; }).length, behind: document.querySelector('#page').getBoundingClientRect().bottom > n.top };
-  });
+    const links = [...document.querySelectorAll('#nav a')], w = document.documentElement.clientWidth, h = window.innerHeight;
+    return { names: links.map((a) => a.querySelector('.nav-label').textContent), out: links.filter((a) => { const b = a.getBoundingClientRect(), t = a.querySelector('.nav-label'); return b.left < 0 || b.right > w || b.top < 0 || b.bottom > h || t.scrollWidth > t.clientWidth + 1 || t.getBoundingClientRect().height > 20; }).length, behind: document.querySelector('#page').getBoundingClientRect().bottom > top };
+  }, top);
+  if (press) { await page.keyboard.press('Escape'); if (await page.evaluate(() => document.querySelector('#nav').hasAttribute('data-open') || document.activeElement.id !== 'nav-more')) fail('Escape does not close More and give it the focus back'); }
   s9b3Same(fail, 'the pages of the bar', bar.names, ['Overview', 'Portfolio', 'Deals', 'Research', 'Strategy', 'Replay', 'Screener', 'Health']);
   if (bar.out) fail(`${bar.out} page(s) of the bar are cut, wrapped or outside the window`);
   if (bar.behind) fail('the end of the page stays behind the bar');

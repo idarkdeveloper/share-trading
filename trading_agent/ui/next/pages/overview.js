@@ -76,7 +76,7 @@
       return "<tr>" + COLUMNS.map(function (c) {
         var v = r[c[1]];
         var tag = c[1] === "size" && r.sourceTag ? ' <span class="ov-tag">' + esc(r.sourceTag) + "</span>" : "";   // the deal's own source, only beside a size with no ₹
-        return "<td>" + (c[1] === "action" ? Badge.html(v.kind, v.word) : esc(v) + tag) + "</td>";
+        return '<td data-label="' + esc(c[0]) + '">' + (c[1] === "action" ? Badge.html(v.kind, v.word) : esc(v) + tag) + "</td>";
       }).join("") + "</tr>";
     }).join("");
     return '<p class="ov-note">Disclosed deals are inputs to research, not recommendations.</p><div class="table-box ov-table" tabindex="0" role="region" aria-label="Investor activity"><table><caption class="ov-sr">Investor activity, newest first</caption><thead>' + head +

@@ -39,7 +39,7 @@
       if (typeof c.href === "string" && RESEARCH_LINK.test(c.href)) body = '<a href="' + esc(c.href) + '">' + body + "</a>";
       main = esc(c.lead) + body + esc(c.tail) + (c.inline ? ' <span class="dx-sub dx-inline">' + esc(c.inline) + "</span>" : "");
     }
-    return '<td class="dx-c-' + esc(col.key) + '"' + (col.align ? ' data-align="' + col.align + '"' : "") + (col.important ? ' data-key="true"' : "") + (c.tone && tone(c.tone) !== "none" ? ' data-tone="' + tone(c.tone) + '"' : "") + ">" +
+    return '<td class="dx-c-' + esc(col.key) + '" data-label="' + esc(col.label) + '"' + (col.align ? ' data-align="' + col.align + '"' : "") + (col.important ? ' data-key="true"' : "") + (c.tone && tone(c.tone) !== "none" ? ' data-tone="' + tone(c.tone) + '"' : "") + ">" +
       ('<div class="dx-main">' + main + "</div>") + (c.sub ? '<div class="dx-sub">' + esc(c.sub) + "</div>" : "") + (c.note ? '<div class="dx-subnote">' + esc(c.note) + "</div>" : "") + "</td>";
   }
 

@@ -217,6 +217,22 @@ check("interpret: the as-of time is only a time the engine gave, never invented"
   assert.ok(A.asOfText("2026-12-14T09:00:00+00:00").includes("IST"));
   assert.strictEqual(A.asOfText("garbage"), "As of not available");
 });
+check("Review jump: the first waiting order is met once, when it is drawn; it scrolls and moves the focus and does nothing else", () => {
+  let now = 1000, el = null; const calls = [];
+  const offer = new Proxy({scrollIntoView: (o) => calls.push(["scroll", o]), focus: (o) => calls.push(["focus", o])}, {get(t, k) { assert.ok(k in t, "the jump touched " + String(k)); return t[k]; }});
+  const j = A.makeOfferJump({clock: () => now, find: () => el});
+  el = offer; assert.strictEqual(j.check(), false, "nobody asked"); assert.deepStrictEqual(calls, []);
+  el = null; j.ask(); assert.strictEqual(j.check(), false, "not drawn yet: the wish is kept"); el = offer; now += 3000; assert.strictEqual(j.check(), true);
+  assert.deepStrictEqual(calls, [["scroll", {block: "start"}], ["focus", {preventScroll: true}]]);
+  assert.strictEqual(j.check(), false, "once only: the next refresh does not pull the page"); assert.strictEqual(calls.length, 2);
+  j.ask(); now += 8001; assert.strictEqual(j.check(), false, "too late"); now = 0; assert.strictEqual(j.check(), false, "and forgotten");
+  j.ask(); j.drop(); assert.strictEqual(j.check(), false, "the person scrolled first"); assert.strictEqual(calls.length, 2);
+});
+check("More: it says which page you are on when that page is one of the four behind it, and shows the mark only while they are closed", () => {
+  const four = A.DESTINATIONS.map((d) => d.id);
+  for (const id of four.slice(0, 4).concat("nope", null)) assert.deepStrictEqual(A.moreView(id, false), {expanded: "false", here: false, name: "More pages"}, String(id));
+  for (const d of A.DESTINATIONS.slice(4)) { assert.deepStrictEqual(A.moreView(d.id, false), {expanded: "false", here: true, name: "More pages. You are on " + d.label}); assert.strictEqual(A.moreView(d.id, true).here, false); assert.strictEqual(A.moreView(d.id, true).expanded, "true"); }
+});
 check("offer banner: escaped numbers only, links to #deals, nothing for zero or junk", () => {
   const h = A.offerBannerHtml(2);
   assert.ok(h.includes('href="#deals"') && h.includes("2") && h.includes('role="status"'));
@@ -2426,9 +2442,10 @@ acheck("show() wiring: on #replay the badge and .shell[data-context=replay] are 
   const mk = (id) => { const attrs = {}, ls = {}; const e = {id, innerHTML: "", textContent: "", disabled: false, attrs, style: {}, classList: {add() {}, remove() {}, contains: () => false},
     setAttribute(k, v) { attrs[k] = String(v); }, removeAttribute(k) { delete attrs[k]; }, getAttribute(k) { return k in attrs ? attrs[k] : null; },
     addEventListener(t, f) { (ls[t] = ls[t] || []).push(f); }, removeEventListener() {}, focus() {}, querySelector: () => null, querySelectorAll: () => [], appendChild(c) { return c; }, insertBefore(c) { return c; }, contains: () => false, closest: () => null, ls}; return e; };
-  const els = {}; ["navlist", "title", "page", "stop", "mode", "context", "market", "asof", "banner"].forEach((i) => { els[i] = mk(i); });
+  const els = {}; ["nav", "nav-more", "navlist", "title", "page", "stop", "mode", "context", "market", "asof", "banner"].forEach((i) => { els[i] = mk(i); }); els.nav.hasAttribute = (k) => k in els.nav.attrs;
   const shell = mk("shell"); const docLs = {}, winLs = {};
-  const saved = {document: global.document, window: global.window, fetch: global.fetch};
+  const saved = {document: global.document, window: global.window, fetch: global.fetch, MutationObserver: global.MutationObserver};
+  global.MutationObserver = function () { this.observe = () => {}; };
   global.window = {location: {hash: "#replay"}, addEventListener: (t, f) => { (winLs[t] = winLs[t] || []).push(f); }, setInterval: () => 1, clearInterval() {}, IDEV: {}};
   global.document = {hidden: true, readyState: "complete", title: "", body: mk("body"), documentElement: mk("html"), getElementById: (i) => els[i] || null,
     querySelector: (sel) => sel === ".shell" ? shell : sel === ".skip-link" ? null : null, querySelectorAll: () => [], createElement: () => mk("x"), addEventListener: (t, f) => { (docLs[t] = docLs[t] || []).push(f); }, removeEventListener() {}, activeElement: null};

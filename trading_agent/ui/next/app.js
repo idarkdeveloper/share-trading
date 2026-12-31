@@ -453,6 +453,31 @@
     return '<div class="offer-banner" role="status"><span class="offer-text">' + F.esc(words) + '</span><a class="offer-link" href="#deals">Review</a></div>';
   }
 
+  // "Review" in the banner goes to the first order that waits, on this page or the next one: the offers are drawn after a read, so the wish is kept for a few seconds
+  // and met once. It only scrolls and moves the focus; nothing is ever pressed. A person who scrolls first has their own idea: the wish is dropped.
+  var JUMP_MS = 8000;
+  function makeOfferJump(d) {
+    var until = null;
+    function check() {
+      if (until === null) return false;
+      if (d.clock() > until) { until = null; return false; }
+      var el = d.find();
+      if (!el) return false;
+      until = null;
+      if (typeof el.scrollIntoView === "function") el.scrollIntoView({block: "start"});
+      if (typeof el.focus === "function") el.focus({preventScroll: true});
+      return true;
+    }
+    return {ask: function () { until = d.clock() + JUMP_MS; }, check: check, drop: function () { until = null; }};
+  }
+
+  // The four pages behind More on a phone. `here`: the page shown is one of them. The button says so in words too.
+  var BAR = 4;
+  function moreView(routeId, open) {
+    var at = DESTINATIONS.map(function (d) { return d.id; }).indexOf(routeId), here = at >= BAR;
+    return {expanded: open === true ? "true" : "false", here: here && open !== true, name: here ? "More pages. You are on " + DESTINATIONS[at].label : "More pages"};
+  }
+
   // ---- refreshing --------------------------------------------------------------------------------------------------------------
   // One request at a time. A forced refresh (after a stop) supersedes a running one, and an older answer that lands later is dropped.
   function makeRefresher(o) {
@@ -609,6 +634,32 @@
     var switching = false;
     var accountSwitch = makeSwitch({group: document.getElementById("account"), buttons: [document.getElementById("account-live"), document.getElementById("account-practice")],
       hash: function () { return String(window.location.hash); }, go: function (hash) { switching = true; window.location.hash = hash; }});
+    var navBox = document.getElementById("nav"), moreBtn = document.getElementById("nav-more");
+    function setMore(open) {
+      var v = moreView(shown, open);
+      if (open) navBox.setAttribute("data-open", "true"); else navBox.removeAttribute("data-open");
+      moreBtn.setAttribute("aria-expanded", v.expanded); moreBtn.setAttribute("aria-label", v.name);
+      if (v.here) moreBtn.setAttribute("data-here", "true"); else moreBtn.removeAttribute("data-here");
+    }
+    function moreOpen() { return navBox.hasAttribute("data-open"); }
+    moreBtn.addEventListener("click", function () {
+      var open = !moreOpen();
+      setMore(open);
+      var first = open ? nav.querySelectorAll("a")[BAR] : null;   // the four new links come before the button, so the focus goes to the first of them
+      if (first) first.focus();
+    });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && moreOpen() && navBox.contains(document.activeElement)) { setMore(false); moreBtn.focus(); } });
+    document.addEventListener("click", function (e) { if (moreOpen() && !(e.target instanceof Node && navBox.contains(e.target))) setMore(false); });
+
+    var jump = makeOfferJump({clock: shellClock, find: function () { return shown === "deals" ? main.querySelector(".dl-offer") : null; }});
+    new MutationObserver(function () { jump.check(); }).observe(main, {childList: true, subtree: true});
+    ["wheel", "touchmove"].forEach(function (k) { window.addEventListener(k, jump.drop, {passive: true}); });
+    document.addEventListener("click", function (e) {
+      if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      if (!(e.target && typeof e.target.closest === "function" && e.target.closest(".offer-link"))) return;
+      jump.ask();
+      if (shown === "deals") { e.preventDefault(); jump.check(); }
+    });
     // a link inside a page keeps the account the address names (a plain press only: a new tab or window opens what the link says)
     document.addEventListener("click", function (e) {
       if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
@@ -622,7 +673,7 @@
       var name = label(id);
       accountSwitch.paint(id, account);
       painter.notice(practiceNotice(id, account));
-      lastNav = null; paintNav();
+      lastNav = null; paintNav(); setMore(false);
       contextDay = null;   // a new page starts with no day; the Replay page sets it again after its first snapshot
       paintContext();
       title.textContent = name;
@@ -648,7 +699,7 @@
 
   var api = {marketHtml: marketHtml, DESTINATIONS: DESTINATIONS, route: route, navHtml: navHtml, register: register, start: start, shouldRenderOnRegister: shouldRenderOnRegister,
     modeFrom: modeFrom, interpret: interpret, asOfText: asOfText, stopView: stopView, offerBannerHtml: offerBannerHtml,
-    navCounts: navCounts, makeSharedState: makeSharedState, state: readState, stateData: stateData, forgetState: forgetState, makeHeaderCore: makeHeaderCore, effectiveOffers: effectiveOffers, setPageOffers: setPageOffers, setRepaint: setRepaint, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver, contextFor: contextFor, contextHtml: contextHtml, setContextDay: setContextDay,
+    navCounts: navCounts, makeSharedState: makeSharedState, state: readState, stateData: stateData, forgetState: forgetState, makeHeaderCore: makeHeaderCore, makeOfferJump: makeOfferJump, moreView: moreView, effectiveOffers: effectiveOffers, setPageOffers: setPageOffers, setRepaint: setRepaint, shellView: shellView, onShellView: onShellView, makeRefresher: makeRefresher, makePoller: makePoller, makeVisibility: makeVisibility, makeStopFlow: makeStopFlow, reconcile: reconcile, makeViewState: makeViewState, STOP_HOLD_MS: STOP_HOLD_MS, makeRenderOnce: makeRenderOnce, makePainter: makePainter, makeLeaver: makeLeaver, contextFor: contextFor, contextHtml: contextHtml, setContextDay: setContextDay,
     PRACTICE_VIEWS: PRACTICE_VIEWS, account: currentAccount, addressAccount: addressAccount, accountFor: accountFor, accountHash: accountHash, carriedHash: carriedHash, applyAddress: applyAddress,
     practiceNotice: practiceNotice, practiceNoticeHtml: practiceNoticeHtml, switchView: switchView, switchKey: switchKey, makeSwitch: makeSwitch,
     makePracticeState: makePracticeState, practiceState: practiceState, practiceStateData: practiceStateData, forgetPracticeState: forgetPracticeState};

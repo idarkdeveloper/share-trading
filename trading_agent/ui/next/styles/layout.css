@@ -2,7 +2,7 @@
    edge; the page keeps that much room free under it, so nothing is ever left behind the bar and the page never scrolls sideways. */
 /* --dock: the room the bar takes, its gap to the edge included. Tab and jumps stop above it (scroll-padding), and so do the short messages (charts.css). */
 html { --dock: 92px; scroll-padding-bottom: var(--dock); }
-@media (max-width: 699px) { html { --dock: 132px; } }
+@media (max-width: 699px) { html { --dock: 82px; } }
 *, *::before, *::after { box-sizing: border-box; }
 .shell { padding: 12px 12px var(--dock); max-width: 100%; }
 #nav { position: fixed; z-index: 30; left: 12px; right: 12px; bottom: 12px; width: fit-content; max-width: calc(100% - 24px); margin: 0 auto; padding: 5px; border-radius: 16px;
@@ -22,7 +22,7 @@ h1 { font-size: 20px; line-height: 1.2; margin: 0; font-weight: 600; letter-spac
 .logo { display: flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius-sm); background: var(--action); color: var(--on-action); }
 .brand strong { font-size: 15px; font-weight: 600; color: var(--text); }
 .brand span { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-/* eight equal places, the name under its icon; on a narrow window two rows of four, so every page is always in sight */
+/* eight equal places, the name under its icon. On a phone (asked for by the owner on 1 Jan 2027) one row: the first four pages and More, which opens the other four above them */
 #nav ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 104px)); gap: 2px; }
 #nav a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 56px;
   padding: 4px 6px; border-radius: 11px; color: var(--muted); text-decoration: none; font-size: 12px; line-height: 1.2; }
@@ -34,14 +34,49 @@ h1 { font-size: 20px; line-height: 1.2; margin: 0; font-weight: 600; letter-spac
 #nav a .icon { flex: none; width: 20px; height: 20px; }
 #nav .count { position: absolute; top: 5px; left: calc(50% + 8px); min-width: 18px; padding: 0 4px; border-radius: 9px; background: var(--action); color: var(--on-action);
   font-family: var(--mono); font-size: 11px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+#nav-more { display: none; }
 @media (max-width: 699px) {
-  #nav { width: auto; max-width: 480px; }
+  #nav { width: auto; max-width: 480px; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 1fr); align-items: end; gap: 2px; }
   #nav ul { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  #nav a { min-height: 48px; gap: 2px; }
+  #nav li:nth-child(n+5) { order: -1; }   /* the opened row sits above, so the first four never move under the thumb */
+  #nav:not([data-open]) li:nth-child(n+5) { display: none; }
+  #nav a, #nav-more { min-height: 48px; padding: 4px 2px; gap: 2px; }
+  #nav-more { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 44px; border: 0; border-radius: 11px;
+    background: transparent; color: var(--muted); font: inherit; font-size: 12px; line-height: 1.2; cursor: pointer; }
+  #nav-more .more-mark { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; }
+  #nav-more .more-mark::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor; box-shadow: -7px 0 currentColor, 7px 0 currentColor; }
+  #nav-more[aria-expanded="true"] { background: var(--panel-2); color: var(--text); }
+  /* the page you are on is one of the four behind More: More carries the mark while they are closed */
+  #nav-more[data-here] { background: var(--panel-2); color: var(--text); font-weight: 600; }
+  #nav-more[data-here]::before { content: ""; position: absolute; top: 0; left: calc(50% - 18px); width: 36px; height: 3px; border-radius: 0 0 3px 3px; background: var(--accent); }
+  #nav-more[data-here] .more-mark { color: var(--accent); }
 }
 header button { min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: var(--radius-sm); font: inherit; font-size: 13px;
   color: var(--text); background: transparent; border: 1px solid var(--edge-strong); cursor: pointer; }
 header button:hover { background: var(--panel-2); }
+/* a phone: the header is two rows of controls and one thin line. Page name and account; the engine's mode, the search box as its icon, Stop; then the market and the time.
+   The keyboard still goes in the order the eye does. The mode's words are never cut: they wrap. */
+@media (max-width: 699px) {
+  header { display: grid; grid-template-columns: minmax(0, 1fr) 44px auto; gap: 8px; padding: 8px 10px; }
+  .head-left, .head-right { display: contents; }
+  .brand { display: none; }
+  h1 { grid-column: 1; font-size: 18px; }
+  .account-switch { grid-column: 2 / 4; }
+  .account-switch button { min-width: 64px; padding: 0 10px; }
+  .shell[data-context="replay"] h1 { grid-column: 1 / -1; }   /* no account switch on this page */
+  #mode, #search, #stop { grid-row: 2; }
+  #mode { grid-column: 1; }
+  #mode .mode-banner { display: flex; align-items: center; box-sizing: border-box; min-height: 44px; padding: 4px 10px; line-height: 1.25; }
+  #search { position: relative; grid-column: 2; width: 44px; padding: 0; font-size: 0; }   /* the button's words stay its name; the eye sees a magnifier */
+  #search::before { content: ""; position: absolute; left: 13px; top: 12px; width: 12px; height: 12px; border: 2px solid currentColor; border-radius: 50%; }
+  #search::after { content: ""; position: absolute; left: 25px; top: 25px; width: 8px; height: 2px; border-radius: 1px; background: currentColor; transform: rotate(45deg); transform-origin: left center; }
+  #stop { grid-column: 3; }
+  #context { grid-column: 1 / -1; grid-row: 3; }
+  .context-badge { display: inline-block; }
+  #market, #asof { grid-row: 4; grid-column: 1 / -1; font-family: var(--font); font-size: 12px; letter-spacing: 0; }
+  #asof { justify-self: end; }
+  .offer-text { flex: 1 1 0; min-width: 0; }
+}
 /* Stop stays plainly a danger control: a loss-coloured hairline and text, filled while hovered or focused */
 #stop { border-color: var(--loss); color: var(--loss); font-weight: 600; }
 #stop:hover, #stop:focus-visible { background: var(--loss); color: var(--ground); }

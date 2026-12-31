@@ -262,6 +262,19 @@ def test_the_company_cell_never_breaks_mid_symbol():
     assert "white-space: nowrap" in cell and "overflow-wrap: normal" in cell, cell
 
 
+def test_wide_tables_are_cards_where_they_do_not_fit_and_no_figure_breaks_in_the_middle():
+    """On a phone the figures ran off the right edge, and prices broke across lines ("₹34 / 5.1 / 0"). Each row is a card there, and each figure names itself from data-label."""
+    pages, deals = _page_css("pages.css"), _page_css("deals.css")
+    assert ".ov-table td { white-space: normal; overflow-wrap: break-word; }" in pages
+    holdings = pages[pages.index("@media (max-width: 1023px) {\n  .pf-table { max-height: none"):]
+    assert ".pf-table tbody { display: grid;" in holdings and holdings.count("content: attr(data-label)") >= 2
+    phone = deals[deals.index("@media (max-width: 699px) {\n  .dx-table {"):]
+    assert "min-width: 0" in phone and "content: attr(data-label)" in phone
+    for name, css in (("pages.css", holdings), ("deals.css", phone)):
+        for rule in re.findall(r"thead \{[^}]*\}", css):
+            assert "display: none" not in rule, f"{name}: the headings stay in the page for a screen reader"
+
+
 def test_the_tests_catch_tampering(monkeypatch):
     original = _read()
     mutations = {
@@ -291,7 +304,12 @@ def test_the_eight_pages_float_in_one_bar_at_the_bottom_with_room_kept_for_it():
     css = _strip_comments((STYLES / "layout.css").read_text(encoding="utf-8"))
     nav = re.search(r"(?m)^#nav \{([^}]*)\}", css).group(1)
     assert "position: fixed" in nav and "bottom: 12px" in nav
-    assert "repeat(8, minmax(0, 104px))" in css and "repeat(4, minmax(0, 1fr))" in css   # eight in a row; two rows of four on a phone
-    assert not re.search(r"#nav[^{]*\{[^}]*display:\s*none", css), "no page is ever hidden behind a More button"
+    assert "repeat(8, minmax(0, 104px))" in css and "repeat(4, minmax(0, 1fr))" in css   # eight in a row; four and More on a phone
+    # since 1 Jan 2027 the owner wants one row on a phone: the last four pages wait behind More, there and nowhere else
+    hides = re.findall(r"(?m)^(\s*)(#nav[^{]*)\{[^}]*display:\s*none", css)
+    assert [(i, s.strip()) for i, s in hides] == [("", "#nav-more"), ("  ", "#nav:not([data-open]) li:nth-child(n+5)")], hides
+    phone = css[css.index("#nav-more { display: none; }"):]
+    assert re.match(r"#nav-more \{ display: none; \}\s*@media \(max-width: 699px\) \{", phone), "More is drawn, and pages wait behind it, on a phone only"
+    assert re.search(r"#nav a, #nav-more \{ min-height: 48px", css), "More is as tall as the pages beside it"
     assert "scroll-padding-bottom: var(--dock)" in css and re.search(r"\.shell \{ padding: 12px 12px var\(--dock\)", css)   # nothing is left behind the bar
     assert "bottom: var(--dock)" in (STYLES / "charts.css").read_text(encoding="utf-8")   # the short messages stay above it
