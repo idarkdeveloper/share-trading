@@ -197,6 +197,11 @@ a gap between reports, a fund price, or the last finished month) it says what, a
 last day is kept in `state/monthly_report.json`, and the next month's shows the change since. **Once a month:** download the Stocks P&L
 report for the finished month (from the day after your last one, or from your first trade) and import it. Information only, before tax.
 
+**The same as a message** (`MONTHLY_REPORT=true` in `.env`, off by default; the watch service sends it by email and Telegram): on the
+first trading day of the month at 10:00 IST a reminder names the file to download and its dates, with one more a week later if there is
+still no total. About ten minutes after the import that completes the month you get the report, once. Importing again changes the
+dashboard but sends nothing. When something is missing the reminder says what, and no figure is sent.
+
 The reports cover the period you chose when downloading them; the card shows that period. Import them again after a new
 download to refresh. (`/api/groww-reports`, `POST /api/groww-report`.)
 

@@ -1303,6 +1303,16 @@ because the offers file keeps about 300 offers and the list of calls 500. It is 
 be read it is set aside as `state/offer_record.damaged-<time>.json`, a new one is started, and you are told; an earlier copy is in
 `state/backups`.
 
+**The monthly message** (your shares against the same money in a Nifty 50 fund) is off until you switch it on. On the server:
+
+```bash
+printf '\nMONTHLY_REPORT=true\n' | sudo -u agent tee -a /opt/trading-agent/.env > /dev/null
+sudo systemctl restart trading-agent-watch
+```
+
+`state/monthly_sent.json` remembers what was sent, so a restart or a second import never sends it twice. To switch it off, change the
+line to `MONTHLY_REPORT=false` and restart the watch again.
+
 **The cost line on an offer** ("Charges about ₹69 to buy and later sell. The price must rise 0.70% before you are ahead.") is an estimate
 from Groww's charges for the offer's value. It leaves out tax and the gap between the offer price and the price paid. "Small order" is added
 when the rise needed is above 0.75%, an order under about ₹8,000. It is a note: nothing is blocked by it.
