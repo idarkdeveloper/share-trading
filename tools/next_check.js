@@ -2574,7 +2574,7 @@ const SC_SHELL_READS = ['/api/state', '/api/approvals', '/api/freshness', '/api/
 const SC_BIG = ['NIFTY100', 'NIFTY200', 'NIFTY500', 'NIFTYMIDCAP150', 'NIFTYSMALLCAP250', 'SP500_US', 'FTSE100_UK', 'TOPIX100_JP'];
 const SC_SHELL_FILES = /^\/(next(\/[A-Za-z0-9._\/-]*)?|static\/[A-Za-z0-9._-]+|fonts\/[A-Za-z0-9._-]+|favicon[^/]*)$/;
 // one of the shell's files, with nothing after its name but the stamp of its contents that the server writes into the page (?v= and 16 hex digits)
-const shellFile = (p, search) => SC_SHELL_FILES.test(p) && (search === '' || (p.startsWith('/next/static/') && /^\?v=[0-9a-f]{16}$/.test(search)));
+const shellFile = (p, search) => SC_SHELL_FILES.test(p) && (search === '' || (/^\/(next\/)?static\//.test(p) && /^\?v=[0-9a-f]{16}$/.test(search)));
 function scHandler(st) {
   return (origin, fail) => (route) => {
     const r = route.request(), u = new URL(r.url()), p = u.pathname;
