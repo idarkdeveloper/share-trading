@@ -22,6 +22,10 @@ on Update now within 2 minutes (a one-time nonce, same chat and person) asks for
 this process: it is handed to the server's own update unit (self_update.request_update), because restarting the watch would
 stop it half way.
 
+/health is the short form of /server in plain words. /restart asks first and then hands a restart of the watch and the dashboard to
+the same update unit; it is refused while a real order is being placed. /monthly on or off asks first and saves that one setting
+(monthly_switch: it can write no other); the running watch follows it at once, without a restart.
+
 Typed commands have no path to a live order: every typed call goes to the Demo app, whose settings force GROWW_LIVE_ORDERS off
 and whose broker must be the practice account (checked again before each order), whatever GROWW_LIVE_ORDERS says. The one path
 to a real order from the chat is a live offer the agent sends here: its Review and Place buttons go to the live approvals, which
@@ -43,13 +47,13 @@ import socket
 import threading
 import time
 from collections import deque
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
 import requests
 
-from . import self_update
+from . import monthly_switch, self_update
 from .notify import add_log_secret, redact
 from .offer_costs import cost_text
 from .state import atomic_write
@@ -63,6 +67,9 @@ LEASE_S = 120.0            # a poller that has not renewed its lease this long i
 CONFIRM_TTL_S = 120.0      # an order confirmation expires after 2 minutes
 HALT_TTL_S = 60.0          # a /halt confirmation expires after 60 seconds
 RATE_PER_MIN = 20
+PLACING_S = 600.0          # /restart waits for an order being placed, unless it has been stuck in that state this long
+WATCH_STALE_S = 300.0      # /health: a watch that has not written its alive file this long is not working
+LOW_DISK_GB = 1.0
 POLL_TIMEOUT_S = 25
 LIMIT = 4000               # Telegram allows 4096 characters per message
 BACKOFF_S = (5, 15, 60)
@@ -80,6 +87,9 @@ HELP = ("<b>Commands</b>. The typed /buy and /sell commands use the practice acc
         "/brief: the morning brief now\n"
         "/status: live orders, kill switch, day brake\n"
         "/server: the code the server runs, its services, the self-update, open files and disk\n"
+        "/health: is everything running, in short\n"
+        "/restart: restart the watch and the dashboard, after you confirm\n"
+        "/monthly on or /monthly off: the monthly report message, after you confirm\n"
         "/update: install the newest version from GitHub, if its checks passed and after you confirm\n"
         "/halt: emergency kill switch (stops the watch and all trading, after you confirm)\n"
         "/buy NAME QTY or /buy NAME ₹AMOUNT: a PRACTICE buy, after you confirm\n"
@@ -96,11 +106,15 @@ COMMANDS = [{"command": "lookup", "description": "Look up a company: price, tren
             {"command": "brief", "description": "The morning brief now"},
             {"command": "status", "description": "Live orders, kill switch, day brake"},
             {"command": "server", "description": "Server: code version, services, self-update, disk"},
+            {"command": "health", "description": "Is everything running? Version and free disk"},
+            {"command": "restart", "description": "Restart the watch and the dashboard (you confirm)"},
+            {"command": "monthly", "description": "Monthly report message: on or off (you confirm)"},
             {"command": "update", "description": "Install the newest version from GitHub (you confirm)"},
             {"command": "halt", "description": "Emergency kill switch: stop watch and trading"},
             {"command": "help", "description": "What the bot can do"}]
 NAMED = ("lookup", "chart", "size", "buy", "sell")   # commands that take a company name or code
-UNIT_NAMES = {"trading-agent-watch": "watch", "trading-agent-dashboard": "dashboard", "trading-agent-app-api": "phone API"}
+UNIT_NAMES = {"trading-agent-watch": "watch", "trading-agent-dashboard": "dashboard", "trading-agent-app-api": "phone API",
+              "trading-agent-app-actions": "phone actions", "trading-agent-app-bridge": "phone bridge"}
 GO = {"portfolio", "stops", "status"}   # the read commands the brief's buttons may run (go:<command>)
 CHART_RANGE = "3M"
 MAX_CHOICES = 5
@@ -234,6 +248,7 @@ class CommandBot:
         self.picks: dict[str, dict[str, Any]] = {}     # "Did you mean…" choices, by nonce
         self.halts: dict[str, dict[str, Any]] = {}     # /halt confirmations, by nonce
         self.updates: dict[str, dict[str, Any]] = {}   # /update confirmations, by nonce
+        self.asks: dict[str, dict[str, Any]] = {}      # /restart and /monthly confirmations, by nonce
         self._rate: deque[float] = deque()
         self._rate_warned = 0.0
 
@@ -301,7 +316,8 @@ class CommandBot:
             return
         plain = {"help": self.cmd_help, "start": self.cmd_help, "status": self.cmd_status,
                  "portfolio": self.cmd_portfolio, "brief": self.cmd_brief, "stops": self.cmd_stops,
-                 "server": self.cmd_server, "update": self.cmd_update}
+                 "server": self.cmd_server, "update": self.cmd_update,
+                 "health": self.cmd_health, "restart": self.cmd_restart, "monthly": self.cmd_monthly}
         if cmd not in plain and cmd not in NAMED:
             self.reply(f"Unknown command /{e(cmd)}. /help lists them.")
             return
@@ -782,6 +798,147 @@ class CommandBot:
             self.reply("⚠️ Nothing was started: the server's self-update timer is off and this install cannot start an "
                        "update from Telegram. On the server: <code>sudo bash deploy/install-self-update.sh</code>")
 
+    # -- /health, /restart and /monthly ------------------------------------------------------------------
+    def cmd_health(self, args: list[str]) -> None:
+        """Is everything running, in plain words. Read-only."""
+        from . import killswitch
+        up = self._updater()
+        states, on = up.unit_states(), up.services()
+        bad = False
+        lines = []
+        for u in self_update.SERVICES:
+            name = UNIT_NAMES[u]
+            name = name[0].upper() + name[1:]
+            if states.get(u) == "active":
+                lines.append(f"✅ {name}: running")
+            elif u in on or u in self_update.RESTARTABLE:
+                bad = True
+                lines.append(f"❌ {name}: NOT running ({e(states.get(u, 'unknown'))})")
+            else:
+                lines.append(f"➖ {name}: not switched on")
+        try:
+            alive = json.loads((Path(self.settings.state_dir) / "watch_alive.json").read_text(encoding="utf-8"))
+            at = datetime.fromisoformat(str(alive["at"]))
+            at = at if at.tzinfo else at.replace(tzinfo=IST)
+            if (self._now() - at).total_seconds() > WATCH_STALE_S:
+                bad = True
+                lines.append(f"❌ The watch last worked at {at.astimezone(IST):%d %b %H:%M}")
+            elif alive.get("last_error"):
+                bad = True
+                lines.append(f"⚠️ The watch's last check reported: {e(str(alive['last_error'])[:200])}")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            bad = True
+            lines.append("⚠️ The watch has not reported yet")
+        halted = killswitch.reason(self.settings.state_dir)
+        if halted:
+            bad = True
+            lines.append(f"⛔ {e(halted)}")
+        try:
+            free = shutil.disk_usage(self.settings.state_dir).free / 1e9
+            bad = bad or free < LOW_DISK_GB
+            lines.append(f"{'⚠️ ' if free < LOW_DISK_GB else ''}Disk: {free:.1f} GB free")
+        except OSError:
+            pass
+        said = up.status().splitlines()
+        lines += [e(ln.replace("Running code:", "Version:")) for ln in said if ln.startswith(("Running code:", "Last update:"))]
+        lines.append(f"Monthly report: {'on' if self.settings.monthly_report else 'off'}")
+        self.reply("\n".join([f"<b>{'⚠️ Something needs a look' if bad else '✅ All is well'}</b> · {self._now():%d %b %H:%M} IST", *lines]))
+
+    def _now(self) -> datetime:
+        return datetime.now(IST)
+
+    def _ask(self, what: str, text: str, button: str) -> None:
+        now = self.clock()
+        self.asks = {k: v for k, v in self.asks.items() if now - v["at"] < CONFIRM_TTL_S}
+        nonce = secrets.token_urlsafe(9)
+        self.asks[nonce] = {"chat": self.chat, "at": now, "what": what}
+        self.reply(text + "\nConfirm within 2 minutes.", {"inline_keyboard": [[{"text": button, "callback_data": f"ask_confirm:{nonce}"},
+                                                                              {"text": "Cancel", "callback_data": f"no:{nonce}"}]]})
+
+    def _order_being_placed(self) -> bool:
+        """Is an approved order on its way to the broker right now? A restart would cut that off. An offers file that cannot be
+        read does not block the restart: no order can be placed from it either."""
+        from .live_offers import OfferBook
+        try:
+            offers = list(OfferBook(Path(self.settings.state_dir)).load()["offers"].values())
+        except Exception:  # noqa: BLE001
+            return False
+        for o in offers:
+            if o.get("status") != "executing":
+                continue
+            try:
+                at = datetime.fromisoformat(str(o.get("approved_at")))
+                if self._now() - (at if at.tzinfo else at.replace(tzinfo=IST)) > timedelta(seconds=PLACING_S):
+                    continue
+            except ValueError:
+                pass
+            return True
+        return False
+
+    ORDER_RUNNING = "⏳ An order is being placed right now, so nothing was restarted. Wait a few minutes, then send /restart again."
+
+    def cmd_restart(self, args: list[str]) -> None:
+        if self._order_being_placed():
+            self.reply(self.ORDER_RUNNING)
+            return
+        text = ("🔄 <b>Restart the watch and the dashboard?</b>\nEach is away for a few seconds. No setting, order or share is changed, "
+                "and a kill switch that is on stays on.")
+        if self_update.quiet_hours(self._now()):
+            text += "\n⚠️ It is market hours: alerts and stop checks pause for those seconds."
+        self._ask("restart", text, "🔄 Restart")
+
+    def cmd_monthly(self, args: list[str]) -> None:
+        word = args[0].lower() if len(args) == 1 else ""
+        running = bool(self.settings.monthly_report)
+        if word not in ("on", "off"):
+            self.reply(f"The monthly report message is {'on' if running else 'off'}. Send /monthly on or /monthly off to change it.")
+            return
+        want = word == "on"
+        if running == want and monthly_switch.saved(self._env_path()) == want:
+            self.reply(f"The monthly report message is already {word}. Nothing was changed.")
+            return
+        self._ask(f"monthly_{word}", "📅 <b>Switch the monthly report message on?</b>\nOn the first trading day of each month at 10:00 a "
+                  "reminder asks you to import your Groww reports; your result follows after the import. It only sends messages." if want
+                  else "📅 <b>Switch the monthly report message off?</b>\nNo reminder and no report is sent until you switch it on again.",
+                  "Switch on" if want else "Switch off")
+
+    def _env_path(self) -> Path:
+        return Path(self._updater().repo) / ".env"
+
+    def _ask_tap(self, cid: Any, msg: dict[str, Any], verb: str, nonce: str) -> None:
+        a = self.asks.pop(nonce, None)   # one-time: a second tap finds nothing
+        if a is None or a.get("chat") != self.chat:
+            self._answer(cid, "Nothing to confirm (already done, cancelled or unknown).")
+            return
+        self._clear_buttons(msg)
+        cmd = "restart" if a["what"] == "restart" else "monthly"
+        if verb != "ask_confirm":
+            self._answer(cid, "Cancelled.")
+            self.reply("Cancelled: nothing was changed.")
+            return
+        if self.clock() - a["at"] >= CONFIRM_TTL_S:
+            self._answer(cid, "Expired: nothing changed.")
+            self.reply(f"Expired: nothing was changed. Send /{cmd} again.")
+            return
+        self._answer(cid, "Working…")
+        self._guard(cmd, self._restart if cmd == "restart" else lambda: self._set_monthly(a["what"] == "monthly_on"))
+
+    def _restart(self) -> None:
+        if self._order_being_placed():   # approved since the question was asked
+            self.reply(self.ORDER_RUNNING)
+            return
+        how = self._updater().request_restart("Telegram")
+        self.reply({"started": "🔄 <b>Restart started.</b> A [SERVER] message follows in about a minute and says how it went.",
+                    "queued": "🔄 <b>Restart queued.</b> The server does it within 15 minutes and a [SERVER] message follows."}.get(
+                        how, "⚠️ Nothing was restarted: this install cannot start it from Telegram. On the server: "
+                             "<code>sudo bash deploy/install-self-update.sh</code>"))
+
+    def _set_monthly(self, on: bool) -> None:
+        monthly_switch.save(self._env_path(), on)
+        self.settings.monthly_report = on   # the watch shares this object, so it follows at once
+        self.reply("📅 <b>The monthly report message is on.</b> The reminder comes at 10:00 on a trading day, or in a few minutes if one "
+                   "is already due." if on else "📅 <b>The monthly report message is off.</b>")
+
     # -- the /lookup buttons -----------------------------------------------------------------------------
     def _lookup_tap(self, cid: Any, verb: str, rest: str) -> None:
         """sz:<TICKER>:<RISK>, st:<TICKER>, ch:<TICKER>, by:<TICKER>. Read-only (no order), so no nonce; rate-limited like a command."""
@@ -888,6 +1045,9 @@ class CommandBot:
             return
         if verb == "upd_confirm" or (verb == "no" and nonce in self.updates):
             self._update_tap(cid, msg, verb, nonce)
+            return
+        if verb == "ask_confirm" or (verb == "no" and nonce in self.asks):
+            self._ask_tap(cid, msg, verb, nonce)
             return
         p = self.pending.pop(nonce, None)   # one-time: a second tap finds nothing
         if p is None or p.get("chat") != chat:

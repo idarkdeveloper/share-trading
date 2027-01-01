@@ -252,7 +252,7 @@ else; it installs the timer and ends with a dry run that prints what an update w
 | stop automatic updates | `sudo systemctl disable --now trading-agent-update.timer` |
 | start them again | `sudo systemctl enable --now trading-agent-update.timer` |
 
-**From your phone (Telegram).** With `TELEGRAM_COMMANDS=true`, two commands reach the server without SSH:
+**From your phone (Telegram).** With `TELEGRAM_COMMANDS=true`, these commands reach the server without SSH:
 
 - `/server` shows the code the server runs (commit, title and time), the last self-update run, whether the watch, the
   dashboard and the three phone services (`app-api`, `app-actions`, `app-bridge`) are running, whether the timer is on, the watch's last check, open files and free disk.
@@ -262,6 +262,15 @@ else; it installs the timer and ends with a dry run that prints what an update w
   it leaves a request and starts the update unit, which then does everything above (restart, check, roll back) and sends
   the `[SERVER]` alert. The update never runs inside the watch, because restarting the watch would stop it half way.
   A request is good for 30 minutes and is used once.
+- `/health` is the short answer: which parts are running, the watch's last check, free disk, the version, and whether the
+  monthly message is on.
+- `/restart` restarts the watch and the dashboard after a confirm, through the same update unit and with the same two minutes
+  to confirm. It is refused while an approved order is being placed. A `[SERVER]` message says whether both came back. It leaves
+  the phone services alone, changes no code or setting, and does not release the kill switch.
+- `/monthly on` and `/monthly off` save `MONTHLY_REPORT` in `.env` after a confirm. No restart is needed. It is the only setting
+  Telegram can save, and it is refused while automatic real trading is armed.
+
+There is no command that runs text you send: only the commands in `/help` exist.
 
 `/update` starts at once when the installer's current `sudo` rule is in place. On a server installed before `/update`
 existed it says "queued" and the timer takes the request within 15 minutes; run
@@ -269,7 +278,7 @@ existed it says "queued" and the timer takes the request within 15 minutes; run
 
 What it will not do:
 
-- **It never touches `.env`, `state/` or the unit files in `/etc/systemd/system`.** When an update changed a unit file, the
+- **An update never touches `.env`, `state/` or the unit files in `/etc/systemd/system`.** When an update changed a unit file, the
   alert names the file and the command that applies it.
 - **It never overwrites work on the server.** If a tracked file was edited there, or the server has commits GitHub does
   not have, it refuses, says so once and leaves everything as it is.
@@ -1303,7 +1312,7 @@ because the offers file keeps about 300 offers and the list of calls 500. It is 
 be read it is set aside as `state/offer_record.damaged-<time>.json`, a new one is started, and you are told; an earlier copy is in
 `state/backups`.
 
-**The monthly message** (your shares against the same money in a Nifty 50 fund) is off until you switch it on. On the server:
+**The monthly message** (your shares against the same money in a Nifty 50 fund) is off until you switch it on. Send `/monthly on` to the Telegram bot, or on the server:
 
 ```bash
 printf '\nMONTHLY_REPORT=true\n' | sudo -u agent tee -a /opt/trading-agent/.env > /dev/null
