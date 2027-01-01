@@ -647,6 +647,40 @@ def test_a_run_that_was_asked_for_always_answers(box, monkeypatch, capsys):
     assert su.main([]) == 0 and len(box.sent) == 1                                 # no request, nothing new: silence as before
 
 
+def test_a_restart_asked_for_restarts_the_watch_and_the_dashboard_only_and_says_how_it_went(box, monkeypatch, capsys):
+    monkeypatch.setattr(su, "default_updater", lambda **kw: box.up)
+    box.enabled |= {"trading-agent-app-bridge"}
+    new = box.push({"app.py": "v2\n"}, "second version")
+    box.now = datetime(2026, 12, 11, 11, 0, tzinfo=IST)                            # market hours: asked for, so it does not wait
+    assert box.up.request_restart("Telegram") == "started" and (box.state / su.RESTART_FILE).exists() and box.restarts() == []
+    assert su.main(["--dry-run"]) == 0 and box.restarts() == []                    # a dry run leaves it alone
+    assert su.main([]) == 0 and box.restarts() == [WATCH, DASH] and "restarted" in capsys.readouterr().out
+    assert box.head() == box.first != new and not (box.state / su.RESTART_FILE).exists()      # no new version is taken
+    assert box.sent == [("[SERVER] restarted", f"You asked for a restart from Telegram. Restarted and running: {WATCH}, {DASH}.")]
+    su.main([])
+    assert box.restarts() == [WATCH, DASH]                                          # used once
+
+
+def test_a_restart_that_goes_wrong_or_meets_an_update_says_so(box, monkeypatch):
+    monkeypatch.setattr(su, "default_updater", lambda **kw: box.up)
+    box.silent.add(box.first)
+    su.write_request(box.state, box.now, "Telegram", su.RESTART_FILE)
+    (box.state / "watch_alive.json").unlink(missing_ok=True)
+    assert su.main([]) == 1 and box.sent[-1][0] == "[SERVER] restart failed" and "has not ticked" in box.sent[-1][1]
+    n = len(box.restarts())
+    with box.updater()._lock() as mine:
+        assert mine and box.up.restart_now("Telegram").result == "busy"
+    assert box.sent[-1][0] == "[SERVER] not restarted" and len(box.restarts()) == n
+
+
+def test_a_restart_and_an_update_asked_for_together_both_answer(box, monkeypatch):
+    monkeypatch.setattr(su, "default_updater", lambda **kw: box.up)
+    su.write_request(box.state, box.now, "Telegram", su.RESTART_FILE)
+    su.write_request(box.state, box.now, "Telegram")
+    assert su.main([]) == 0
+    assert [subject for subject, _ in box.sent] == ["[SERVER] restarted", "[SERVER] no update: up to date"]
+
+
 # -- what gets installed on the server ----------------------------------------------------------------------------------------
 INSTALLER = (ROOT / "deploy" / "install-self-update.sh").read_text(encoding="utf-8")
 

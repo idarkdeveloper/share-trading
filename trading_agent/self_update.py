@@ -19,7 +19,9 @@ as the ``agent`` user. One run does at most this:
 
 An update can also be asked for from the phone: the Telegram bot's /update checks first, asks to confirm, then leaves a
 request file and starts this unit (``request_update``). The update itself always runs here, in its own systemd unit, never
-inside the watch: restarting the watch stops every process the watch started, and would stop the update half way.
+inside the watch: restarting the watch stops every process the watch started, and would stop the update half way. The bot's
+/restart goes the same way with its own request file: the unit restarts the watch and the dashboard, checks that they stay up
+and says how it went, without looking for a new version.
 
 It reports through the usual alerts (Telegram or email) by starting a fresh process on whatever code is on disk at that
 moment. This module itself needs only the standard library and imports nothing else from the package, so it still runs when
@@ -50,7 +52,9 @@ except ImportError:   # Windows: no lock (the timer runs on the Linux server onl
 IST = timezone(timedelta(hours=5, minutes=30), "IST")   # India has no daylight saving; no package import needed
 WATCH = "trading-agent-watch"
 ACTIONS, BRIDGE = "trading-agent-app-actions", "trading-agent-app-bridge"
-SERVICES = (WATCH, "trading-agent-dashboard", "trading-agent-app-api", ACTIONS, BRIDGE)   # the sudo rule lists exactly these (see the install script)
+DASHBOARD = "trading-agent-dashboard"
+SERVICES = (WATCH, DASHBOARD, "trading-agent-app-api", ACTIONS, BRIDGE)   # the sudo rule lists exactly these (see the install script)
+RESTARTABLE = (WATCH, DASHBOARD)   # what /restart restarts; the phone services are left alone (the bridge may be finishing an approval)
 RESTART_S = 120.0        # how long one restart may take
 BRIDGE_EXTRA_S = 210.0   # the bridge finishes an approval in flight before it stops: BUY_TIMEOUT_S + 120 of waiting, a unit
                          # allowance of 30 more (TimeoutStopSec = BUY_TIMEOUT_S + 150) and 60 of margin: 330 s at the default 120
@@ -64,6 +68,7 @@ FETCH_SLOW_S = 24 * 3600.0
 OK_CONCLUSIONS = frozenset({"success", "neutral", "skipped"})
 STATE_FILE = "self_update.json"
 REQUEST_FILE = "self_update.request"   # "update now", left by the Telegram bot; the next run takes it and skips the wait
+RESTART_FILE = "self_restart.request"   # "restart the watch and the dashboard", left the same way; no update is looked for
 REQUEST_TTL_S = 1800.0                 # an older request is dropped: nobody should be surprised by an update asked for hours ago
 UPDATE_UNIT = "trading-agent-update.service"
 UPDATE_TIMER = "trading-agent-update.timer"
@@ -134,18 +139,18 @@ def unit_notes(changed: Sequence[str]) -> list[str]:
     return notes
 
 
-def write_request(state_dir: Path, now: datetime, by: str) -> None:
-    """Leave an "update now" request for the next run of the update unit."""
+def write_request(state_dir: Path, now: datetime, by: str, name: str = REQUEST_FILE) -> None:
+    """Leave an "update now" (or, in ``RESTART_FILE``, a "restart") request for the next run of the update unit."""
     state_dir.mkdir(parents=True, exist_ok=True)
-    tmp = state_dir / f"{REQUEST_FILE}.{os.getpid()}.tmp"
+    tmp = state_dir / f"{name}.{os.getpid()}.tmp"
     tmp.write_text(json.dumps({"at": now.isoformat(timespec="seconds"), "by": by}), encoding="utf-8")
-    os.replace(tmp, state_dir / REQUEST_FILE)
+    os.replace(tmp, state_dir / name)
 
 
-def take_request(state_dir: Path, now: datetime) -> str | None:
-    """Who asked for an update now, or None. The request is removed whatever it says, so it is acted on once; one older
+def take_request(state_dir: Path, now: datetime, name: str = REQUEST_FILE) -> str | None:
+    """Who asked for an update now (or a restart), or None. The request is removed whatever it says, so it is acted on once; one older
     than REQUEST_TTL_S (or unreadable) is dropped without acting."""
-    path = state_dir / REQUEST_FILE
+    path = state_dir / name
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
@@ -558,14 +563,39 @@ class Updater:
         not run the update itself). Leaves the request and starts the unit. "started": it runs now. "queued": this
         install cannot start the unit, but its timer is on and takes the request within 15 minutes. "not_installed":
         neither, so the request is withdrawn."""
-        write_request(self.state_dir, self.now(), by)
+        return self._request(by, REQUEST_FILE)
+
+    def request_restart(self, by: str) -> str:
+        """Ask for a restart of the watch and the dashboard, the same way and with the same answers as ``request_update``."""
+        return self._request(by, RESTART_FILE)
+
+    def _request(self, by: str, name: str) -> str:
+        write_request(self.state_dir, self.now(), by, name)
         if self.run(["sudo", "-n", *START_UPDATE], 30.0).ok:
             return "started"
         if self.run(["systemctl", "is-active", UPDATE_TIMER], 20.0).out.strip() == "active":
             return "queued"
         with contextlib.suppress(OSError):
-            (self.state_dir / REQUEST_FILE).unlink()
+            (self.state_dir / name).unlink()
         return "not_installed"
+
+    def restart_now(self, by: str) -> Outcome:
+        """Restart the watch and the dashboard (those that are enabled), check that they stay up, and always say how it went.
+        Changes no code and no setting."""
+        with self._lock() as mine:
+            if not mine:
+                out = Outcome("busy", "An update was running, so nothing was restarted. Wait for its message, then ask again if needed.")
+            else:
+                services = [s for s in self.services() if s in RESTARTABLE]
+                problem = "" if services else "no service was found here to restart"
+                problem = problem or self.restart(services)
+                if not problem:
+                    problem = self.healthy(services, self.now())[1]
+                out = (Outcome("restart_failed", f"The restart did not go well: {problem}. The server needs a look now.", ok=False) if problem
+                       else Outcome("restarted", "Restarted and running: " + ", ".join(services) + "."))
+        self.notify({"busy": "[SERVER] not restarted", "restarted": "[SERVER] restarted"}.get(out.result, "[SERVER] restart failed"),
+                    f"You asked for a restart from {by}. {out.detail}")
+        return out
 
     def unit_states(self) -> dict[str, str]:
         """{unit: what systemd says of it} for the agent's services and the update timer ("unknown" without systemd)."""
@@ -621,6 +651,13 @@ def main(argv: list[str] | None = None) -> int:
         print(up.status())
         return 0
     asked_by = None if a.dry_run else take_request(up.state_dir, up.now())
+    restart_by = None if a.dry_run else take_request(up.state_dir, up.now(), RESTART_FILE)
+    if restart_by:
+        done = up.restart_now(restart_by)
+        print(f"self-update: {done.result}: {done.detail} (asked for from {restart_by})")
+        if not asked_by:
+            return 0 if done.ok else 1
+        up.alerts = 0   # the update asked for as well still gives its own answer
     out = up.run_once(force=a.now or bool(asked_by), check_ci=not a.no_ci, dry_run=a.dry_run)
     print(f"self-update: {out.result}: {out.detail}" + (f" (asked for from {asked_by})" if asked_by else ""))
     if asked_by and not up.alerts:   # whoever asked hears the outcome, also when there was nothing to do

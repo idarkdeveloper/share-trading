@@ -582,7 +582,8 @@ def test_the_command_list_is_registered_when_the_poller_starts(s, app):
     bot(s, app, api).run(stop)
     assert api.calls[0] == ("setMyCommands", {"commands": telegram_bot.COMMANDS})
     assert {c["command"] for c in telegram_bot.COMMANDS} == {"lookup", "chart", "size", "buy", "sell", "portfolio",
-                                                              "stops", "brief", "status", "server", "update", "halt", "help"}
+                                                              "stops", "brief", "status", "server", "health", "restart", "monthly",
+                                                              "update", "halt", "help"}
     assert {"command": "halt", "description": "Emergency kill switch: stop watch and trading"} in telegram_bot.COMMANDS
     assert all(c["command"].islower() and len(c["description"]) <= 256 for c in telegram_bot.COMMANDS)
 
