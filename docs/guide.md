@@ -764,7 +764,7 @@ Yahoo, or equal weights when too few are known), slippage a side (15 bps or less
 so this is measured on real Groww fills against the last price when placed, and shows the cost model's assumption
 until there are some) and charges as a share of the return above the fund before charges (under 15%). Once two
 monthly rebalances have followed the start, charges above **20%** of that return, or no return above the fund at all,
-trip the **friction gate**: one Telegram and email alert a month, an amber banner on the Live and Demo pages, and
+trip the **friction gate**: one Telegram and email alert a month (it names the "Forward test" practice account and shows the sum), an amber banner on the Live and Demo pages, and
 `groww-check --live-test` refuses without `--confirm-friction-override`. The gate never changes a setting by itself.
 
 **Two more paper accounts beside it.** Each keeps its own files in `state/forward/`, trades practice money only and is
