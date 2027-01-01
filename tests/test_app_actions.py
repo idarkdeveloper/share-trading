@@ -107,8 +107,8 @@ def test_every_kind_accepts_its_own_fields(act, kind, body, args):
 def test_the_request_time_is_the_servers_not_the_phones(act, tmp_path):
     act.post("/v1/approve", {"offer": "a1b2c3d4e5f6", "code": "c", "at": "1999-01-01T00:00:00Z", "sig": "s"}, act.secret)
     got = rq.read_pending(tmp_path, datetime.now(timezone.utc))[0]
-    assert got["at"].startswith(str(datetime.now(timezone.utc).year)) and got["args"]["at"] == "1999-01-01T00:00:00Z"
-    assert got["at"] == T0.isoformat()   # exactly the injected server clock
+    assert got["args"]["at"] == "1999-01-01T00:00:00Z"
+    assert got["at"] == T0.isoformat()   # exactly the injected server clock, whatever today's date is
 
 
 @pytest.mark.parametrize("path,body", [("/v1/stop", {"cancel_gtt": "yes"}), ("/v1/review", {}), ("/v1/review", {"offer": 5}),
