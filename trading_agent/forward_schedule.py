@@ -316,10 +316,9 @@ def friction_alert(settings: Any, ft: Any, summary: dict[str, Any], notifier: An
     ft.data["friction_alert"] = month
     ft.save()
     if notifier is not None:
-        from .forward_telemetry import format_telemetry
+        from .forward_telemetry import friction_alert_text
         try:
-            subject = "[FORWARD] friction gate: charges are eating the return above the fund"
-            body = g["text"] + "\n\n" + format_telemetry(summary["telemetry"])
+            subject, body = friction_alert_text(summary["telemetry"], summary.get("benchmark"))
             try:
                 notifier.send(subject, body, idempotency_key=f"friction:{month}")
             except TypeError:   # a plain notifier without idempotency keys

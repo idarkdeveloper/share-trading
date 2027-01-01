@@ -128,6 +128,24 @@ def test_alert_once_a_month_and_no_setting_changes(tmp_path):
     assert ftm.gate(tmp_path)["tripped"]                         # read back from disk for the live test
 
 
+def test_the_alert_says_which_account_it_is_and_shows_the_sum(tmp_path):
+    t = {"gross_excess": 7859.0, "charges_paid": 3378.0, "charge_share": 0.4298, "rebalances_after_start": 3, "checks": [],
+         "gate": {"tripped": True, "text": "Friction gate: the engine's line."}}
+    subject, body = ftm.friction_alert_text(t, "MID150BEES")
+    assert subject == '[FORWARD] practice account "Forward test": charges are too high for its gain'
+    assert body.startswith('This is the practice account "Forward test": pretend money') and "not your Groww account" in body
+    for line in ("After 3 monthly rebalances, against the same money in MID150BEES:", "- Ahead before charges: ₹7,859",
+                 "- Charges for buying and selling: ₹3,378", "- Ahead after charges: ₹4,481",
+                 "Charges took 43% of the gain over the fund. The limit is 20%."):
+        assert line in body.split("\n"), line
+    assert body.count("the engine's line") == 1                   # the technical lines stay, once, at the end
+    assert "- Behind after charges: ₹378" in ftm.friction_alert_text({**t, "gross_excess": 3000.0, "charge_share": 1.126}, None)[1]
+    behind = ftm.friction_alert_text({**t, "gross_excess": -500.0, "charge_share": None}, None)[1]
+    assert "not ahead of the fund even before charges" in behind and "Ahead" not in behind and "None" not in behind
+    from trading_agent.ui import App
+    assert next(a[2] for a in App.PAPER_ACCOUNTS if a[0] == "forward") == "Forward test"   # the dashboard's own name for it
+
+
 def test_alert_works_with_a_plain_notifier(tmp_path):
     ft, s, _ = tripped_forward(tmp_path)
     sent = []

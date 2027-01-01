@@ -192,6 +192,26 @@ def format_telemetry(t: dict[str, Any] | None) -> str:
     return "\n".join(lines)
 
 
+def friction_alert_text(t: dict[str, Any], benchmark: str | None) -> tuple[str, str]:
+    """The once-a-month alert in plain words: which account, that it is practice money, the sum, then the checks."""
+    fund = benchmark or "the fund"
+    gross, charges, share = t.get("gross_excess"), t["charges_paid"], t.get("charge_share")
+    months = t["rebalances_after_start"]
+    lines = ["This is the practice account \"Forward test\": pretend money, traded by the computer. It is not your Groww "
+             "account and not the practice orders you approve. Nothing was changed and there is nothing you must do.", "",
+             f"After {months} monthly rebalances, against the same money in {fund}:"]
+    if gross is not None and share is not None:
+        net = round(gross - charges, 2)
+        lines += [f"- Ahead before charges: ₹{gross:,.0f}", f"- Charges for buying and selling: ₹{charges:,.0f}",
+                  f"- {'Ahead' if net >= 0 else 'Behind'} after charges: ₹{abs(net):,.0f}", "",
+                  f"Charges took {share * 100:.0f}% of the gain over the fund. The limit is {CHARGE_SHARE_GATE * 100:.0f}%."]
+    else:
+        lines += [f"- Charges for buying and selling: ₹{charges:,.0f}", "",
+                  "It is not ahead of the fund even before charges, so there is no gain to pay them from."]
+    lines += ["This message comes at most once a month while that is so.", "", "The details:", format_telemetry(t)]
+    return "[FORWARD] practice account \"Forward test\": charges are too high for its gain", "\n".join(lines)
+
+
 def live_orders_from(state_dir: Path) -> list[dict[str, Any]]:
     """Real Groww orders from state.json, read-only (empty when unreadable)."""
     try:
