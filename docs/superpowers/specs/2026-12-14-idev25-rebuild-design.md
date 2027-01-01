@@ -322,7 +322,7 @@ tablet, but the phone's job belongs to the Android app.
 
 ### Shell
 
-- **Bar of the eight pages** (since 2026-12-24, asked for by the owner: it floats over the bottom edge, all eight always in sight, two rows of four on a phone; it was a sidebar) with the eight destinations and a count on any that need attention.
+- **Bar of the eight pages** (since 2026-12-24, asked for by the owner: it floats over the bottom edge, all eight in one row; it was a sidebar. On a phone, since 2027-01-01, one row too: the first four pages and More, which opens the other four) with the eight destinations and a count on any that need attention.
 - **Header:** page title, mode badge, "as of" line, search (Ctrl K, the existing command palette kept and extended
   to investors and saved screens), Stop.
 - **Waiting-order banner** under the header on every page while an offer is pending.

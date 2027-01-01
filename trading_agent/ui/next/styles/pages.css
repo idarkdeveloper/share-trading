@@ -83,7 +83,7 @@
 .ov-readings li { flex-direction: column; flex-wrap: nowrap; gap: 0; }
 .ov-readings .ov-reading-text { font-family: var(--mono); font-size: 12px; }
 .ov-regime-head .ov-button { flex: none; }
-.ov-table td { white-space: normal; overflow-wrap: anywhere; }
+.ov-table td { white-space: normal; overflow-wrap: break-word; }   /* not "anywhere": that lets a narrow column break a price or a name in the middle */
 .ov-table td:nth-child(5) { white-space: nowrap; }
 
 .ov-tag { display: inline-block; margin-left: 4px; padding: 0 6px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--muted); border: 1px solid var(--edge); border-radius: var(--radius-sm); }
@@ -184,7 +184,7 @@ a.pf-headline:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .dl-facts dd { margin: 0; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
 .dl-none { margin: 10px 0 0; color: var(--muted); }
 .dl-offers { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.dl-offer { padding: 12px 14px; border: 1px solid var(--edge-strong); border-radius: var(--radius); background: var(--panel-2); min-width: 0; }
+.dl-offer { scroll-margin-top: 12px; padding: 12px 14px; border: 1px solid var(--edge-strong); border-radius: var(--radius); background: var(--panel-2); min-width: 0; }
 .dl-offer[data-mode="REAL"] { border-color: var(--loss); }
 .dl-offer-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .dl-title { font-size: 15px; overflow-wrap: anywhere; }
@@ -262,3 +262,51 @@ a.pf-headline:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 @media (max-width: 800px) { .rs-run, .rs-fold-btn { grid-template-columns: minmax(0, 1fr); } .rs-cards { grid-template-columns: minmax(0, 1fr); } }
 .dl-offer:focus { outline: none; }
 .dl-offer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---- tables as cards. On a phone a wide table hides its figures off the right edge, so each row becomes a card and each figure carries its own label (data-label, the
+   column's heading). The holdings table is the widest and does this in any window it does not fit, two or three cards side by side. The markup is still the same table. ---- */
+@media (max-width: 1023px) {
+  .pf-table { max-height: none; overflow: visible; border: 0; background: none; }
+  .pf-table table, .pf-table thead, .pf-table tbody { display: block; }
+  .pf-table thead tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .pf-table thead tr::before { content: "Sort by"; margin-right: 4px; color: var(--muted); font-size: 12px; }
+  .pf-table thead th, .pf-table thead th:first-child { position: static; display: none; height: auto; padding: 0; border: 0; box-shadow: none; background: none; }
+  .pf-table thead th:nth-child(1), .pf-table thead th:nth-child(8), .pf-table thead th:nth-child(9) { display: block; }
+  .pf-table thead .sort { padding: 0 12px; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+  .pf-table thead th[aria-sort] .sort { border-color: var(--accent); }
+  .pf-table tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 8px; }
+  .pf-table tbody tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px 10px; align-content: start; padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--radius); }
+  .pf-table tbody td, .pf-table tbody td:first-child, .pf-table td.pf-name, .pf-table td.pf-stopcell, .pf-table td.pf-spark { position: static; display: block; height: auto; min-width: 0; max-width: none; min-height: 0;
+    padding: 0; border: 0; box-shadow: none; background: none; text-align: left; white-space: normal; }
+  .pf-table tbody td.pf-shares, .pf-table tbody td.pf-buy, .pf-table tbody td.pf-value { text-align: left; }
+  .pf-table tbody tr:hover td { background: none; }
+  .pf-table .pf-shares::before, .pf-table .pf-buy::before, .pf-table .pf-price::before, .pf-table .pf-value::before, .pf-table .pf-result::before { content: attr(data-label); display: block; font-family: var(--font); font-size: 12px; color: var(--muted); }
+  .pf-table tbody td:first-child { grid-area: 1 / 1 / 2 / 4; }
+  .pf-table .pf-sym { font-size: 15px; white-space: normal; overflow-wrap: anywhere; }
+  .pf-table td.pf-name { grid-area: 1 / 4 / 2 / 7; text-align: right; color: var(--muted); font-size: 12px; }
+  .pf-table .pf-value { grid-area: 2 / 1 / 3 / 4; }
+  .pf-table .pf-result { grid-area: 2 / 4 / 3 / 7; }
+  .pf-table tbody td.pf-value, .pf-table .pf-pl { font-size: 16px; }
+  .pf-table .pf-pct { font-size: 12px; }
+  .pf-table td.pf-stopcell { grid-area: 3 / 1 / 4 / 5; align-self: center; }
+  .pf-table td.pf-stopcell::before { content: "Stop at Groww"; display: block; font-size: 12px; color: var(--muted); }
+  .pf-table td.pf-spark { grid-area: 3 / 5 / 4 / 7; justify-self: end; max-width: 100%; }
+  .pf-table td.pf-spark svg { max-width: 100%; }
+  .pf-table .pf-shares { grid-area: 4 / 1 / 5 / 3; }
+  .pf-table .pf-buy { grid-area: 4 / 3 / 5 / 5; }
+  .pf-table .pf-price { grid-area: 4 / 5 / 5 / 7; }
+}
+@media (max-width: 699px) {
+  .ov-table { overflow: visible; border: 0; background: none; }
+  .ov-table table, .ov-table tbody { display: block; }
+  .ov-table { position: relative; }
+  .ov-table thead { display: block; position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ov-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; padding: 10px 0; border-top: 1px solid var(--edge); }
+  .ov-table tbody td, .ov-table tbody tr:first-child td { display: block; height: auto; min-height: 0; padding: 0; border: 0; white-space: normal; }
+  .ov-table tbody tr:hover td { background: none; }
+  .ov-table tbody td:nth-child(n+4)::before { content: attr(data-label); display: block; font-family: var(--font); font-size: 12px; color: var(--muted); }
+  .ov-table tbody td:nth-child(1) { grid-area: 2 / 1 / 3 / 3; color: var(--muted); }
+  .ov-table tbody td:nth-child(2) { grid-area: 1 / 1 / 2 / 2; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+  .ov-table tbody td:nth-child(3) { grid-area: 1 / 2 / 2 / 3; text-align: right; }
+  .ov-table tbody td:nth-child(4) { grid-column: 1 / -1; }
+}

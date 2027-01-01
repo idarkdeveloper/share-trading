@@ -61,8 +61,8 @@
         '<td class="pf-stopcell"><span class="pf-stop" data-tone="' + tone(r.stop.tone) + '"' + (r.stop.why ? ' title="' + esc(r.stop.why) + '"' : "") + ">" + esc(r.stop.text) + "</span>" +
         r.stop.details.map(function (d) { return '<div class="pf-stop-detail">' + esc(d) + "</div>"; }).join("") + "</td>" +
         '<td class="pf-spark" data-spark="' + r.idx + '">' + (cached || '<span class="spark-wait">…</span>') + "</td>" +
-        '<td data-align="right">' + esc(r.shares) + '</td><td data-align="right">' + esc(r.buy) + '</td><td data-align="right">' + esc(r.price) + '</td><td data-align="right">' + esc(r.value) + "</td>" +
-        '<td data-align="right" data-tone="' + tone(r.pl.tone) + '"><div class="pf-pl">' + esc(r.pl.text) + '</div><div class="pf-pct">' + esc(r.plPct) + "</div></td></tr>";
+        '<td class="pf-shares" data-align="right" data-label="Shares">' + esc(r.shares) + '</td><td class="pf-buy" data-align="right" data-label="Buy price">' + esc(r.buy) + '</td><td class="pf-price" data-align="right" data-label="Price">' + esc(r.price) + '</td><td class="pf-value" data-align="right" data-label="Value">' + esc(r.value) + "</td>" +
+        '<td class="pf-result" data-align="right" data-label="Profit or loss" data-tone="' + tone(r.pl.tone) + '"><div class="pf-pl">' + esc(r.pl.text) + '</div><div class="pf-pct">' + esc(r.plPct) + "</div></td></tr>";
     }).join("");
     return '<div class="table-box pf-table" tabindex="0" role="region" aria-label="Holdings"><table><caption class="ov-sr">Holdings</caption><thead>' + head + "</thead><tbody>" + body + "</tbody></table></div>";
   }

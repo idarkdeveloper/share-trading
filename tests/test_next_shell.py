@@ -176,6 +176,14 @@ def test_the_search_button_is_enabled_and_opens_the_dialog_and_the_shell_script_
     assert "#search:disabled" not in css, "the button has no disabled look any more"
 
 
+def test_more_is_one_labelled_button_after_the_pages_and_says_what_it_opens(shell_server):
+    import re
+    body = _get(shell_server, "/next")[2]
+    tag = re.search(r'<button id="nav-more"[^>]*>', body).group(0)
+    assert 'type="button"' in tag and 'aria-expanded="false"' in tag and 'aria-controls="navlist"' in tag
+    assert body.count('id="nav-more"') == 1 and body.index('id="navlist"') < body.index('id="nav-more"') < body.index("</nav>")
+
+
 def test_the_first_focusable_thing_is_a_skip_link_to_the_page(shell_server):
     import re
     body = _get(shell_server, "/next")[2]
