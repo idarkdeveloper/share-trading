@@ -3,7 +3,7 @@
    backdrop are plain dim layers. No animation. Every control is at least 44 px and shows a focus ring. */
 
 /* confirmation dialog */
-.confirm-dialog { width: min(480px, calc(100vw - 32px)); max-width: 100%; padding: 0; color: var(--text); font-size: 13px; }
+.confirm-dialog { width: min(480px, calc(100vw - 32px)); max-width: 100%; padding: 0; color: var(--text); font-size: var(--fs-3); }
 .confirm-dialog::backdrop { background: var(--ground); opacity: 0.75; }
 .dialog-box { padding: 20px; display: flex; flex-direction: column; gap: 10px; }
 .dialog-title { margin: 0; font-size: 18px; font-weight: 600; }
@@ -12,10 +12,10 @@
 .dialog-rows { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 4px 12px; margin: 0; padding: 10px 0; border-top: 1px solid var(--edge); border-bottom: 1px solid var(--edge); }
 .dialog-row-label { margin: 0; color: var(--muted); }
 .dialog-row-value { margin: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
-.dialog-hint { margin: 0; color: var(--muted); font-size: 12px; }
-.dialog-input { min-height: 44px; padding: 0 10px; font: inherit; font-size: 13px; color: var(--text); background: var(--panel); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.dialog-hint { margin: 0; color: var(--muted); font-size: var(--fs-2); }
+.dialog-input { min-height: 44px; padding: 0 10px; font: inherit; font-size: var(--fs-3); color: var(--text); background: var(--panel); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 6px; }
-.dialog-actions button, .drawer-close, .toast-close, .chart-ranges button { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-size: 13px; font-weight: 600;
+.dialog-actions button, .drawer-close, .toast-close, .chart-ranges button { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-size: var(--fs-3); font-weight: 600;
   color: var(--text); background: transparent; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); cursor: pointer; }
 .dialog-actions button:hover, .drawer-close:hover, .toast-close:hover, .chart-ranges button:hover { background: var(--panel); }
 .dialog-actions .dialog-confirm { color: var(--on-action); background: var(--action); border-color: var(--action); }
@@ -32,15 +32,15 @@
 .detail-drawer:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .drawer-head { position: sticky; top: -16px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: -16px -20px 12px; padding: 16px 20px 10px; background: var(--panel-2); border-bottom: 1px solid var(--edge); }   /* stays in view while the body scrolls, so Stop and Close always can be reached */
 .drawer-head .drawer-title { flex: 1 1 160px; min-width: 0; }
-.drawer-stop { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-size: 13px; font-weight: 600; color: var(--loss); background: transparent; border: 1px solid var(--loss); border-radius: var(--radius-sm); cursor: pointer; }
+.drawer-stop { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-size: var(--fs-3); font-weight: 600; color: var(--loss); background: transparent; border: 1px solid var(--loss); border-radius: var(--radius-sm); cursor: pointer; }
 .drawer-stop:hover { background: var(--loss); color: var(--ground); }
 .drawer-stop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .drawer-title { margin: 0; font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
-.drawer-body { font-size: 13px; }
+.drawer-body { font-size: var(--fs-3); }
 
 /* toast */
 .toast-region { position: fixed; right: 16px; bottom: var(--dock); z-index: 60; display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100vw - 32px)); }
-.toast { display: flex; align-items: center; gap: 10px; padding: 4px 4px 4px 14px; color: var(--text); font-size: 13px; background: var(--panel-2);
+.toast { display: flex; align-items: center; gap: 10px; padding: 4px 4px 4px 14px; color: var(--text); font-size: var(--fs-3); background: var(--panel-2);
   border: 1px solid var(--edge-strong); border-left-width: 3px; border-radius: var(--radius); }
 .toast[data-tone="profit"] { border-left-color: var(--profit); }
 .toast[data-tone="loss"] { border-left-color: var(--loss); }
@@ -55,9 +55,9 @@
 /* chart panel */
 .chart-panel { padding: 12px 14px; color: var(--text); font-variant-numeric: tabular-nums; }
 .chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
-.chart-title { margin: 0; font-family: var(--mono); font-size: 12px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; }
+.chart-title { margin: 0; font-family: var(--mono); font-size: var(--fs-2); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; }
 .chart-ranges { display: flex; flex-wrap: wrap; gap: 6px; }
-.chart-ranges button { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; font-weight: 500; }
+.chart-ranges button { font-family: var(--mono); font-size: var(--fs-1); letter-spacing: 0.08em; font-weight: 500; }
 .chart-ranges button[aria-pressed="true"] { color: var(--accent); background: var(--panel-2); border-color: var(--accent); }
 .chart-box { width: 100%; height: 260px; min-width: 0; }
 .chart-box[data-empty] { height: auto; }
@@ -72,8 +72,8 @@
 .candle-panel .candle-box[data-panes="2"] { height: 390px; }
 .candle-panel .candle-box[data-panes="3"] { height: 480px; }
 .candle-panel .candle-box[data-empty] { height: auto; }
-.candle-read { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0 0 8px; font-family: var(--mono); font-size: 12px; line-height: 1.5; color: var(--text); }
-.candle-note { margin: 4px 0 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.candle-read { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0 0 8px; font-family: var(--mono); font-size: var(--fs-2); line-height: 1.5; color: var(--text); }
+.candle-note { margin: 4px 0 8px; font-size: var(--fs-2); line-height: 1.45; color: var(--muted); }
 .candle-key { display: inline-block; width: 18px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 2px solid var(--accent); }
 .candle-key[data-line="ema50"], .candle-key[data-line="macd_signal"] { border-top: 2px dashed var(--warning); }
 .candle-key[data-line="ma200"] { border-top: 2px dotted var(--text); }
@@ -82,24 +82,24 @@
 
 /* the fan of resampled orders (components/fan-chart.js): the wide band is hatched, the half band is filled, the middle is a full line and the backtest a dashed one */
 .fan { margin: 10px 0 14px; }
-.fan-note { margin: 0 0 8px; font-size: 13px; line-height: 1.45; color: var(--muted); }
-.fan-title { margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
+.fan-note { margin: 0 0 8px; font-size: var(--fs-3); line-height: 1.45; color: var(--muted); }
+.fan-title { margin: 14px 0 6px; font-size: var(--fs-3); font-weight: 600; }
 .fan-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 24px; }
 .fan-draw { flex: 1 1 280px; min-width: 0; max-width: 480px; }
 .fan-svg { display: block; width: 100%; height: auto; }
 .fan-grid { stroke: var(--edge); stroke-width: 1; }
-.fan-text { fill: var(--muted); font-family: var(--mono); font-size: 12px; }
+.fan-text { fill: var(--muted); font-family: var(--mono); font-size: var(--fs-2); }
 .fan-hatch { stroke: var(--accent); stroke-width: 1.5; stroke-opacity: 0.55; }
 .fan-wide { stroke: var(--accent); stroke-width: 1; stroke-opacity: 0.6; }
 .fan-half { fill: var(--accent); fill-opacity: 0.32; stroke: none; }
 .fan-middle { fill: none; stroke: var(--accent); stroke-width: 2.5; }
 .fan-own { fill: none; stroke: var(--text); stroke-width: 2; stroke-dasharray: 5 3; }
 .fan-bar { fill: var(--accent); fill-opacity: 0.6; }
-.fan-key { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 0; padding: 0; font-size: 12px; }
+.fan-key { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 0; padding: 0; font-size: var(--fs-2); }
 .fan-key li { display: flex; align-items: center; gap: 8px; }
 .fan-mark { flex: none; }
-.fan-last { flex: 0 1 280px; border-collapse: collapse; font-size: 13px; }
+.fan-last { flex: 0 1 280px; border-collapse: collapse; font-size: var(--fs-3); }
 .fan-last caption { padding: 0 0 6px; text-align: left; font-weight: 600; }
 .fan-last th, .fan-last td { padding: 5px 8px 5px 0; text-align: left; font-weight: 400; border-bottom: 1px solid var(--edge); }
 .fan-last [data-align="right"] { padding-right: 0; text-align: right; font-family: var(--mono); }
-.fan-last thead th { font-size: 12px; color: var(--muted); }
+.fan-last thead th { font-size: var(--fs-2); color: var(--muted); }

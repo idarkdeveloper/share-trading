@@ -331,7 +331,7 @@ check("strategy page: the paper accounts draw their own figures, six rows, the c
   assert.ok(/Could not be read: JSONDecodeError/.test(t) && t.includes(fx.paper.accounts[3].about)); assert.ok(h.includes("Practice money, run by the server after each close. Never a real order."));
   assert.strictEqual(r.mounts.length, 1); assert.strictEqual(r.mounts[0].o.title, "Forward test: value in rupees"); assert.deepStrictEqual(r.mounts[0].o.points[0], {t: fx.paper.accounts[0].history[0].date, v: fx.paper.accounts[0].history[0].equity});
   assert.ok(h.includes('role="tablist"') && (h.match(/role="tab"/g) || []).length === 2 && /data-acct="forward" aria-selected="true"/.test(h) && /data-acct="model" aria-selected="false"/.test(h));
-  assert.ok(h.indexOf('class="sg-status"') < h.indexOf('<td data-align="right" data-tone'), "the status sits before the figures"); r.page.leave();
+  assert.ok(h.indexOf('class="sg-status"') < h.indexOf('<td data-align="right" data-label="Return" data-tone'), "the status sits before the figures"); r.page.leave();
 });
 check("strategy page: the account in the address opens its chart; an address the page did not write falls back to the first started one", async () => {
   const a = pageRig({hash: "#strategy?acct=model&h=20"}); await a.page.render(a.root);
@@ -498,7 +498,7 @@ check("strategy page: a falling account draws a minus and an arrow in the loss t
   const hostile = clone(fx.paper_falling); hostile.accounts[0].holdings[0].symbol = "<img src=x onerror=alert(1)>";
   const r = pageRig({paperKey: "paper_falling", answers: {paper: hostile}, stateKey: "state_forward_falling"}); await r.page.render(r.root); const h = r.root.html("sg-paper"), f = r.root.html("sg-friction");
   assert.ok(/data-tone="loss">▼ −\d/.test(h) && !/data-tone="profit">▼/.test(h) && /data-tone="loss">▼ −\d/.test(f.replace(/<\/?span[^>]*>/g, "")) || /data-tone="loss"/.test(f));
-  assert.ok(/<td data-align="right" data-tone="loss">▼ −\d+\.\d\d%<\/td>/.test(h));
+  assert.ok(/<td data-align="right" data-label="Return" data-tone="loss">▼ −\d+\.\d\d%<\/td>/.test(h));
   assert.ok(!/<img/i.test(h) && h.includes("&lt;img src=x onerror=alert(1)&gt;")); assert.ok(!/<[^>]*\sonerror\s*=/i.test(h.replace(/="[^"]*"/g, '=""')));
   r.page.leave();
 });

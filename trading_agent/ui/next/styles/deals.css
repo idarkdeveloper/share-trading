@@ -3,24 +3,24 @@
    its first column (the stock) stays put, and the column that matters most sits right after it so it is in view at every width. A trade's notes (why,
    worst dip, exit) are one full-width line under the trade, so they never push the table sideways. */
 .dx-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }
-.dx-tab { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+.dx-tab { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-family: var(--mono); font-size: var(--fs-1); letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--text); background: transparent; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); cursor: pointer; }
 .dx-tab:hover { background: var(--panel-2); }
 .dx-tab[aria-pressed="true"] { color: var(--accent); background: var(--panel-2); border-color: var(--accent); }
 .dx-tab:focus-visible, .dx-more:focus-visible, .dx-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.dx-note, .dx-count { margin: 4px 0 0; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--muted); }
-.dx-lead { margin: 0 0 6px; font-size: 12px; line-height: 1.4; color: var(--text); }
+.dx-note, .dx-count { margin: 4px 0 0; font-family: var(--mono); font-size: var(--fs-1); letter-spacing: 0.04em; color: var(--muted); }
+.dx-lead { margin: 0 0 6px; font-size: var(--fs-2); line-height: 1.4; color: var(--text); }
 .dx-empty { margin: 8px 0 0; color: var(--muted); }
-.dx-stale, .dx-stale-line { margin: 6px 0; font-size: 12px; line-height: 1.4; color: var(--warning); }
+.dx-stale, .dx-stale-line { margin: 6px 0; font-size: var(--fs-2); line-height: 1.4; color: var(--warning); }
 .dx-stale .section-retry { margin-left: 8px; }
 .dx-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 8px 0; }
 .dx-tiles .metric { padding: 10px 12px; }
 .dx-tiles .metric-value { font-size: clamp(15px, 1.25vw, 20px); white-space: normal; overflow-wrap: break-word; margin-top: 6px; }
 .dx-tiles .metric-value .nb { white-space: nowrap; }
 .dx-filters { margin: 8px 0; }
-.dx-more { margin-top: 8px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.dx-more { margin-top: 8px; font-family: var(--mono); font-size: var(--fs-1); letter-spacing: 0.08em; text-transform: uppercase; }
 /* a closed-by-default book: the summary is the engine's line and the row count */
-.dx-fold > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--muted); }
+.dx-fold > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-family: var(--mono); font-size: var(--fs-1); letter-spacing: 0.04em; color: var(--muted); }
 .dx-fold[open] > summary { margin-bottom: 6px; }
 
 .dx-table { max-height: none; margin-top: 6px; }
@@ -29,17 +29,17 @@
 .dx-table td { min-height: 44px; }
 .dx-table th[data-align="right"], .dx-table td[data-align="right"] { white-space: nowrap; text-align: right; }
 .dx-table td[data-tone] { color: var(--tone); }
-.dx-table .dx-main { font-family: var(--mono); font-size: 13px; }
-.dx-table .dx-sub { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.dx-table .dx-main { font-family: var(--mono); font-size: var(--fs-3); }
+.dx-table .dx-sub { font-family: var(--mono); font-size: var(--fs-1); color: var(--muted); }
 .dx-table td[data-tone] .dx-sub { color: var(--tone); }
 .dx-table .dx-inline { margin-left: 6px; }
-.dx-table .dx-subnote { font-size: 11px; color: var(--muted); }
+.dx-table .dx-subnote { font-size: var(--fs-1); color: var(--muted); }
 .dx-table a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font-weight: 600; }
 .dx-table .dx-c-investor, .dx-table .dx-c-person, .dx-table .dx-c-fund { min-width: 150px; max-width: 240px; }
 .dx-table .dx-c-size { min-width: 130px; max-width: 240px; }
 .dx-table .dx-c-status { min-width: 120px; max-width: 260px; }
-.dx-line { display: inline-block; margin-right: 18px; padding: 1px 0; font-size: 12px; line-height: 1.4; color: var(--text); }
-.dx-label { display: inline-block; min-width: 64px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.dx-line { display: inline-block; margin-right: 18px; padding: 1px 0; font-size: var(--fs-2); line-height: 1.4; color: var(--text); }
+.dx-label { display: inline-block; min-width: 64px; font-family: var(--mono); font-size: var(--fs-1); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .dx-why { color: var(--muted); }
 .dx-table tr.dx-notes td { padding-top: 0; padding-bottom: 8px; min-height: 0; border-top: 0; }
 /* the first column stays visible while the table scrolls sideways; a right edge keeps scrolled text from being cut abruptly */
@@ -48,7 +48,7 @@
 .dx-table tbody tr:hover td:first-child { background: var(--panel-2); }
 /* a day heading and a trade's notes are one wide cell: no sticky column, no box edge */
 .dx-table tr.dx-notes td:first-child { position: static; box-shadow: none; min-width: 0; }
-.dx-table tr.dx-day th { position: static; background: var(--panel-2); box-shadow: none; color: var(--muted); font-family: var(--mono); font-size: 11px; font-weight: 500;
+.dx-table tr.dx-day th { position: static; background: var(--panel-2); box-shadow: none; color: var(--muted); font-family: var(--mono); font-size: var(--fs-1); font-weight: 500;
   letter-spacing: 0.08em; text-transform: uppercase; text-align: left; height: 32px; vertical-align: middle; border-top: 1px solid var(--edge); }
 .dx-table td[data-align="right"] .dx-subnote { display: block; max-width: 150px; margin-left: auto; white-space: normal; }
 .dx-table .dx-c-side, .dx-table .dx-c-analysis { white-space: nowrap; }
@@ -63,7 +63,7 @@
   .dx-table tbody td, .dx-table tbody td:first-child, .dx-table tbody td[data-align="right"] { grid-column: span 2; position: static; display: block; min-width: 0; max-width: none; min-height: 0; padding: 0; border: 0; box-shadow: none;
     background: none; text-align: left; white-space: normal; }
   .dx-table tbody tr:hover td, .dx-table tbody tr:hover td:first-child { background: none; }
-  .dx-table tbody td:not(:first-child)::before { content: attr(data-label); display: block; font-family: var(--font); font-size: 12px; color: var(--muted); }
+  .dx-table tbody td:not(:first-child)::before { content: attr(data-label); display: block; font-family: var(--font); font-size: var(--fs-2); color: var(--muted); }
   .dx-table tbody td:first-child { grid-area: 1 / 1 / 2 / 4; }
   .dx-table tbody td[data-key] { grid-area: 1 / 4 / 2 / 7; }
   .dx-table tbody td.dx-c-investor, .dx-table tbody td.dx-c-person, .dx-table tbody td.dx-c-fund, .dx-table tbody td.dx-c-size { grid-column: span 3; min-width: 0; max-width: none; }

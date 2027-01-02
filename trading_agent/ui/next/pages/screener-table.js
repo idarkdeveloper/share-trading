@@ -132,7 +132,7 @@
     var spark = r.spark.length >= 2 ? Spark.html({values: r.spark.slice(-SPARK_POINTS), label: "Last " + SPARK_POINTS + " closing prices of " + r.display}) : '<span class="spark-none">No chart</span>';
     var cells = c.cols.map(function (col) {
       var cell = r.cells[col.key], wait = cell.text === c.waiting;
-      return '<td data-col="' + attr(col.key) + '" data-align="' + (col.type === "num" || col.type === "pct" ? "right" : "left") + '"' + (cell.tone && cell.tone !== "none" ? ' data-tone="' + attr(cell.tone) + '"' : "") + (wait ? ' data-wait="true"' : "") + ">" + esc(cell.text) + "</td>";
+      return '<td data-col="' + attr(col.key) + '" data-align="' + (col.type === "num" || col.type === "pct" ? "right" : "left") + '"' + (cell.tone && cell.tone !== "none" ? ' data-tone="' + attr(cell.tone) + '"' : "") + (cell.text === "Could not be read" ? ' data-unread="true"' : "") + (wait ? ' data-wait="true"' : "") + ">" + esc(cell.text) + "</td>";
     }).join("");
     return '<tr tabindex="0" data-symbol="' + attr(r.symbol) + '" aria-label="' + attr(r.display + ": open details") + '"' + (r.failed ? ' data-failed="true"' : "") + ">" + stockCell(r) + '<td class="sc-spark" data-col="spark">' + spark + "</td>" + cells + "</tr>";
   }

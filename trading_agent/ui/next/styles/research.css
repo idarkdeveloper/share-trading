@@ -1,30 +1,30 @@
 /* ---- the AI research page, part 2: the stock look-up and the stock drawer. Flat panels, fills from the tokens only; every control is at least 44 px. ---- */
-.rs-label { display: block; margin: 0 0 4px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.rs-label { display: block; margin: 0 0 4px; font-family: var(--mono); font-size: var(--fs-1); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .rs-combo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.rs-input { flex: 1 1 260px; min-width: 0; min-height: 44px; padding: 0 10px; font: inherit; font-size: 13px; color: var(--text); background: var(--panel-2); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
+.rs-input { flex: 1 1 260px; min-width: 0; min-height: 44px; padding: 0 10px; font: inherit; font-size: var(--fs-3); color: var(--text); background: var(--panel-2); border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); }
 .rs-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.rs-combo .ov-button { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.rs-combo .ov-button { font-family: var(--mono); font-size: var(--fs-1); letter-spacing: 0.08em; text-transform: uppercase; }
 .rs-options { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); background: var(--panel-2); max-width: 520px; }
 .rs-option { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-height: 44px; padding: 4px 10px; cursor: pointer; border-top: 1px solid var(--edge); }
 .rs-option:first-child { border-top: 0; }
 .rs-option:hover { background: var(--panel); }
 .rs-option[aria-selected="true"] { background: var(--panel); outline: 2px solid var(--accent); outline-offset: -2px; }
-.rs-opt-sym { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; color: var(--muted); }
+.rs-opt-sym { font-family: var(--mono); font-size: var(--fs-1); letter-spacing: 0.06em; color: var(--muted); }
 .rs-stock-card { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--panel-2); min-width: 0; }
 .rs-stock-card h3 { margin: 0 0 4px; font-size: 15px; overflow-wrap: anywhere; }
-.rs-sym { font-family: var(--mono); font-size: 12px; letter-spacing: 0.06em; color: var(--muted); }
+.rs-sym { font-family: var(--mono); font-size: var(--fs-2); letter-spacing: 0.06em; color: var(--muted); }
 .rs-summary, .rs-held { margin: 8px 0 0; line-height: 1.4; overflow-wrap: anywhere; }
-.rs-reasons { margin: 6px 0 0; padding-left: 16px; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.rs-reasons { margin: 6px 0 0; padding-left: 16px; font-size: var(--fs-2); line-height: 1.45; overflow-wrap: anywhere; }
 .rs-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; margin: 8px 0 0; }
 .rs-facts > div { min-width: 0; }
-.rs-facts dt { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.rs-facts dd { margin: 0; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; color: var(--tone, var(--text)); }
+.rs-facts dt { font-family: var(--mono); font-size: var(--fs-1); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.rs-facts dd { margin: 0; font-family: var(--mono); font-size: var(--fs-3); overflow-wrap: anywhere; color: var(--tone, var(--text)); }
 .rs-news { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .rs-news li { padding: 8px 0; border-top: 1px solid var(--edge); min-width: 0; overflow-wrap: anywhere; }
 .rs-news li:first-child { border-top: 0; }
 .rs-news a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); text-decoration: underline; }
 .rs-news a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.rs-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.rs-meta { font-family: var(--mono); font-size: var(--fs-1); color: var(--muted); }
 .rs-ann { margin-top: 2px; line-height: 1.4; white-space: pre-wrap; }
 
 /* the drawer: below the header (its top is set from the header when it opens), so the Stop button stays in view and clickable; wide enough for the deal tables */
@@ -37,7 +37,7 @@
 
 /* ---- stage 9b, part 2: the buttons of a recommendation card, the hand-off links, and the two tools under the look-up. Tokens only; every control is at least 44 px. ---- */
 .rs-card-acts { padding-top: 8px; border-top: 1px solid var(--edge); }
-.rs-result, .rs-why-off { margin: 6px 0 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.rs-result, .rs-why-off { margin: 6px 0 0; font-size: var(--fs-3); line-height: 1.45; overflow-wrap: anywhere; }
 .rs-result:empty { margin: 0; }
 .rs-result-word { font-weight: 600; }
 .rs-result[data-tone="profit"] { color: var(--profit); }
@@ -64,18 +64,18 @@
 .rs-markets [aria-pressed="true"] { color: var(--accent); background: var(--panel-2); border-color: var(--accent); }
 .rs-view-only { margin: 8px 0 0; font-weight: 600; }
 .rs-choices button:disabled { color: var(--muted); border-color: var(--edge); cursor: not-allowed; }
-.rs-drawer .section h3 { margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
+.rs-drawer .section h3 { margin: 14px 0 6px; font-size: var(--fs-3); font-weight: 600; }
 .rs-drawer .rs-table { max-height: none; }
-.rs-more-table th[scope="row"], .rs-more-table td { position: static; padding: 6px 10px; text-align: left; vertical-align: top; white-space: normal; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--text); background: none; border-bottom: 0; }
+.rs-more-table th[scope="row"], .rs-more-table td { position: static; padding: 6px 10px; text-align: left; vertical-align: top; white-space: normal; font-size: var(--fs-3); font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--text); background: none; border-bottom: 0; }
 .rs-more-table thead th { padding: 6px 10px; }
 .rs-more-table td { font-family: var(--mono); color: var(--tone, var(--text)); overflow-wrap: normal; }
 .rs-more-table td:nth-child(2) { min-width: 72px; }
 .rs-drawer .rs-facts { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 .rs-more-table tbody tr:not(:first-child) th[scope="row"] { border-top: 1px solid var(--edge); }
 .rs-amount { display: block; }
-.rs-loss-word { margin-left: 6px; font-size: 11px; color: var(--loss); }
-.rs-change { font-size: 12px; color: var(--tone, var(--muted)); }
-.rs-from { font-size: 11px; color: var(--muted); }
+.rs-loss-word { margin-left: 6px; font-size: var(--fs-1); color: var(--loss); }
+.rs-change { font-size: var(--fs-2); color: var(--tone, var(--muted)); }
+.rs-from { font-size: var(--fs-1); color: var(--muted); }
 .rs-bar { display: block; width: 100%; max-width: 160px; height: 6px; margin: 4px 0; }
 .rs-bar-track { fill: var(--edge); }
 .rs-bar-fill { fill: var(--accent); }
@@ -84,10 +84,10 @@
 .rs-range h3:first-child { margin-top: 4px; }
 .rs-track { display: block; width: 100%; height: 12px; overflow: visible; }
 .rs-track circle { fill: var(--accent); stroke: var(--ground); stroke-width: 2; }
-.rs-ends { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.rs-ends { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; margin-top: 2px; font-size: var(--fs-2); color: var(--muted); }
 .rs-ends b { font-family: var(--mono); font-weight: 500; color: var(--text); }
 .rs-about { margin: 4px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
-.rs-label-words { font-size: 12px; color: var(--tone, var(--muted)); }
+.rs-label-words { font-size: var(--fs-2); color: var(--tone, var(--muted)); }
 .rs-drawer [data-slot]:empty { display: none; }
 .rs-drawer .ov-button[aria-disabled="true"] { color: var(--muted); cursor: progress; }
 .rs-more-table tr:has(.rs-link) > * { vertical-align: middle; }   /* a name link is 44 px tall: the figures of its row stand beside it, not above it */
