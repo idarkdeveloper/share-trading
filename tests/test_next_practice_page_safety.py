@@ -121,7 +121,7 @@ def test_the_practice_styles_use_tokens_only_and_every_control_is_thumb_sized_wi
     bare = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|gradient|blur|url\(|@import|!important(?!; \})", bare.replace("display: none !important;", "")), "tokens only"
     assert set(re.findall(r"var\(--([\w-]+)\)", bare)) <= {"accent", "action", "action-hover", "on-action", "edge", "edge-strong", "loss", "profit", "warning", "muted", "text", "panel", "panel-2",
-                                                            "radius", "radius-sm", "mono"}
+                                                            "radius", "radius-sm", "mono", "fs-1", "fs-2", "fs-3"}
     for rule in (r"\.pr-segbtn \{[^}]*min-height: 44px", r"\.pr-primary \{[^}]*min-height: 44px", r"\.pr-field input\[type=\"text\"\], \.pr-field select \{[^}]*min-height: 44px",
                  r"\.pr-check \{[^}]*min-height: 44px", r"\.pr-sym \{[^}]*min-height: 44px"):
         assert re.search(rule, bare), rule

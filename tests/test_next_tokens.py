@@ -91,8 +91,11 @@ def test_token_values_match_the_design():
 
 def test_one_root_block_and_no_tokens_declared_elsewhere():
     css = _strip_comments(_read())
-    assert len(re.findall(r":root\s*\{", css)) == 1
-    outside = re.sub(r":root\s*\{.*?\}", "", css, count=1, flags=re.S)
+    phone = "@media (max-width: 699px) { :root {"          # the one exception: a phone's text sizes, and nothing but text sizes
+    assert len(re.findall(r":root\s*\{", css)) == 2 and css.count(phone) == 1
+    larger = css[css.index(phone) + len(phone):].split("}", 1)[0]
+    assert set(re.findall(r"(--[a-z0-9-]+)\s*:", larger)) == {"--fs-1", "--fs-2", "--fs-3"}
+    outside = re.sub(r":root\s*\{.*?\}", "", css, count=2, flags=re.S)
     assert not re.search(r"--[a-z0-9-]+\s*:", outside), "a custom property is declared outside :root"
 
 
@@ -313,3 +316,33 @@ def test_the_eight_pages_float_in_one_bar_at_the_bottom_with_room_kept_for_it():
     assert re.search(r"#nav a, #nav-more \{ min-height: 48px", css), "More is as tall as the pages beside it"
     assert "scroll-padding-bottom: var(--dock)" in css and re.search(r"\.shell \{ padding: 12px 12px var\(--dock\)", css)   # nothing is left behind the bar
     assert "bottom: var(--dock)" in (STYLES / "charts.css").read_text(encoding="utf-8")   # the short messages stay above it
+
+
+def test_no_text_is_under_12_px_and_a_phone_gets_larger_text():
+    """Three sizes for the small text, in one place (2027-01-02). Before this, labels were 10 or 11 px on every screen."""
+    css = _read()
+    laptop = {k: int(v[:-2]) for k, v in _tokens().items() if k.startswith("--fs-")}
+    assert laptop == {"--fs-1": 12, "--fs-2": 13, "--fs-3": 14}
+    block = re.search(r"@media \(max-width: 699px\) \{ :root \{([^}]*)\} \}", css).group(1)
+    phone = {k: int(v) for k, v in re.findall(r"(--fs-\d): (\d+)px", block)}
+    assert phone == {k: v + 1 for k, v in laptop.items()}
+    small = []
+    for sheet in sorted(CSS.parent.glob("*.css")):
+        for n, line in enumerate(sheet.read_text(encoding="utf-8").splitlines(), 1):
+            sizes = re.findall(r"font-size:\s*(?:clamp\()?(\d+(?:\.\d+)?)px", line)
+            small += [f"{sheet.name}:{n}: {px} px" for px in sizes if 0 < float(px) < 12]
+    assert small == []
+    for script in sorted((CSS.parent.parent / "components").glob("*.js")):      # a chart draws its own labels
+        assert not [px for px in re.findall(r"fontSize:\s*(\d+)", script.read_text(encoding="utf-8")) if int(px) < 12], script.name
+
+
+def test_the_paper_accounts_are_cards_on_a_phone_and_every_figure_keeps_its_name():
+    css = (CSS.parent / "strategy.css").read_text(encoding="utf-8")
+    page = (CSS.parent.parent / "pages/strategy.js").read_text(encoding="utf-8")
+    cards = css[css.index("the six paper accounts as cards"):]
+    assert "@media (max-width: 1023px)" in cards and "content: attr(data-label)" in cards
+    assert "min-width: 0" in re.search(r'#page \.sg-table\[aria-label="The six paper accounts"\] table \{([^}]*)\}', cards).group(1)   # else the 880 px floor keeps the sideways scroll
+    assert "display: none" not in cards            # the headings stay for a screen reader
+    for label in ("Value", "Worst fall", "Charges", "Rebalances", "Since"):
+        assert f'data-label="{label}"' in page, label
+    assert 'r.ret, "right", "Return"' in page and 'r.gap, "right", "Gap to its fund"' in page

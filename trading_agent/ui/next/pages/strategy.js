@@ -50,7 +50,7 @@
   function jumpHtml() {
     return '<nav class="sg-jump" aria-label="Jump to a section"><span class="sg-jump-label">Jump to</span>' + NAMES.map(function (id) { return '<button type="button" class="sg-jump-btn" data-jump="' + id + '">' + esc(TITLES[id]) + "</button>"; }).join("") + "</nav>";
   }
-  function toned(t, text, align) { return "<td" + (align ? ' data-align="' + align + '"' : "") + ' data-tone="' + tone(t) + '">' + esc(text) + "</td>"; }
+  function toned(t, text, align, label) { return "<td" + (align ? ' data-align="' + align + '"' : "") + (label ? ' data-label="' + label + '"' : "") + ' data-tone="' + tone(t) + '">' + esc(text) + "</td>"; }
 
   function frictionBody(m, isOpen) {
     var g = m.gate, v = g.verdict;
@@ -91,8 +91,8 @@
         var why = r.status === "Unreadable" ? "Could not be read: " + F.shown(r.error) : r.about;
         return "<tr data-key=\"" + F.esc(r.key) + '">' + name + status + '<td' + (started.length ? ' colspan="7"' : "") + ' class="sg-wrap" title="' + F.esc(why) + '">' + esc(why) + "</td></tr>";
       }
-      return '<tr data-key="' + F.esc(r.key) + '">' + name + status + '<td data-align="right">' + esc(r.value) + "</td>" + toned(r.retTone, r.ret, "right") + toned(r.gapTone, r.gap, "right") +
-        '<td data-align="right">' + esc(r.worst) + '</td><td data-align="right">' + esc(r.charges) + '</td><td data-align="right">' + esc(r.rebalances) + '</td><td class="sg-nowrap">' + esc(r.since) + "</td></tr>";
+      return '<tr data-key="' + F.esc(r.key) + '">' + name + status + '<td data-align="right" data-label="Value">' + esc(r.value) + "</td>" + toned(r.retTone, r.ret, "right", "Return") + toned(r.gapTone, r.gap, "right", "Gap to its fund") +
+        '<td data-align="right" data-label="Worst fall">' + esc(r.worst) + '</td><td data-align="right" data-label="Charges">' + esc(r.charges) + '</td><td data-align="right" data-label="Rebalances">' + esc(r.rebalances) + '</td><td class="sg-nowrap" data-label="Since">' + esc(r.since) + "</td></tr>";
     }).join("");
     var head = started.length ? [["Account"], ["Status"], ["Value", "right"], ["Return", "right"], ["Gap to its fund", "right"], ["Worst fall", "right"], ["Charges", "right"], ["Rebalances", "right"], ["Since"]] : [["Account"], ["Status"], ["About"]];   // with no account started there are no figures to head
     var table = box("The six paper accounts", head, rows) +

@@ -3,12 +3,12 @@
    the Status / Verdict column sits right after the name, so it is in view at every width. */
 .sg-page { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .sg-page .section { padding: 12px; min-width: 0; }
-.sg-lead { margin: 0; padding: 8px 12px; font-size: 12px; line-height: 1.4; color: var(--text); border: 1px solid var(--edge-strong); border-radius: var(--radius); background: var(--panel-2); }
-.sg-note { margin: 4px 0 0; font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.sg-lead { margin: 0; padding: 8px 12px; font-size: var(--fs-2); line-height: 1.4; color: var(--text); border: 1px solid var(--edge-strong); border-radius: var(--radius); background: var(--panel-2); }
+.sg-note { margin: 4px 0 0; font-size: var(--fs-2); line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 .sg-note[data-tone="warning"] { color: var(--warning); }
-.sg-sub { margin: 10px 0 0; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.sg-sub { margin: 10px 0 0; font-family: var(--mono); font-size: var(--fs-1); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .sg-gate { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--tone, var(--edge)); border-radius: var(--radius); }
-.sg-gate-word { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--tone, var(--text)); }
+.sg-gate-word { font-family: var(--mono); font-size: var(--fs-3); font-weight: 600; color: var(--tone, var(--text)); }
 .sg-gate-text { margin: 0; line-height: 1.4; overflow-wrap: anywhere; }
 .sg-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
 .sg-tiles .metric { padding: 8px 10px; }
@@ -20,8 +20,8 @@
 .sg-table td.sg-nowrap { white-space: nowrap; }
 .sg-table th[data-align="right"], .sg-table td[data-align="right"] { white-space: nowrap; text-align: right; }
 .sg-table td[data-tone] { color: var(--tone); }
-.sg-table .sg-verdict { font-family: var(--mono); font-size: 12px; font-weight: 600; min-width: 96px; }
-.sg-table .sg-status { white-space: nowrap; font-family: var(--mono); font-size: 12px; }
+.sg-table .sg-verdict { font-family: var(--mono); font-size: var(--fs-2); font-weight: 600; min-width: 96px; }
+.sg-table .sg-status { white-space: nowrap; font-family: var(--mono); font-size: var(--fs-2); }
 .sg-table .sg-status[data-status="Unreadable"] { color: var(--loss); }
 .sg-table .sg-status[data-status="Not started"] { color: var(--muted); }
 .sg-table .sg-name { min-width: 110px; }
@@ -32,10 +32,10 @@
 .sg-dl dt { margin: 0; color: var(--muted); flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .sg-dl dd { margin: 0; font-family: var(--mono); text-align: right; flex: 0 1 auto; overflow-wrap: anywhere; }
 .sg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0 0; }
-.sg-actions .ov-button { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.sg-actions .ov-button { font-family: var(--mono); font-size: var(--fs-1); letter-spacing: 0.08em; text-transform: uppercase; }
 .sg-actions .sg-note { margin: 0; }
 .sg-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
-.sg-tab { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text);
+.sg-tab { min-height: 44px; min-width: 44px; padding: 0 14px; font: inherit; font-family: var(--mono); font-size: var(--fs-1); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text);
   background: transparent; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); cursor: pointer; }
 .sg-tab:hover { background: var(--panel-2); }
 .sg-tab[aria-selected="true"] { color: var(--accent); background: var(--panel-2); border-color: var(--accent); }
@@ -46,8 +46,8 @@
 .sg-page .chart-panel { padding: 0; border: 0; }
 .sg-page .chart-box[data-empty] { height: auto; }
 .sg-page [data-chart-mount] { margin-top: 10px; }
-.sg-lead-line { margin: 0 0 6px; font-family: var(--mono); font-size: 12px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
-.sg-job { margin: 6px 0; padding: 6px 10px; border: 1px solid var(--tone, var(--edge)); border-radius: var(--radius); font-size: 12px; line-height: 1.4; color: var(--tone, var(--text)); overflow-wrap: anywhere; }
+.sg-lead-line { margin: 0 0 6px; font-family: var(--mono); font-size: var(--fs-2); line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.sg-job { margin: 6px 0; padding: 6px 10px; border: 1px solid var(--tone, var(--edge)); border-radius: var(--radius); font-size: var(--fs-2); line-height: 1.4; color: var(--tone, var(--text)); overflow-wrap: anywhere; }
 .sg-odds { margin: 8px 0 0; line-height: 1.4; overflow-wrap: anywhere; }
 .sg-caveat { color: var(--text); }
 .sg-total td { border-top: 1px solid var(--edge-strong); font-weight: 600; }
@@ -62,18 +62,18 @@
 [data-slot="sg-params"] .sg-groups { column-width: 340px; column-gap: 24px; }   /* the groups flow down the columns, so a tall group does not leave an empty area beside it */
 [data-slot="sg-params"] .sg-group { break-inside: avoid; margin-bottom: 8px; }
 .sg-fold { margin: 8px 0 0; border-top: 1px solid var(--edge); }
-.sg-fold > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--muted); overflow-wrap: anywhere; }
+.sg-fold > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-family: var(--mono); font-size: var(--fs-1); letter-spacing: 0.04em; color: var(--muted); overflow-wrap: anywhere; }
 .sg-fold > summary::before { content: "\25B8"; display: inline-block; width: 16px; flex: none; }
 .sg-fold[open] > summary::before { content: "\25BE"; }
 .sg-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sg-fold[open] > summary { margin-bottom: 6px; color: var(--text); }
 tr[data-row]:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .sg-table td.sg-name { min-width: 170px; }
-.sg-sub-line { margin-top: 2px; font-size: 11px; line-height: 1.3; color: var(--muted); overflow-wrap: anywhere; }
+.sg-sub-line { margin-top: 2px; font-size: var(--fs-1); line-height: 1.3; color: var(--muted); overflow-wrap: anywhere; }
 .sg-table th[data-align="right"] { white-space: normal; min-width: 70px; }   /* a long heading wraps, so the key columns stay in view */
 .sg-jump { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; padding: 0 12px; }
-.sg-jump-label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
-.sg-jump-btn { min-height: 44px; min-width: 44px; padding: 0 12px; font: inherit; font-size: 12px; color: var(--text); background: transparent; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); cursor: pointer; }
+.sg-jump-label { font-family: var(--mono); font-size: var(--fs-1); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+.sg-jump-btn { min-height: 44px; min-width: 44px; padding: 0 12px; font: inherit; font-size: var(--fs-2); color: var(--text); background: transparent; border: 1px solid var(--edge-strong); border-radius: var(--radius-sm); cursor: pointer; }
 .sg-jump-btn:hover { background: var(--panel-2); }
 .sg-jump-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* the factor screen: the Stock cell keeps a width of its own and its company line wraps within it, so the key columns stay in view */
@@ -86,21 +86,39 @@ tr[data-row]:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .sg-run { margin: 0 0 8px; }
 .sg-run .sg-fold { margin: 0; border-top: 0; border-bottom: 1px solid var(--edge); }
 .sg-run .sg-fold[open] { padding-bottom: 12px; }
-.sg-run .sg-fold > summary { font-size: 12px; color: var(--accent); }
+.sg-run .sg-fold > summary { font-size: var(--fs-2); color: var(--accent); }
 .sg-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 10px 16px; align-items: start; }
 .sg-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .sg-field[hidden] { display: none; }
-.sg-field label { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.sg-field select, .sg-field input[type="text"] { width: 100%; min-height: 44px; min-width: 0; box-sizing: border-box; padding: 0 10px; font: inherit; font-size: 14px; color: var(--text); background: var(--panel-2); border: 1px solid var(--edge-strong);
+.sg-field label { font-size: var(--fs-2); color: var(--muted); overflow-wrap: anywhere; }
+.sg-field select, .sg-field input[type="text"] { width: 100%; min-height: 44px; min-width: 0; box-sizing: border-box; padding: 0 10px; font: inherit; font-size: var(--fs-3); color: var(--text); background: var(--panel-2); border: 1px solid var(--edge-strong);
   border-radius: var(--radius-sm); color-scheme: dark; }
 .sg-field select:focus-visible, .sg-field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sg-field[data-bad] select, .sg-field[data-bad] input { border-color: var(--loss); }
-.sg-field-note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.sg-field-note { margin: 0; font-size: var(--fs-2); line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 .sg-field-note:empty { display: none; }
 .sg-field[data-bad] .sg-field-note { color: var(--loss); }
-.sg-field-tick label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; color: var(--text); cursor: pointer; }
+.sg-field-tick label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: var(--fs-3); color: var(--text); cursor: pointer; }
 .sg-field-tick input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent); }
-.sg-run-note { margin: 8px 0 0; padding: 8px 10px; font-size: 13px; line-height: 1.4; border: 1px solid var(--tone, var(--edge)); border-radius: var(--radius); color: var(--tone, var(--text)); overflow-wrap: anywhere; }
+.sg-run-note { margin: 8px 0 0; padding: 8px 10px; font-size: var(--fs-3); line-height: 1.4; border: 1px solid var(--tone, var(--edge)); border-radius: var(--radius); color: var(--tone, var(--text)); overflow-wrap: anywhere; }
 .sg-run-note[hidden] { display: none; }
 @media (min-width: 700px) { .sg-field-tick { padding-top: 20px; } }   /* in line with the boxes beside it, which have a label above */
 [data-all-mount] { margin-top: 12px; }
+/* the six paper accounts as cards (the holdings table's pattern, pages.css): under 1024 px the table is wider than the window, so each account is a card whose figures carry
+   their own label (data-label, the column's heading). The heading row stays for a screen reader. The markup is still the same table. */
+@media (max-width: 1023px) {
+  #page .sg-table[aria-label="The six paper accounts"] { position: relative; overflow: visible; border: 0; background: none; box-shadow: none; }
+  #page .sg-table[aria-label="The six paper accounts"] table { display: block; min-width: 0; }
+  .sg-table[aria-label="The six paper accounts"] thead { display: block; position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sg-table[aria-label="The six paper accounts"] tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 8px; }
+  .sg-table[aria-label="The six paper accounts"] tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; align-content: start; align-items: baseline; padding: 10px 12px; border: 1px solid var(--edge); border-radius: var(--radius); }
+  .sg-table[aria-label="The six paper accounts"] tbody td { display: block; min-width: 0; min-height: 0; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .sg-table[aria-label="The six paper accounts"] tbody tr:hover td { background: none; }
+  .sg-table[aria-label="The six paper accounts"] td[data-label]::before { content: attr(data-label); display: block; font-family: var(--font); font-size: var(--fs-2); font-weight: 400; color: var(--muted); }
+  .sg-table[aria-label="The six paper accounts"] td.sg-name { font-size: 15px; }
+  .sg-table[aria-label="The six paper accounts"] td.sg-status { text-align: right; }
+  .sg-table[aria-label="The six paper accounts"] td.sg-wrap { grid-column: 1 / -1; color: var(--muted); }
+  .sg-table[aria-label="The six paper accounts"] td[data-label="Value"], .sg-table[aria-label="The six paper accounts"] td[data-label="Return"] { font-size: 16px; }
+  .sg-table[aria-label="The six paper accounts"] td[data-label="Since"] { grid-column: 1 / -1; }
+  .sg-table[aria-label="The six paper accounts"] td[data-label="Since"]::before { display: inline; margin-right: 8px; }
+}

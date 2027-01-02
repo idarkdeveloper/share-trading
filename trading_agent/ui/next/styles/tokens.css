@@ -35,9 +35,15 @@
   --practice: #EE82D8;   /* the Practice account: the edge line, the badge word and the notice tag (orchid: at least 40 degrees of hue from every other ink, and at least 4.5:1 on the ground, the panel and the raised panel; measured in tests/test_next_tokens.py) */
   --radius: 6px;
   --radius-sm: 4px;
+  /* text sizes: labels, notes, and the text of the page. No page sets a size under 15 px of its own (tests/test_next_tokens.py); a phone gets each one a step larger, below */
+  --fs-1: 12px;
+  --fs-2: 13px;
+  --fs-3: 14px;
   --font: "Inter", "Inter Fallback", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
+
+@media (max-width: 699px) { :root { --fs-1: 13px; --fs-2: 14px; --fs-3: 15px; } }
 
 html { color-scheme: dark; }
 
@@ -45,7 +51,7 @@ body {
   margin: 0;
   color: var(--text);
   font-family: var(--font);
-  font-size: 13px;
+  font-size: var(--fs-3);
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
   background-color: var(--ground);

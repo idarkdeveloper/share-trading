@@ -168,7 +168,7 @@
       var LW = LW_();
       return {
         autoSize: true,
-        layout: {background: {type: LW.ColorType ? LW.ColorType.Solid : "solid", color: "rgba(0,0,0,0)"}, textColor: token("--muted"), fontFamily: monoFamily(), fontSize: 11, attributionLogo: o.attribution !== false},   // the licence asks for the attribution once on a page: a page with several charts turns it off on all but one (attribution: false)
+        layout: {background: {type: LW.ColorType ? LW.ColorType.Solid : "solid", color: "rgba(0,0,0,0)"}, textColor: token("--muted"), fontFamily: monoFamily(), fontSize: 12, attributionLogo: o.attribution !== false},   // the licence asks for the attribution once on a page: a page with several charts turns it off on all but one (attribution: false)
         grid: {vertLines: {visible: false}, horzLines: {color: token("--edge")}},
         // bottom room keeps the attribution logo off the line; top and bottom room keep the first and last price labels whole
         rightPriceScale: {borderVisible: false, entireTextOnly: true, scaleMargins: {top: 0.12, bottom: 0.2}},   // (a label that would be cut at the edge is left out)
@@ -253,7 +253,7 @@
   function look(LW, o) {
     return {
       autoSize: true,
-      layout: {background: {type: LW.ColorType ? LW.ColorType.Solid : "solid", color: "rgba(0,0,0,0)"}, textColor: token("--muted"), fontFamily: monoFamily(), fontSize: 11, attributionLogo: true, panes: {separatorColor: token("--edge"), separatorHoverColor: token("--edge"), enableResize: false}},
+      layout: {background: {type: LW.ColorType ? LW.ColorType.Solid : "solid", color: "rgba(0,0,0,0)"}, textColor: token("--muted"), fontFamily: monoFamily(), fontSize: 12, attributionLogo: true, panes: {separatorColor: token("--edge"), separatorHoverColor: token("--edge"), enableResize: false}},
       grid: {vertLines: {visible: false}, horzLines: {color: token("--edge")}},
       rightPriceScale: {borderVisible: false},
       timeScale: {borderVisible: false, fixLeftEdge: true, fixRightEdge: true, timeVisible: o.intraday, secondsVisible: false}
